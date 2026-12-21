@@ -1,0 +1,56 @@
+# Plugins and Core
+
+How Plugins and Core work together.
+
+## Kinds
+
+A Plugin can work in the background, take jobs, or both.
+
+- Background: does its own work, such as sending Observations from a feed.
+- Jobs: someone asks it to do something, such as "monitor ADS-B traffic in this area" or "check if this ship is on AIS".
+
+## Identity
+
+An Admin gives each Plugin an API key. The key survives Core restarts. The Plugin registers and gets an ID for the Run, such as P3, and its Observations and Tasks are credited to that ID. Within one Run, the same API key always gets the same ID, so a restarted Plugin is P3 again. A new Run means it registers again. In an open Run there is no key, so a Plugin gets a new ID each time it connects.
+
+## What a Plugin can do
+
+A Plugin sees the whole shared picture. It can create Tasks, send Observations, upload files and edit geo features. It has no admin powers.
+
+## Running
+
+Each Plugin runs in its own Docker container next to Core. The Core CLI installs, configures, starts, stops and removes Plugins.
+
+- **Install**: the Admin gives the Core CLI a Docker image name and the Plugin's API key. The Core CLI pulls the image and reads its labels. A new Plugin starts switched off.
+- **Image labels**: a Plugin image carries 2 labels: its Protocol version and its settings list (name, label, kind and default; kinds are text, number or choice, as for job options).
+- **Settings**: the Core CLI asks for each setting at install, and again when the Admin edits them. The Plugin's name is one of its settings, defaulting from the image. The Core CLI owns Plugin settings. Core never stores them. Settings apply when the Plugin restarts.
+- **Start**: the Core CLI hands the Plugin Core's address, its API key, the CA file path and its settings as environment variables.
+- **With Core**: starting Core starts every installed Plugin that is switched on, and stopping Core stops them. Switching a Plugin off stops it, and it stays stopped until switched on. Switching it on starts it right away if Core is running, or with Core's next start. If a switched-on Plugin's Protocol version doesn't match Core's, Core starts without it and the Core CLI names it.
+- **Update**: "update everything" pulls each installed Plugin's latest image. If its Protocol version still doesn't match Core's, the Admin CLI names the Plugin. Version checks always read the label of the image installed now, never a saved copy.
+
+## Jobs
+
+A job is to a Plugin what a Task is to an Asset.
+
+- Each Plugin declares the job types it takes, only at registration. For each one it says what to select (an area, a point, or a record such as an Observation thread, Asset or geo feature) plus simple options (text, number, or a choice). The Interface builds the job form from that. Selecting a Track waits until fusion exists.
+- Each job type is either once (runs and finishes) or ongoing (runs until someone stops it).
+- Anyone can give a Plugin a job and cancel it: Operators, Admins and other Plugins.
+- Core refuses a job that does not match its declared type.
+- A Plugin learns about new jobs from the picture it already receives.
+- A job starts pending. The Plugin accepts it by reporting running, carries it out, then reports done, failed (with a reason) or cancelled. It reports running before done, and may report failed or cancelled straight from pending. Cancel on an ongoing job means stop.
+- A Plugin may run jobs side by side or one at a time. Jobs it has not accepted stay pending. Jobs have no reorder.
+- Contact works as for Tasks (see [Contact and waiting](core.md#contact-and-waiting)). A job for a disconnected Plugin stays pending. While the Plugin is out of contact, its jobs show as stale. Core never changes a job's state on its own.
+- When a Plugin connects, it finds its own pending and running jobs in the picture. It carries them on, or reports them failed with a reason.
+
+## Job results
+
+Results come in two kinds:
+
+- **Shared facts**, such as a ship Observation. These go into the shared picture as ordinary records, credited to the Plugin. A job can also return a short text answer, such as "Yes, on AIS as vessel X". On an ongoing job, a new answer replaces the old one.
+- **Working results**: temporary and mainly for whoever asked, such as every building in an area. These are attached to the job. Each time the Plugin sends working results, they replace the job's whole set. It may send them until the Run ends, also after its final state report.
+
+The shared picture holds only the small job record: its state, its short answer and how many results it has. The Interface fetches the working results when someone opens the job, and draws them on their map.
+
+- Everyone sees every job. Anyone who opens a job sees all its results.
+- Whether a job opens automatically for the person who gave it is that person's setting in the Interface.
+- A working result has the same fields as a geo feature: shape, label, optional note and colour. Anyone can save one to the shared map. That creates a geo feature credited to the person who saved it.
