@@ -1,0 +1,67 @@
+# Atlas Simulator
+
+The Simulator lets us develop the Interface, exercise whole Atlas workflows and collect mission logs before we have field hardware. Real mission logs will help us improve the models over time.
+
+## Agreed design
+
+One TypeScript application runs a scenario from start to finish. Core, the Gateway and the Interface run as separate systems. The operator is always automated. The Simulator can run without an eval harness.
+
+A TypeScript scenario defines the starting world, timed events, operator instructions and when to stop. For example, a vehicle enters a valley at minute two. The operator sends two drones to search the valley. The scenario ends after both return or 30 simulated minutes pass. Reusing the seed repeats the scenario’s events and sensor variation.
+
+### Who does what
+
+- **Run manager** sets up each run in isolated containers with their own network and storage. Several runs can share one machine at the same time. After export, the manager stops the systems and removes the environment.
+- **Clock** keeps all participating systems on the same mission time. It runs as fast as they can keep up, up to an optional speed limit.
+- **World** tracks what exists and where, using real geography and terrain. Scripted events happen independently of the operator.
+- **Simulated Assets** own their Task queues and decide how to move, sense and report. They use the same Fieldlink and Gateway as physical Assets.
+- **Automated operator** follows the same instructions either through the browser Interface or directly through Core. Direct runs skip the Interface. Both use the real Gateway.
+- **Recorder** keeps a ground-truth log of what happened in the world, separate from what Atlas observed.
+
+Start with simple movement rules per Asset type. Cameras report detections without rendering images. Range, direction and terrain determine visibility. Sensors are accurate by default, with configurable errors and missed detections.
+
+### Starting a Run
+
+The run manager automatically starts a normal, authenticated Core Run for each scenario. An [open Run](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md#run) listens only on loopback, so a Gateway in another container cannot reach it.
+
+The manager configures Core to listen on the run's private network, prepares certificates and accounts, and obtains a separate API key for each Gateway. It gives each Gateway its key, Core's address and the public CA file. The automated operator signs in through the Interface or directly with Core.
+
+For the [IP Fieldlink](https://github.com/atlas-field-systems/atlas-gateway/blob/main/docs/fieldlinks.md#local-identity), the Simulator supplies a distinct, stable local ID for each Asset on a Gateway.
+
+### Mission time
+
+Speeding up a run should only change how long you wait. At 10× speed, a 10-minute mission takes one real minute. The vehicle still enters the valley at mission minute two, 12 real seconds after the start.
+
+If any system falls behind, the clock waits for everyone to finish what’s due at that moment, including any immediate responses. The run can take longer than a minute. Deliberate delays still take mission time. If the operator takes 10 seconds to react to a detection, the drones keep moving for those 10 mission seconds.
+
+### What should match a real-time run
+
+Use accelerated runs by default, including on every PR. Occasionally repeat a run in real time with the same scenario, seed and software versions. The following should match at both speeds.
+
+- Where Assets move and when world events, detections and timeouts happen
+- What Atlas shows the operator, such as which Assets have lost contact and, once Core supports fusion, whether it recognizes two sightings as one vehicle
+- What the operator and Assets do, when they do it and how the mission ends
+
+Two simultaneous reports can arrive in either order as long as it makes no difference to what anyone sees or does, or when.
+
+Real-time runs should also flag when Atlas falls behind, even if waiting lets the mission results match.
+
+### What survives a run
+
+Each run leaves one folder containing
+
+- The scenario, seed, software versions and execution result
+- The ground-truth log, operator actions and mission artifacts
+- Logs from Core, the Gateway and each Asset
+- Interface logs and screenshots when the operator used the browser
+
+The Simulator reports whether it could execute the scenario. A required button that the operator cannot click breaks the run. The scenario can finish successfully even if neither drone finds the vehicle.
+
+A separate eval harness judges mission performance. Once Core supports fusion, the harness can compare Core's Tracks with ground truth to see whether Core recognized two sightings as one vehicle.
+
+## How Core keeps mission time
+
+[Core uses real time in the field](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/systems.md#clocks). Accelerated runs need Core, the Gateway and the Interface to share the Simulator's clock for mission timestamps and timers. For example, Core's [five-second contact timeout](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md#contact) must count five mission seconds. The Simulator also needs a way to tell when Core has caught up before advancing time.
+
+## Open questions
+
+- How should the systems share time and signal that they have caught up?
