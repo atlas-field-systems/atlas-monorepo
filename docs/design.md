@@ -45,12 +45,14 @@ Drawings start private. **Share** replaces the drawing with a Geo Feature owned 
 
 ## Connecting to Core
 
-Each workspace keeps one local copy of the shared picture. All features use one live connection to Core. A secure WebSocket carries live updates and requests. HTTPS handles login, file transfers and on-demand data. Core supplies all shared information. The Interface never needs a direct link to a Gateway, Asset, Plugin or another Interface.
+The [Atlas client library](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md#client-library) maintains one connection to Core per workspace. The client handles HTTPS, the secure WebSocket, message checks, replies and reconnection. It keeps one local picture for the workspace. All shared data comes through Core.
+
+Panels watch the records they use. For example, the map watches the rover's current Position and the Task editor reads its queue. The Interface chooses how to display them. Core decides which Position is current and which Tasks the Asset has confirmed.
 
 | When | What Core supplies |
 | --- | --- |
 | On connection | The complete current picture across all Gateways, including file details and Plugin job status. |
-| While connected | Every shared change. The Interface applies these through the Atlas Protocol package. |
+| While connected | Core sends complete changed records together. The client updates its copy before notifying panels. Late reports can fill gaps in open trails. |
 | On demand | Active Run history, file contents, detailed job results, map tiles and terrain. Core stores and caches map data. |
 
 Starting Core starts a Run. Core can start at boot and continues operating with no Interfaces connected. The Core status panel shows health, uptime, Run duration, connected systems, processing load and storage usage.
@@ -75,7 +77,7 @@ An **open Run** is for local testing. A banner marks it. Each Interface has Admi
 
 After five seconds without a heartbeat from Core, mark the last picture visibly stale. Keep navigation, inspection of available data and private map tools usable. Block shared actions. Nothing is queued for later.
 
-Retry a lost network connection every second. Respect an Admin’s deliberate disconnection. On reconnecting within the same Run, replace the stale picture with Core's fresh one. Keep the map position, layout and open panels. Show the outage duration and missed activity count. Selecting the summary opens those events.
+The client retries a lost network connection every second. Respect an Admin’s deliberate disconnection. On reconnecting within the same Run, replace the stale picture with Core's fresh one. Keep the map position, layout and open panels. Show the outage duration and missed activity count. Selecting the summary opens those events.
 
 ## Sending a Task
 
@@ -135,7 +137,7 @@ Stopping Core ends the Run for everyone. Only the active Run is available in the
 - **Hosted.** Open atlasinterface.com on Cloudflare Pages. The site connects to its configured Core through an owner-managed Cloudflare Tunnel. Publishing an Interface release deploys its tag. A merge alone leaves the site unchanged. Pull request previews show the UI without login or Core.
 - **Local.** The Interface CLI runs the app in Docker beside Core and finds that Core automatically. Both share one browser address and the certificate prepared by the Core CLI. The Interface CLI guides each device through trusting the local certificate authority once. This works without internet access.
 
-The Interface CLI installs, starts, stops and manually updates the local app. Each system has its own CLI. There is no central updater, background update check, automatic download or automatic restart. An exact Protocol match with Core is required. A mismatch blocks connection and shows both versions and which system to update. Restarting Core requires the local Core CLI. Stop the Run before updating Core.
+The Interface CLI installs, starts, stops and manually updates the local app. Each system has its own CLI. There is no central updater, background update check, automatic download or automatic restart. An exact Atlas API version match with Core is required. A mismatch blocks connection and shows both versions and which system to update. Restarting Core requires the local Core CLI. Stop the Run before updating Core.
 
 CLIs provide local administration and logs with human-readable and JSON output. They have no operator session, live or historical state queries or operational controls. Agents test operator behavior in the same browser Interface, using ordinary accounts when login is required.
 
@@ -145,4 +147,4 @@ The Interface writes its own diagnostic log with UTC timestamps to the milliseco
 
 Core keeps each completed Run's read-only timestamped text log and uploaded files for debugging and evaluation. An administrator deletes archives manually. They never expire automatically.
 
-See the [Core connection](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/interface.md), [Plugin jobs](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/plugins.md#jobs), [Protocol](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md) and [Atlas blueprint](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/systems.md) for the agreements between systems.
+See the [Core connection](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/interface.md), [Plugin jobs](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/plugins.md#jobs), [Atlas API](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md) and [Atlas blueprint](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/systems.md) for the agreements between systems.
