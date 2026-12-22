@@ -12,13 +12,13 @@ Core trusts the Gateway to introduce Assets. The Fieldlink handles discovery, co
 
 ## Registering an Asset
 
-The Gateway checks the [Protocol version](protocol.md#version-check) and submits the Asset's name, description and available Commands. Core returns the Asset ID and [last Observation thread number](protocol.md#ids). Only the registering Gateway can reuse that ID during the Run. Moving to another Gateway means a new Asset ID and an empty queue.
+The Gateway connects with the [Atlas client library](protocol.md#client-library). Its Fieldlink supplies the Asset's name, description and available Commands for registration. The [API version check](protocol.md#version-check) ends at the Gateway. Core returns the Asset ID and [last Observation thread number](protocol.md#ids). Only the registering Gateway can reuse that ID during the Run. Moving to another Gateway means a new Asset ID and an empty queue.
 
 ## What flows each way
 
 | Direction | Responsibility |
 | --- | --- |
-| Core to every Gateway | The complete [shared picture](core.md#shared-picture) across Gateways, then every shared change. On request, supply any shared operational data, including active Run history, files, job results and map data. Exclude operator identities and administrative data. |
+| Core to every Gateway | The complete [shared picture](core.md#shared-picture) across Gateways, then complete updated records. On request, supply any shared operational data, including active Run history, files, job results and map data. Exclude operator identities and administrative data. |
 | Registering Gateway to Core | Contact, reports, available Commands, confirmed queues, Task updates, applied settings, Observations and files for its own Assets. |
 | Gateway to Core about itself | Health, active Fieldlink, diagnostic descriptions and values, configurable settings and the result of each management request. |
 

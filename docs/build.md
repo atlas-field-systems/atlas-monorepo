@@ -4,20 +4,20 @@ How Core gets built. The other repos keep their own build plans.
 
 ## Stack
 
-- Core and the Protocol package are TypeScript on Node, the same language as the Interface.
-- Protocol rules are written once as JSON Schema in the shared package. TypeScript checks are generated from it. Other languages use the same schemas.
+- Core uses TypeScript on Node. The shared TypeScript client library runs in browsers and Node. Keep it in the Core repository.
+- Define the API messages once in JSON Schema. Generate TypeScript checks for Core and the client. Other languages can use the same schemas. Core owns the rules for computing state.
 - Exact message shapes live only in the JSON Schemas. protocol.md stays plain words. A ticket that adds a message gets its shape approved in review.
-- Every JSON message and JSON reply over HTTPS has a shared schema and check, including [Run history](core.md#history) and job results. Core checks every change it creates against the schema before writing it to the log.
+- Check JSON WebSocket messages and HTTPS replies against the API schemas, including [Run history](core.md#history) and job results. Core checks each change against its log schema before writing it. Clients receive the resulting records through the [Atlas API](protocol.md#shared-state).
 - Build Gateway views from explicitly shared fields across the whole operation. Include every Gateway's Assets and Tasks. Omit operator identities and administrative information from snapshots, updates and replies.
 - Each Run's log is one append-only file in Core's data folder, named by its start time, with one change per line (JSON Lines).
 - Accounts, API keys and ID counters live in SQLite.
 - Gateways, Plugins and the Interface connect over HTTPS plus one secure WebSocket.
-  - The WebSocket carries connect (kind, Protocol version, ID, name), registration, reports, requests, replies, the heartbeat and the picture stream.
+  - The WebSocket carries connect (kind, API version, ID, name), registration, reports, requests, replies, the heartbeat and the picture stream.
   - HTTPS carries login, the live-connection ticket, file upload and download, [Run history](core.md#history), job working results, tiles and terrain.
 
 ## Publishing
 
-- The Protocol package and the CLIs are public packages on npm.
+- The Atlas client library and the CLIs are public packages on npm.
 - Core and Interface images are public images on GitHub's container registry.
 - The Core CLI is the npm package `@atlas-field-systems/core-cli`, run as `atlas-core`. Core's image is `ghcr.io/atlas-field-systems/atlas-core`.
 
@@ -54,12 +54,16 @@ Core gets map tiles and terrain through adapters: one folder per service, named 
 
 ## Testing
 
-Run Core tests in parallel against real Core instances. Test clients use real connections. Unit-test the shared rules in the Protocol package. Control time except when checking real contact timeout behavior.
+Run Core tests in parallel against real Core instances. Test clients use real connections. Test Core's decisions separately from the client's connection handling and record updates. Control time except when checking real contact timeout behavior.
 
-After the first slice, check that the packed Protocol package installs and loads. Once key support is available, connect a Gateway from another network in a normal authenticated Run. Use a local open Run only for tests on the same host.
+After the first slice, check that the packaged library works in Node and in a browser. Once key support is available, connect a Gateway from another network in a normal authenticated Run. Use a local open Run only for tests on the same host.
 
 | Exercise | Expected result |
 | --- | --- |
+| Receive a Position older than the current one | The client reports the late measurement to an open trail. Its current Position remains identical to a fresh snapshot. |
+| Confirm a queue containing two pending Tasks | Both Tasks and the queue change together. The browser and Gateway see the same result as a fresh connection. |
+| Connect a rover using a native device format | The Gateway registers it without an Atlas version. A mismatched Gateway API version still blocks the Gateway. |
+| Run a Plugin job with no Assets present | The Plugin sees its job through the same client as the browser. The browser can fetch and display the results. |
 | Open the browser after a software rover has moved | The latest Position appears immediately. Requesting its trail returns earlier Positions. The map stays live during inspection. |
 | Connect two Gateways and send one Task | Both see the Task without the operator's identity. Only the registering Gateway delivers it. Test cancellation on each side of both handoffs. |
 | Reconnect a Gateway with pending reports | The newest measurements arrive first. Older reports fill the correct timeline. Catch-up clears independently for each Asset. |

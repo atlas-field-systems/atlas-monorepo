@@ -29,9 +29,15 @@ Steps 1 through 3 are the first milestone. They need no hardware or Simulator. S
 | [Core](core.md) | The authoritative picture, Run history, access rules, requested work, map data and Observation regions | Accepts requests and records outcomes. A request alone never proves work started. |
 | [Gateway](gateway.md) | Registration and delivery for its own Assets, its health and configuration | Sees the whole operation. Only acts for Assets registered through it. |
 | [Interface](interface.md) | The operator's map, workspace, controls and notifications | Sends requests to Core and displays confirmed changes. |
-| Fieldlink | Communication between a Gateway and its Assets | Handles differences between IP, radio and other links. |
+| Fieldlink | Communication between a Gateway and its Assets | Translates device messages and handles the constraints of each network or radio. |
+| [Plugin](plugins.md) | Its data feeds, analysis and jobs | Runs beside Core and uses the same API as other clients. |
 
-A Gateway and an Interface each get the complete live [shared picture](core.md#shared-picture) on connection and reconnection. Both apply subsequent changes using the shared [Protocol](protocol.md). Core excludes operator identities and administrative data from Gateway views. A Gateway can request any shared operational data under the same rule.
+## One API for the IP network
+
+- **Data model.** An Asset, Position or Task means the same thing everywhere. Core decides how accepted reports and requests affect the [shared picture](core.md#shared-picture).
+- **[Atlas API](protocol.md).** Gateways, Interfaces and Plugins each receive the whole picture their role permits, followed by the records Core changes. Core checks permissions on every request. Gateway views exclude operator identities and administrative data.
+- **[Client library](protocol.md#client-library).** Each program reads its local copy, watches the records it cares about and sends requests. The library handles the connection and keeps the copy current.
+- **Fieldlink.** The Gateway and its Fieldlink translate between these shared meanings and the device. Even over Wi-Fi an Asset only needs to communicate with its Fieldlink.
 
 Core serves history, file contents, terrain, map tiles and detailed job results on demand. A new client can join without first downloading the Run log or every file.
 
@@ -39,7 +45,7 @@ Core serves history, file contents, terrain, map tiles and detailed job results 
 
 Asset software determines how to perform work. The Gateway boundary is in scope. Asset internals, discovery of peers and subscriptions from Assets remain design topics for later. Examples involving particular devices illustrate that boundary.
 
-[Plugins](plugins.md) can supply Observations and accept jobs. Fusion of sightings across sources into Tracks is future work for a replaceable module inside Core. The [Simulator](https://github.com/atlas-field-systems/atlas-simulator) runs Atlas for tests and evaluations using the same connections as field operations.
+[Plugins](plugins.md) can supply Observations and accept jobs. Fusion of sightings across sources into Tracks is future work for a replaceable module inside Core. The [Simulator](https://github.com/atlas-field-systems/atlas-simulator) uses the same Fieldlinks for simulated Assets. Its automated operator uses the Interface or the Atlas client library directly.
 
 ## Command-line tools
 
@@ -53,7 +59,7 @@ Each system owns local installation, setup, logs and manual updates. The three C
 
 Operators and agents use the same Interface for live actions. Agents can read logs during a Run. CLIs have no operator connections or remote management sessions.
 
-Update each system explicitly. There are no background update checks, automatic downloads of releases or automatic restarts for updates. Stop Core explicitly before updating it. Each program must match Core's [Protocol version](protocol.md#version-check). On a mismatch, identify the component to update.
+Update each system explicitly. There are no background update checks, automatic downloads of releases or automatic restarts for updates. Stop Core explicitly before updating it. Gateways, Interfaces and Plugins must match Core's [API version](protocol.md#version-check). On a mismatch, identify the component to update.
 
 ## Certificates
 
@@ -83,9 +89,9 @@ Report IDs serve only to match log entries. They never determine acceptance, ord
 
 | Repository | Blueprint |
 | --- | --- |
-| [Atlas Core](../README.md) | Core, its CLI, the shared Protocol and this system design |
+| [Atlas Core](../README.md) | Core, its CLI, the data model, Atlas API, client library and this system design |
 | [Atlas Gateway](https://github.com/atlas-field-systems/atlas-gateway) | Gateway, its CLI, the Fieldlink SDK and the Fieldlinks maintained by Atlas |
 | [Atlas Interface](https://github.com/atlas-field-systems/atlas-interface) | Operator workspace and the local Interface CLI |
 | [Atlas Simulator](https://github.com/atlas-field-systems/atlas-simulator) | External test scenarios and evaluation evidence |
 
-Keep the repositories side by side. When the Protocol changes, check all consumers before releasing compatible versions.
+Keep the repositories side by side. When the Atlas API changes, check its clients before releasing compatible versions.

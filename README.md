@@ -9,7 +9,7 @@ Start with the [principles](docs/principles.md) and [build plan](docs/build.md).
 | To understand | Read |
 | --- | --- |
 | Live state, history, Tasks, access and archives | [Core](docs/core.md) |
-| Messages, shared rules and version checks | [Protocol](docs/protocol.md) |
+| Shared records, requests, live updates and version checks | [Atlas API and client library](docs/protocol.md) |
 | Registration, delivery and remote management | [Gateway and Core](docs/gateway.md) |
 | Sessions, operator actions and hosting | [Interface and Core](docs/interface.md) |
 | Background work and jobs | [Plugins](docs/plugins.md) |

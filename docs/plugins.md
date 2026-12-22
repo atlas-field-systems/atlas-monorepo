@@ -15,18 +15,18 @@ An Admin gives each Plugin an API key. The key survives Core restarts. The Plugi
 
 ## What a Plugin can do
 
-A Plugin sees the whole shared picture. It can create Tasks, send Observations, upload files and edit geo features. It has no admin powers.
+A Plugin uses the [Atlas client library](protocol.md#client-library) to see the whole shared picture, watch for its jobs and submit results. Core checks each request. The Plugin has no direct access to Core's memory or storage. It can create Tasks, send Observations, upload files and edit geo features. It has no admin powers.
 
 ## Running
 
 Each Plugin runs in its own Docker container next to Core. The Core CLI installs, configures, starts, stops and removes Plugins.
 
 - **Install**: the Admin gives the Core CLI a Docker image name and the Plugin's API key. The Core CLI pulls the image and reads its labels. A new Plugin starts switched off.
-- **Image labels**: a Plugin image carries 2 labels: its Protocol version and its settings list (name, label, kind and default; kinds are text, number or choice, as for job options).
+- **Image labels**: a Plugin image carries 2 labels: its Atlas API version and its settings list (name, label, kind and default; kinds are text, number or choice, as for job options).
 - **Settings**: the Core CLI asks for each setting at install, and again when the Admin edits them. The Plugin's name is one of its settings, defaulting from the image. The Core CLI owns Plugin settings. Core never stores them. Settings apply when the Plugin restarts.
 - **Start**: the Core CLI hands the Plugin Core's address, its API key, the CA file path and its settings as environment variables.
-- **With Core**: starting Core starts every installed Plugin that is switched on, and stopping Core stops them. Switching a Plugin off stops it, and it stays stopped until switched on. Switching it on starts it right away if Core is running, or with Core's next start. If a switched-on Plugin's Protocol version doesn't match Core's, Core starts without it and the Core CLI names it.
-- **Update.** An Admin explicitly updates an installed Plugin through the local Core CLI. Check the installed image label each time. If the Protocol versions differ, identify the Plugin and the component that needs updating.
+- **With Core**: starting Core starts every installed Plugin that is switched on, and stopping Core stops them. Switching a Plugin off stops it, and it stays stopped until switched on. Switching it on starts it right away if Core is running, or with Core's next start. If a switched-on Plugin's Atlas API version doesn't match Core's, Core starts without it and the Core CLI names it.
+- **Update.** An Admin explicitly updates an installed Plugin through the local Core CLI. Check the installed image label each time. If the Atlas API versions differ, identify the Plugin and the component that needs updating.
 
 ## Jobs
 
@@ -36,7 +36,7 @@ A job is to a Plugin what a Task is to an Asset.
 - Each job type is either once (runs and finishes) or ongoing (runs until someone stops it).
 - Operators, Admins and other Plugins can start and cancel jobs. Observers can inspect the results.
 - Core refuses a job that does not match its declared type.
-- A Plugin learns about new jobs from the picture it already receives.
+- A Plugin watches its own jobs in its local copy of the picture. For example, a building search reads its target area there and submits the resulting shapes through the API.
 - A job starts pending. The Plugin accepts it by reporting running, carries it out, then reports done, failed (with a reason) or cancelled. It reports running before done, and may report failed or cancelled straight from pending. Cancel on an ongoing job means stop.
 - A Plugin may run jobs side by side or one at a time. Jobs it has not accepted stay pending. Jobs have no reorder.
 - Contact works as for Tasks (see [Contact and waiting](core.md#contact-and-waiting)). A job for a disconnected Plugin stays pending. While the Plugin is out of contact, its jobs show as stale. Core never changes a job's state on its own.

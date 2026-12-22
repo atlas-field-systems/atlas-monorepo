@@ -1,15 +1,30 @@
-# Atlas Protocol
+# Atlas API
 
-Core exchanges messages with Gateways, Plugins, and the Interface. All Asset messages pass through a [Gateway](gateway.md).
+Core offers one API to Gateways, Interfaces and Plugins. The shared data model below defines the meaning of records such as Positions, Tasks and Observations. The API lets clients read records, make requests and report outcomes. Core checks who can do each action.
 
 ## Shared state
 
-Every Interface and Gateway gets a complete operational snapshot on connection and reconnection. Core streams subsequent changes in the order it accepts them. The shared package applies those changes locally. The same visibility rules apply to the snapshot, changes and replies. Exclude operator identities and administrative data from Gateway views.
+1. On connection or reconnection, Core sends a fresh snapshot of the entire [shared picture](core.md#shared-picture) the client can see.
+2. Core records each accepted change and calculates its effects. It sends the affected records in full, together in one update. Updates follow Core's acceptance order. For example, a queue confirmation can change both the queue and several Tasks.
+3. The client updates its copy by record identity, such as a Task ID or an Observation thread, before notifying local readers. A panel can read a Task and its queue together. Core sends deletion records for files and geo features.
 
-- [Core](core.md#shared-picture) owns current state. Earlier events, file contents, detailed job results, map tiles and terrain are available on request.
-- A request for [history](core.md#history) names data in the active Run. Core can reconstruct state at a selected time. The Interface can also request earlier entries from the shared activity feed.
-- Every Gateway sees the same operational Tasks. Only the Gateway that registered an Asset delivers its work and supplies its reports.
-- The Asset examples below describe the messages clients need to understand. Device behavior, peer discovery and Asset requests or subscriptions for wider Atlas data remain provisional.
+The same permissions apply to the snapshot, updates and replies. Every Gateway sees all operational Tasks, but only the registering Gateway delivers work and reports for an Asset. Gateway views exclude operator identities and administrative data.
+
+[History](core.md#history), earlier activity, file contents, detailed job results, terrain and map tiles are available on demand. Core reconstructs state at a selected time in the active Run.
+
+## Client library
+
+Use the same Atlas client in a browser or on a server. It handles connection and reconnection, checks messages, matches replies to requests and keeps one local picture per connection. It reports connection status and replaces the whole copy on reconnect. A program can watch just the records it uses. These watches run locally and leave the complete picture available.
+
+For example, a map watches the rover's Position, a Gateway watches the wanted queues for its Assets and a Plugin watches its jobs. Each uses the same client to make requests within its permissions. A reply tells the caller whether Core accepted a request. Only a confirmed update changes the shared picture.
+
+### A late Position
+
+A rover's 10:02 Position reaches Core after its 10:05 Position. Core sends the late report in its update even when no current record changes. The current Position stays at 10:05. The client exposes the report separately from changes to current records, so the map can fill the gap without moving the rover backwards.
+
+## Asset boundary
+
+The Gateway and Fieldlink translate between device messages and the shared data model. The Asset can use its native format. The following descriptions define what the Gateway presents to Core. Device behavior, peer discovery and Asset requests or subscriptions for wider Atlas data remain provisional.
 
 ## Registration
 
@@ -24,7 +39,7 @@ The Gateway registers each Asset with the description and current Command availa
 
 ## Names
 
-Every Asset, Gateway and Plugin sends a `name` when it registers, such as "Scout-2". Its own config sets it. Core only displays it and never uses it as an ID.
+Registration includes a configured `name` for each Asset, Gateway and Plugin, such as "Scout-2". Core only displays it and never uses it as an ID.
 
 ## Asset description
 
@@ -51,17 +66,17 @@ Core refuses a Command that the Asset's description does not list.
 An Asset reports its position, battery, camera, and settings. The Gateway relays [contact](#contact) separately.
 
 - Each report carries the time it was measured, set by the Asset. Core keeps the newest by that time, not the last to arrive.
-- Each report replaces the last report of its own kind completely. An unknown value is left out, never sent as 0, and a value left out means unknown.
+- When a report becomes current, it replaces the previous report of its kind completely. An unknown value is left out, never sent as 0, and a value left out means unknown.
 - The Asset sets its reporting rate. The Fieldlink handles delivery. Core records and streams each accepted report, retaining both measurement and receipt times. Each report has an ID solely for [diagnostic logs](systems.md#logs).
 - During catch-up, send current reports first. Each Gateway indicates which Assets still have earlier reports outstanding. Core fills gaps in the original Run using event time. Closed Runs cannot receive reports.
-- Every time in the Protocol is UTC, to the millisecond.
+- Every timestamp in the API is UTC, to the millisecond.
 
 ## Position
 
 Where an Asset is: latitude, longitude, altitude, heading.
 
 - Latitude and longitude in degrees.
-- Every altitude in the Protocol is in meters above sea level (EGM96). Assets and Plugins convert before sending reports. Core and the Interface use reported altitudes as received. The [Task editor](interface.md#sending-work) converts operator input from height above ground before sending a Command.
+- Every altitude in the API is in meters above sea level (EGM96). Assets and Plugins can supply this directly. For native device formats, the Fieldlink converts before the Gateway forwards the report. Core and the Interface use reported altitudes as received. The [Task editor](interface.md#sending-work) converts operator input from height above ground before sending a Command.
 - Heading in degrees from true north.
 
 ## Battery
@@ -92,11 +107,11 @@ Core refuses a pause request for an Asset whose description does not list `pause
 
 Something a sensor detected: what it is, which source saw it, its thread, and where.
 
-What it is: person, vehicle, vessel, aircraft, animal or other, plus an optional free-text note. Adding a kind is a Protocol change.
+What it is: person, vehicle, vessel, aircraft, animal or other, plus an optional free-text note. Adding a shared kind changes the API.
 
 Sensor: camera, thermal, radar, rf, acoustic, lidar, human or other.
 
-Structured details, such as an ADS-B call sign, are added with the first Plugin that needs them. A value Core or fusion must understand gets a named Protocol field. A value only people read goes in a labelled list, such as "Call sign: UAL123", which needs no Protocol change.
+Structured details, such as an ADS-B call sign, are added with the first Plugin that needs them. A value Core or fusion must understand gets a named API field. A value only people read goes in a labelled list, such as "Call sign: UAL123", which needs no API change.
 
 "Where" is one of 5 forms, each with a margin of error:
 
@@ -196,19 +211,21 @@ An open Run is for testing: no login, no API keys, and every person using the In
 
 ## Version check
 
-Install and update each program independently. Only an exact match with Core's Protocol version can connect. A mismatch names both versions and tells the operator which component needs updating.
+Each Gateway, Interface and Plugin must match Core's Atlas API version exactly. The shared schemas declare one whole number. Raise it once per release that changes any API message. A library or application release that leaves the API unchanged keeps the same number.
 
-The Protocol version is one whole number in the shared schemas, raised once in each release that changes any message. It stays the same while that release is being built. Programs compare that number, not package versions. When Core refuses a connection over a mismatch, it sends its own Protocol version. That reply accepts any version number, so a program on another version can still read it. A Gateway refuses an Asset on a different Protocol version the same way and names both versions.
+Core returns its version on a mismatch. The client can always read this reply and shows both versions and which component needs updating.
+
+This check stops at the Gateway. An Asset needs no Atlas version or client library. A change to map administration can require new API clients while the same rover continues to use its existing Fieldlink.
 
 ## Refusals
 
 Each request carries an ID the sender picks. Core replies with that ID in one of two ways: accepted, with the new record's ID (such as T5) or the data asked for (such as a new API key), or refused, with a reason. There are no other reply kinds.
 
-A refused request leaves the connection open, so the program can fix it and resend. Only a Protocol version mismatch closes the connection.
+A refused request leaves the connection open, so the program can fix it and resend. An API version mismatch closes the connection.
 
 ## IDs
 
-Core issues short IDs: a letter for the kind of thing plus a number, such as G1 (Gateway), A1 (Asset) or T1 (Task). Plugins use P, jobs J, files F and geo features M. Short IDs save bytes on the radio.
+Core issues short IDs: a letter for the kind of thing plus a number, such as G1 (Gateway), A1 (Asset) or T1 (Task). Plugins use P, jobs J, files F and geo features M.
 
 Find an Observation by its thread and observed time. A diagnostic report ID has no role in this lookup.
 

@@ -110,7 +110,9 @@ Closed Runs never receive late reports. Core does not offer an archive browser, 
 
 ## Shared picture
 
-Every Gateway and Interface receives a complete operational snapshot on connection or reconnection, followed by every shared change. Plugins also receive the picture. Clients apply changes with the shared Protocol package. Core keeps operator identities and administrative information out of Gateway data, including history and on-demand replies. Core sends management instructions only to the affected Gateway.
+Core publishes the current records through the [Atlas API](protocol.md#shared-state). Core alone calculates the effect of each accepted change. For example, when an Asset confirms a queue, Core marks the included pending Tasks as queued, updates the confirmed order and determines whether the Asset still owes a response. It sends the resulting records together.
+
+Every Gateway, Interface and Plugin receives the complete picture it can see. Core keeps operator identities and administrative information out of Gateway data, including history and on-demand replies. Core sends management instructions only to the affected Gateway.
 
 | Record | What stays live |
 | --- | --- |

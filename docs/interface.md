@@ -12,7 +12,7 @@ Core tracks each connected Interface by device name, signed-in user, role, conta
 
 ## What flows each way
 
-- Core sends the complete [shared picture](core.md#shared-picture) on connection and every shared change thereafter. All roles see the same operational information. Core also supplies presence and status, including Core health, uptime, Run duration, connected systems, processing load and storage use.
+- The [Atlas client library](protocol.md#client-library) keeps one [shared picture](core.md#shared-picture) per workspace. Core supplies the initial records and their replacements. All roles see the same operational information. Core also supplies presence and status, including Core health, uptime, Run duration, connected systems, processing load and storage use.
 - Each Interface requests history, activity, map data, files and job results as needed. The [activity feed](core.md#activity-feed) identifies who requested work, cancelled it, changed settings or edited a shared feature.
 - Core accepts authorized actions from multiple Interfaces in arrival order. No operator holds exclusive control. Unrelated Assets can progress independently. The Interface can submit Tasks, queue changes, settings, Plugin jobs, shared features, uploads and Admin requests. It does not supply Observations.
 - Admins can [manage online Gateways](gateway.md#remote-management) through Core. Operators can see which Assets share a disconnected Gateway. One notification links to all affected Assets.
@@ -48,4 +48,4 @@ Core sends a heartbeat every second. After five seconds of silence, the Interfac
 
 Retry every second after a network loss. On reconnection to the same Run, replace the stale picture with a complete snapshot, retaining map position, panels and layout. Show the duration and number of missed activity events with a link to those events. A new normal Run requires a fresh login.
 
-A [Protocol mismatch](protocol.md#version-check) blocks the connection. Show both versions and which system needs updating. Retry the connection automatically. Updates themselves are manual.
+An [API version mismatch](protocol.md#version-check) blocks the connection. Show both versions and which system needs updating. Retry the connection automatically. Updates themselves are manual.
