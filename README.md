@@ -1,6 +1,6 @@
 # Atlas Gateway
 
-A Gateway connects Assets to one Atlas Core over IP. Each Gateway runs one Fieldlink that can serve many Assets. Even a rover on Core's Wi-Fi goes through a Gateway.
+A Gateway uses the shared Atlas client library to connect to one Core over IP. Each Gateway runs one Fieldlink that can serve many Assets. Even a rover on Core's Wi-Fi goes through a Gateway.
 
 Every Gateway sees the full live operation across the field. Only the Gateway that registered a rover can relay work to it or report on its behalf. Core keeps operator identities and administrative data private.
 
@@ -24,7 +24,7 @@ Start with the [Atlas blueprint](https://github.com/atlas-field-systems/atlas-co
 | --- | --- |
 | `gateway/` | [Register Assets, relay work and reports, and manage the Gateway](docs/gateway.md) |
 | `cli/` | [Install, configure, run and update Gateways locally](docs/cli.md) |
-| `sdk/` | [Publish TypeScript interfaces and tests for both ends of a Fieldlink](docs/fieldlinks.md#fieldlink-sdk) |
+| `sdk/` | [Define and test what the Gateway exchanges with a Fieldlink](docs/fieldlinks.md#fieldlink-sdk) |
 | `fieldlinks/` | [Keep both ends of each Atlas-maintained Fieldlink together](docs/fieldlinks.md#one-project-per-fieldlink) |
 
-Core owns the [Atlas Protocol](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md) and the [Core side of the connection](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/gateway.md). Asset behavior remains provisional. This blueprint defines what the Gateway and Fieldlink exchange.
+The Gateway uses the same [Atlas API](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md) as other clients. Core owns shared state and the [Core side of the connection](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/gateway.md). The Gateway and Fieldlink translate between the API and the device. Assets can use their native formats. Device behavior and Fieldlink internals remain provisional.

@@ -3,14 +3,18 @@
 A Fieldlink connects a Gateway to Assets over one network or radio link. The Gateway end runs inside the Gateway and serves many Assets. Each Asset end serves one Asset. A simulated rover uses the same Fieldlink as a physical rover.
 
 ```text
+Core
+   ↕  Atlas API over IP
 Gateway
-   ↕  Complete Atlas messages
+   ↕  Complete queues, reports and other local exchanges
 Fieldlink · Gateway end
-   ↕  The Fieldlink's own format over IP or radio
+   ↕  Link format over IP or radio
 Fieldlink · Asset end
-   ↕  Complete Atlas messages
+   ↕  Device format
 Asset
 ```
+
+The Gateway and Fieldlink translate between the [Atlas API](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md) and the device. An Asset can speak its native format. It needs no Atlas API, client library or Atlas version.
 
 ## What the Fieldlink owns
 
@@ -31,16 +35,16 @@ For IP, configure the local ID at the Asset end. Twenty simulated rovers on one 
 
 ## Fieldlink SDK
 
-This repo publishes one TypeScript SDK with [Atlas Protocol types](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md) and tests for both ends. It covers [registration, work and reports](gateway.md#how-a-rover-appears-in-atlas). The Gateway adds its own ID for Core. Local addressing and link details stay inside the Gateway and Fieldlink.
+The TypeScript SDK tests both ends of a Fieldlink and defines the information the Gateway and Fieldlink exchange for [registration, work and reports](gateway.md#how-a-rover-appears-in-atlas). The Gateway adds its own ID for Core. Local addresses stay on the link and in the Gateway.
 
 | Direction | Complete information exchanged |
 | --- | --- |
-| From the Asset end | Protocol version, name, description, available Commands, actual queue, Task updates, applied settings, reports, Observations and files |
-| From the Gateway end | Assigned Asset ID and last Observation thread number, wanted queue with Task IDs, Commands and inputs, outstanding cancellations and requested settings |
+| Fieldlink to Gateway | Local ID, contact verdict, name, description, available Commands, actual queue, Task updates, applied settings, reports, Observations and files |
+| Gateway to Fieldlink | Assigned Asset ID and last Observation thread number, wanted queue with Task IDs, Commands and inputs, outstanding cancellations and requested settings |
 
 The Fieldlink declares [configuration options](cli.md#configuration) and [diagnostics](gateway.md#health-and-diagnostics) through the SDK. Adding a Fieldlink requires no changes to the Gateway, Core or Interface.
 
-Asset behavior remains provisional, including discovery of other Assets, data access, requests and subscriptions. The Gateway does not automatically forward its full picture to Assets.
+The Gateway does not automatically forward its full picture to Assets. Fieldlink internals and device behavior remain provisional, including discovery of other Assets, data access, requests and subscriptions.
 
 ## One project per Fieldlink
 

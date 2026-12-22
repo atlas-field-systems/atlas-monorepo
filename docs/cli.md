@@ -33,4 +33,4 @@ Reading logs opens no Atlas session. The CLI has no live inspection, history que
 
 Install and update the Gateway manually through its own CLI. Each Atlas system updates independently. There is no central updater, background check, automatic download or automatic restart.
 
-The Gateway must match Core's Protocol version exactly. A mismatch prevents connection, shows both versions and identifies what to update. Updating Core requires stopping the Run first.
+The Gateway must match Core's [Atlas API](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md) version exactly. A mismatch prevents connection, shows both versions and identifies what to update. Updating Core requires stopping the Run first. Assets need no Atlas version.
