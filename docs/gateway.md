@@ -48,7 +48,7 @@ The rover decides what to do with work in progress when it loses contact. Core m
 
 ## When an identity changes
 
-The Gateway saves its ID and local ID mappings in a file. Restarting with the same key during the same Run preserves registrations and Tasks. A returning rover keeps its ID through that Gateway, including when it registers again after a reboot.
+Each Gateway instance saves its own Gateway ID and its own mappings from local IDs to Core's Asset IDs in a file. Restarting with the same key during the same Run preserves registrations and Tasks. A returning rover keeps its ID through that Gateway, including when it registers again after a reboot.
 
 A rover uses one Fieldlink and one Gateway at a time. Switching Gateways gives it a new Asset ID and an empty queue. A new key or Run also requires fresh registration. The Gateway asks connected Assets for their current descriptions. If Core rejects a saved Gateway ID, the Gateway registers without it.
 
@@ -74,8 +74,8 @@ Each Fieldlink describes its own diagnostic measurements. The Gateway sends the 
 
 ## Remote management
 
-An Admin uses the Interface to inspect and change an online Gateway's settings, switch installed Fieldlinks or request a Fieldlink or Gateway restart. Core relays requests only while the Gateway is online. It never queues changes for later.
+An Admin can inspect and change settings for an online Gateway and its configured Fieldlink through the Interface. The Admin can request a restart of either. Core relays requests only while the Gateway is online. It never queues changes for later.
 
-The Gateway describes its remote settings and those of its Fieldlinks through Core. It marks changes that need a restart so the Interface can warn the Admin first. [Installation, initial setup and all Core connection settings](cli.md#configuration) stay local.
+The Gateway tells Core which settings the Admin can edit remotely. It marks changes that need a restart so the Interface can warn the Admin first. [Installation, setup (including Fieldlink selection) and all Core connection settings](cli.md#configuration) stay local.
 
 The Gateway applies the change and reports the result through Core to the Interfaces. Core records the requester, change, time and outcome in the Run log. The Gateway saves its own configuration according to its [saved or temporary mode](cli.md#saved-and-temporary-gateways).

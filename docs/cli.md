@@ -4,7 +4,7 @@ Use `atlas-gateway` for local administration and logs. A normal installation run
 
 ## Configuration
 
-Install and set up each Gateway locally. Give it a name, Core address and one Fieldlink. Each instance uses its own Gateway API key in a normal Run. For a local Core, supply its public CA file. A [local open Run](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md#run) needs no key.
+Install and set up each Gateway locally. Give it a name and Core address. A saved instance stays bound to the Fieldlink you choose during setup. Each instance uses its own Gateway API key in a normal Run. For a local Core, supply its public CA file. A [local open Run](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md#run) needs no key.
 
 The CLI asks for common settings, then the options the Fieldlink declares. IP can ask for a listening address and port. A radio might need a serial port and frequency. All settings are also available as flags for automation.
 
@@ -21,7 +21,7 @@ The CLI starts and stops individual Gateways. Both modes run the same software a
 
 ## Fieldlink installation
 
-IP comes with the Gateway. Installing a package locally with `atlas-gateway fieldlink install @my-org/lora` makes it available to every Gateway on the computer. An Admin can switch an online instance to any installed Fieldlink from the Interface.
+IP comes with the Gateway. Installing a package locally with `atlas-gateway fieldlink install @my-org/lora` makes it available during setup on that computer. To use another Fieldlink, start a separate Gateway instance.
 
 ## Logs
 
