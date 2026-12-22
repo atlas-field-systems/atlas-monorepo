@@ -1,32 +1,29 @@
 # Interface and Core
 
-How the Interface and Core work together. Screens and internals live in the Interface repo.
+The [Interface blueprint](https://github.com/atlas-field-systems/atlas-interface/blob/main/docs/design.md) describes the workspace. Core owns shared state, history, permissions and connection status.
 
 ## Login
 
-- The Interface uses no API key. The person signs in with a username and password. Core returns a session and the person's role.
-- A session ends on logout, a password change or a Core restart, or when an Admin changes that person's account (see [Accounts](core.md#accounts)). No timer.
-- The browser keeps the session, so a reload stays signed in. One account can be signed in on several devices at once.
-- Every Interface request needs a signed-in person. An open Run skips login.
-- Who a person is stays in Core, the Interface and Plugins. Core strips usernames from everything it sends to Gateways.
+People sign in with a username and password. Core supplies a session and [role](core.md#roles). The browser keeps the session across reloads and uses a single-use ticket valid for 30 seconds to open its live connection. There is no Interface API key. Every request in a normal Run requires a signed-in person.
+
+An account can have several devices signed in. Sessions have no timer. Logout ends the session. Password or account changes end the user's sessions. Restarting Core ends all sessions. An Admin can disconnect a single Interface without disabling its account or disturbing other devices. An administrative disconnect is intentional. Automatic reconnection applies to network outages.
+
+Core tracks each connected Interface by device name, signed-in user, role, contact status and last contact. Device names are configurable. Operators can see who is connected. For a local [open Run](protocol.md#run), show a banner and attribute actions to the originating Interface.
 
 ## What flows each way
 
-- **Interface to Core**: Task requests, cancels and reordering, settings, Plugin jobs, geo features, file uploads, admin actions. The Interface does not send Observations for now.
-- **Core to Interface**: the live shared picture, [history from current and past Runs](core.md#history), job results, map data and files.
+- Core sends the complete [shared picture](core.md#shared-picture) on connection and every shared change thereafter. All roles see the same operational information. Core also supplies presence and status, including Core health, uptime, Run duration, connected systems, processing load and storage use.
+- Each Interface requests history, activity, map data, files and job results as needed. The [activity feed](core.md#activity-feed) identifies who requested work, cancelled it, changed settings or edited a shared feature.
+- Core accepts authorized actions from multiple Interfaces in arrival order. No operator holds exclusive control. Unrelated Assets can progress independently. The Interface can submit Tasks, queue changes, settings, Plugin jobs, shared features, uploads and Admin requests. It does not supply Observations.
+- Admins can [manage online Gateways](gateway.md#remote-management) through Core. Operators can see which Assets share a disconnected Gateway. One notification links to all affected Assets.
 
-Operators and Admins get the same whole picture. Admins have extra management actions. The Interface hides old and finished things with filters and age fading. It pins files that have a location on the map and lists the rest.
-
-Each person's own Interface settings, such as opening their jobs automatically, stay in their browser and don't follow them to another device.
-
-The browser cannot attach a login to the live connection, so the Interface first gets a single-use ticket that lasts 30 seconds.
-
-Requests are ordered per Asset. A slow request for one Asset never holds up another.
+Private drawings, panels, map preferences and notification choices stay on the device. Dismissals leave other Interfaces and the shared feed unchanged.
 
 ## Sending work
 
-- People enter altitude as height above ground. Before sending the Command, the Task editor uses Core's terrain data to convert that height to [meters above sea level](protocol.md#position).
-- **Do it now** requests cancellation of every unfinished Task for the Asset, including pending, queued and running Tasks. The Interface then sends the new Task without waiting for the Asset to reply. Core appends it to the wanted queue as usual. Each earlier Task shows [cancel requested](protocol.md#cancel) until the Asset reports its outcome.
+- People enter altitude as height above ground. The Task editor uses Core's terrain data to convert to [meters above sea level](protocol.md#position).
+- Queue a Task by default. An online Interface can send work for an offline Asset. Core holds the Task pending within this Run.
+- **Do it now** requests cancellation of all unfinished Tasks for that Asset and sends the new Task immediately. Core appends it to the wanted queue. Prior Tasks show **Cancel requested** until [Core, the Gateway or the Asset confirms the outcome](core.md#cancellation).
 
 ## Refusals
 
@@ -43,10 +40,12 @@ Browsers refuse the live connection without a trusted certificate, so there are 
 
 Core accepts requests only from atlasinterface.com and its own local Interface.
 
-Interface pull requests get preview deployments on Cloudflare Pages, in an experimental mode: no login and no Core connection, just for looking at the UI. atlasinterface.com deploys when an Interface release is published, from its release tag, so it matches the latest released Core (see [Version check](protocol.md#version-check)). Merging to main does not deploy it.
+Interface pull requests get visual previews on Cloudflare Pages without login or a Core connection. Publishing an Interface release deploys its tag to atlasinterface.com. A merge alone leaves the site unchanged.
 
 ## Losing the connection
 
-Core sends the Interface a heartbeat every second. After 5 seconds of silence, the Interface keeps showing the last picture, marked stale, and blocks sending work. It retries every second. Once connected, it replaces everything with the fresh picture. After a Core restart, people sign in again.
+Core sends a heartbeat every second. After five seconds of silence, the Interface marks the last picture stale. Allow navigation, local inspection and private tools. Disable all shared actions and queue nothing for later.
 
-If the Protocol versions differ, the Interface shows both and says which side to update: "Core uses Protocol X, this Interface uses Y. Update the Interface." or "... Update Core." It keeps retrying, so it connects by itself after the update.
+Retry every second after a network loss. On reconnection to the same Run, replace the stale picture with a complete snapshot, retaining map position, panels and layout. Show the duration and number of missed activity events with a link to those events. A new normal Run requires a fresh login.
+
+A [Protocol mismatch](protocol.md#version-check) blocks the connection. Show both versions and which system needs updating. Retry the connection automatically. Updates themselves are manual.

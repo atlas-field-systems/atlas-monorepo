@@ -1,33 +1,59 @@
-# Systems around Core
+# Atlas blueprint
 
-A rough outline, so Core is built to fit the systems around it.
+Atlas connects one Core, any number of Gateways and any number of browser Interfaces over IP. Core can run alone. Each time it starts, a fresh [Run](protocol.md#run) begins. Stopping Core closes that Run.
 
 ## How they connect
 
-Core is the only hub. Gateways, Plugins, and Interfaces communicate through Core. Assets connect through a [Gateway](gateway.md), even on the same network as Core.
+```text
+Asset ↔ Fieldlink ↔ Gateway ↔ Core ↔ Interface
+                              ↕
+                            Plugin
+```
 
-Core and its clients use the shared Protocol package to check messages and apply changes to the picture. Each client gets its view of the picture on connect, then changes. Clients use the package instead of reimplementing Core's rules.
+All shared information goes through Core. A Gateway can serve many Assets. Gateways and Interfaces communicate through Core, even when they share a machine.
+
+### A rover's first Run
+
+1. A software rover follows a preset route and reports Positions. Its Gateway registers it with Core and relays the reports.
+2. Core records each accepted change. Every connected Interface and Gateway sees the rover move.
+3. An operator opens a browser five minutes later. The live picture arrives immediately. Selecting the rover requests its earlier Positions from Core. Inspecting a point on the trail leaves the entire map live.
+4. When the operator sends work, every client sees the Task. Only the Gateway that registered the rover delivers it. The operator can compare what was requested with what the rover confirmed.
+5. Stopping Core closes the log. The next Run starts fresh. Logs and uploaded files remain on Core for debugging.
+
+Steps 1 through 3 are the first milestone. They need no hardware or Simulator. See the [build plan](build.md) for the earlier Core-only check.
 
 ## The systems
 
-- **Core**: one per field. Owns the shared picture, Tasks, Observation regions, map data and fusion.
-- A **[Gateway](gateway.md)** relays work to Assets and reports back to Core. Many Gateways can connect to one Core.
-- **Asset software** owns the actual Task queue and decides how to carry out Tasks. Core keeps the wanted queue and compares the two.
-- The **Simulator** connects simulated Assets through a Gateway just like physical Assets.
-- **Interface**: the operator app, in a browser. Several can connect. Gets the full picture on connect, then changes. Owns how things look. Core owns the facts.
-- **Plugins**: optional programs beside Core. Use the same API as the Interface and Gateways, with no special access. May create Tasks, upload files and send Observations, such as an ADS-B feed. Can take jobs. See [plugins.md](plugins.md).
-- **Fusion**: a swappable module inside Core. Observations in, Tracks out. Designed later, once there is real sensor data.
-- **Command-line tools**: install, run and update the systems on the Core machine. See [Command-line tools](#command-line-tools).
+| System | Owns | Boundary |
+| --- | --- | --- |
+| [Core](core.md) | The authoritative picture, Run history, access rules, requested work, map data and Observation regions | Accepts requests and records outcomes. A request alone never proves work started. |
+| [Gateway](gateway.md) | Registration and delivery for its own Assets, its health and configuration | Sees the whole operation. Only acts for Assets registered through it. |
+| [Interface](interface.md) | The operator's map, workspace, controls and notifications | Sends requests to Core and displays confirmed changes. |
+| Fieldlink | Communication between a Gateway and its Assets | Handles differences between IP, radio and other links. |
+
+A Gateway and an Interface each get the complete live [shared picture](core.md#shared-picture) on connection and reconnection. Both apply subsequent changes using the shared [Protocol](protocol.md). Core excludes operator identities and administrative data from Gateway views. A Gateway can request any shared operational data under the same rule.
+
+Core serves history, file contents, terrain, map tiles and detailed job results on demand. A new client can join without first downloading the Run log or every file.
+
+### Scope
+
+Asset software determines how to perform work. The Gateway boundary is in scope. Asset internals, discovery of peers and subscriptions from Assets remain design topics for later. Examples involving particular devices illustrate that boundary.
+
+[Plugins](plugins.md) can supply Observations and accept jobs. Fusion of sightings across sources into Tracks is future work for a replaceable module inside Core. The [Simulator](https://github.com/atlas-field-systems/atlas-simulator) runs Atlas for tests and evaluations using the same connections as field operations.
 
 ## Command-line tools
 
-Core and each Plugin run in their own Docker container on one Linux machine. Command-line tools set them up. None of them connect to Core as clients. They may use the Protocol package's definitions, such as its version. Anything done while Core runs, such as accounts, API keys and the operating area, happens in the Interface.
+Each system owns local installation, setup, logs and manual updates. The three CLIs support human-readable and JSON output. Install them individually with `npm install -g`. Node is the prerequisite. The Core CLI can install Docker on Debian and Ubuntu. Core and each installed Plugin run in separate containers on the Core machine.
 
-- **Admin CLI**: a menu. Installs systems, updates everything installed, checks that the installed systems use the same Protocol version, and opens a system's own CLI. Exiting that CLI returns to the menu. "Update everything" installs the latest Core and Interface released together, so their versions match, and pulls each Plugin's latest image (see [Running](plugins.md#running)). It restarts any running system, which ends the Run (see [Run](protocol.md#run)), and says so.
-- **Core CLI**: starts and stops Core, starts an open Run, makes the machine's certificate (see [Certificates](#certificates)), creates the first Admin account, resets passwords and creates Admins (see [Accounts](core.md#accounts)), edits Core's config file, installs, starts and stops Plugins and holds their settings, and updates Core. Setup and update pull the released Core image. Every management command lives in the Core CLI. Core's own program only runs the server.
-- **Interface CLI**: starts and stops the local Interface and runs the guided step where each device trusts the local CA.
+| Local tool | Responsibilities |
+| --- | --- |
+| Core CLI | Start and stop Core, enable startup at boot, start a local open Run, configure Core and certificates, set up or recover Admin access and manage [Plugin installations](plugins.md#running). |
+| Gateway CLI | Install Fieldlinks, configure the connection to Core, set up and start or stop local Gateways. |
+| Interface CLI | Start and stop the local browser app and guide devices through certificate trust. |
 
-Each system's CLI also works on its own, without the Admin CLI. All are installed with `npm install -g`, and Node is the only prerequisite. The Core CLI's setup installs Docker if it is missing, on Debian and Ubuntu at first. Every command works without the menu, with flags and JSON output, so agents can use it.
+Operators and agents use the same Interface for live actions. Agents can read logs during a Run. CLIs have no operator connections or remote management sessions.
+
+Update each system explicitly. There are no background update checks, automatic downloads of releases or automatic restarts for updates. Stop Core explicitly before updating it. Each program must match Core's [Protocol version](protocol.md#version-check). On a mismatch, identify the component to update.
 
 ## Certificates
 
@@ -37,26 +63,29 @@ Certificates should never need the owner's attention.
 - The certificate covers the machine's host name, `localhost`, its current network addresses and Core's container name.
 - Core always serves with it, hosted or local. The local Interface uses the same certificate, taken from the Core CLI.
 - When Core starts, the Core CLI remakes the certificate if the machine's addresses changed or it is close to expiry. A Core CLI command also remakes it. Devices trust the CA, not the certificate, so nothing needs trusting again.
-- Who trusts the CA: each browser device once, in the Interface CLI's guided step. The step shows a plain (not secure) local address and a QR code that serve only the CA file. The device opens it, installs the CA, then opens the Interface's secure address. Each Gateway machine once, by copying the CA file and pointing the Gateway's config at it. Plugins get it from the Core CLI.
-- Hosted: the owner points the Cloudflare Tunnel at Core. Browsers and hosted Gateways see Cloudflare's certificate and need no CA.
+- The Interface CLI guides each browser device through trusting the CA once. A local HTTP address and QR code serve only the CA file. Install it, then open the Interface over HTTPS.
+- Copy the CA file to each Gateway machine once and point its configuration at the file. Plugins get the file from the Core CLI.
+- For hosted use, the owner points the Cloudflare Tunnel at Core. Browsers and hosted Gateways see Cloudflare's certificate and need no CA.
 
 ## Clocks
 
-In the field, each machine keeps its clock synced using NTP or, on Assets, GPS. Atlas compares times from different machines and never corrects them.
+Core uses real time for field timestamps and timers. Machines synchronize their clocks with NTP or, on Assets, GPS. Atlas compares those times without correcting them.
 
-In the field, Core uses real time for timestamps and timers. The [Simulator design](https://github.com/atlas-field-systems/atlas-simulator/blob/main/docs/simulator.md#mission-time) calls for accelerated runs by default. All participants will share mission time, including for contact timeouts. The clock waits for everyone to finish the work due at each moment so changing speed preserves what happens and when.
+The [Simulator design](https://github.com/atlas-field-systems/atlas-simulator/blob/main/docs/simulator.md#mission-time) calls for accelerated runs by default. All participants will share mission time, including for contact timeouts. The clock waits for everyone to finish the work due at each moment so changing speed preserves what happens and when.
 
 ## Logs
 
-Every system (Core, Gateway, Asset software, Interface, Plugins) writes its own logs, timed in UTC to the millisecond. An agent can collect them all and merge them into one timeline of what happened everywhere at any moment. This is mainly for debugging simulations, such as long end-to-end runs in CI.
+Each system writes its own timestamped diagnostic log in UTC to the millisecond. Use one ID per report across logs. For a Position, an agent can compare when the rover measured it, the Gateway received and forwarded it, Core accepted it and the Interface received and displayed it. This distinguishes a delayed measurement from a delay drawing the map.
+
+Report IDs serve only to match log entries. They never determine acceptance, ordering, deduplication or historical state. The [Run log](core.md#run-log) records shared changes. Diagnostics explain what each system knew and when, both in the field and in tests.
 
 ## Repos
 
-- **atlas-core** owns Core, the Core CLI, and the shared Atlas Protocol.
-- **[atlas-gateway](https://github.com/atlas-field-systems/atlas-gateway)** owns the Gateway, its CLI, the Fieldlink SDK, and the Fieldlinks maintained by Atlas.
-- **Interface**: its own repo, with the Interface CLI.
-- **Admin CLI**: its own repo.
-- **Asset software**: its own repo, started when the first real Asset arrives.
-- **Simulator**: its own repo. It runs against the copies of Core and the Gateway checked out next to it. One T3 project tracks all the Atlas repos, so every agent gets fresh copies of all of them side by side.
+| Repository | Blueprint |
+| --- | --- |
+| [Atlas Core](../README.md) | Core, its CLI, the shared Protocol and this system design |
+| [Atlas Gateway](https://github.com/atlas-field-systems/atlas-gateway) | Gateway, its CLI, the Fieldlink SDK and the Fieldlinks maintained by Atlas |
+| [Atlas Interface](https://github.com/atlas-field-systems/atlas-interface) | Operator workspace and the local Interface CLI |
+| [Atlas Simulator](https://github.com/atlas-field-systems/atlas-simulator) | External test scenarios and evaluation evidence |
 
-Separate repos are deliberate. Every Protocol change means updating the other repos, which pushes Protocol to be right early and changed rarely.
+Keep the repositories side by side. When the Protocol changes, check all consumers before releasing compatible versions.

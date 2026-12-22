@@ -1,20 +1,42 @@
 # Gateway and Core
 
-Assets always connect through a [Gateway](https://github.com/atlas-field-systems/atlas-gateway), even over IP. Core sees Atlas Protocol messages and Asset IDs. Local addresses and delivery stay with the Gateway and its Fieldlink.
+A [Gateway](https://github.com/atlas-field-systems/atlas-gateway) connects to Core over IP. Its Fieldlink handles the network or radio between it and the Assets. Even a rover on Core's Wi-Fi goes through a Gateway.
 
 ## Identity
 
-In a normal Run, Core ties each Gateway ID to its [API key](core.md#api-keys). Reconnecting with the same key during the Run preserves the Gateway's Assets and Tasks. A new key or Run means fresh registration.
+In a normal Run, Core authenticates each Gateway by its own [API key](core.md#api-keys) and assigns a Gateway ID. Reconnecting with the same key within the Run preserves the Gateway's registrations and work. A new key or Run requires fresh registration.
+
+Core trusts the Gateway to introduce Assets. The Fieldlink handles discovery, connection and mutual authentication on that side. Core needs no separate Asset credentials. Local addresses and link details stay there.
 
 ## Registering an Asset
 
-The Gateway submits the Asset's name, description, and available Commands. Core returns the Asset ID and [last Observation thread number](protocol.md#ids). Only the same Gateway can reuse that Asset ID during the Run. Moving to another Gateway means a new Asset ID and an empty queue.
+The Gateway checks the [Protocol version](protocol.md#version-check) and submits the Asset's name, description and available Commands. Core returns the Asset ID and [last Observation thread number](protocol.md#ids). Only the registering Gateway can reuse that ID during the Run. Moving to another Gateway means a new Asset ID and an empty queue.
 
 ## What flows each way
 
-- Core sends each Gateway only its own Assets, Tasks, and queues. The initial picture and subsequent changes carry the wanted queues, cancel requests, and requested settings.
-- The Gateway sends Asset reports, contact, available Commands, applied settings, actual queues, Task updates, Observations, and files.
+| Direction | Responsibility |
+| --- | --- |
+| Core to every Gateway | The complete [shared picture](core.md#shared-picture) across Gateways, then every shared change. On request, supply any shared operational data, including active Run history, files, job results and map data. Exclude operator identities and administrative data. |
+| Registering Gateway to Core | Contact, reports, available Commands, confirmed queues, Task updates, applied settings, Observations and files for its own Assets. |
+| Gateway to Core about itself | Health, active Fieldlink, diagnostic descriptions and values, configurable settings and the result of each management request. |
+
+Visibility and delivery are separate. When Gateways A and B both see a Task for a rover registered through A, only A delivers it. A sends the current wanted queue, outstanding cancellations and requested settings when contact returns. Apply the [cancellation rule](core.md#cancellation) before handing work to the Fieldlink.
 
 ## Contact
 
-Core tracks the [Gateway heartbeat](protocol.md#contact). While a Gateway is unreachable, Core marks its Assets out of contact and their Tasks stale. On reconnect, Core uses the last reported contact for each Asset until the Gateway sends an update.
+Core tracks the [Gateway heartbeat](protocol.md#contact) independently of reported health. The Gateway can be online with its radio unavailable. When Core loses contact with a Gateway, it marks that Gateway's Assets out of contact and their work stale. On reconnection, use the last reported Fieldlink contact until the Gateway updates it.
+
+## Report delivery
+
+The Fieldlink handles buffering until reports reach the Gateway. The Gateway saves undelivered reports to disk until Core receives them or the Run ends. Losing Core connectivity stays local to the Gateway.
+
+On reconnection in the same Run, Core sends a fresh picture. Forward the latest reports first, then fill earlier gaps. The Gateway signals catch-up separately for each Asset until both its own backlog and the Fieldlink's have cleared. Core records late data at [event time](core.md#history). Discard outstanding reports when their Run ends.
+
+## Remote management
+
+An Admin uses the Interface to manage an online Gateway. Core checks the requester's role and relays the requested action to that Gateway. It never queues configuration for a disconnected Gateway. The Gateway receives the action without the operator's identity.
+
+- The Gateway describes remotely editable settings and restart requirements. The Interface can warn about disruption and offer changes, switching installed Fieldlinks or restarting the Fieldlink or Gateway.
+- The Gateway applies changes and reports the outcome. It owns persistence. Saved configurations survive Runs, temporary ones last for the instance's lifetime.
+- Core records who requested what, when and whether it succeeded. The Gateway's reported values drive the Interface. Credentials stay out of the log and shared picture.
+- Installation, initial setup and everything governing the Core connection stay [local](https://github.com/atlas-field-systems/atlas-gateway/blob/main/docs/cli.md#configuration), including the address, API key and trust settings.

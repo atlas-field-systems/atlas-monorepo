@@ -7,8 +7,8 @@ How Core gets built. The other repos keep their own build plans.
 - Core and the Protocol package are TypeScript on Node, the same language as the Interface.
 - Protocol rules are written once as JSON Schema in the shared package. TypeScript checks are generated from it. Other languages use the same schemas.
 - Exact message shapes live only in the JSON Schemas. protocol.md stays plain words. A ticket that adds a message gets its shape approved in review.
-- Every JSON message and HTTPS reply has a shared schema and check, including [Run history](core.md#history) and job results. Core checks every change it creates against the schema before writing it to the log.
-- What a Gateway receives is built by picking the fields it may see, never by removing fields, so new fields stay private by default.
+- Every JSON message and JSON reply over HTTPS has a shared schema and check, including [Run history](core.md#history) and job results. Core checks every change it creates against the schema before writing it to the log.
+- Build Gateway views from explicitly shared fields across the whole operation. Include every Gateway's Assets and Tasks. Omit operator identities and administrative information from snapshots, updates and replies.
 - Each Run's log is one append-only file in Core's data folder, named by its start time, with one change per line (JSON Lines).
 - Accounts, API keys and ID counters live in SQLite.
 - Gateways, Plugins and the Interface connect over HTTPS plus one secure WebSocket.
@@ -25,27 +25,25 @@ How Core gets built. The other repos keep their own build plans.
 
 Specs and tickets are GitHub Issues in `atlas-core`. The docs stay the design record. Issues hold the build work.
 
-One spec covers the whole build, in the order below. The first slice is its first milestone, and every later ticket waits on it and the check after it (see [Testing](#testing)).
+Plan the whole build in one spec. The first check exercises Core in isolation. The [first Atlas milestone](systems.md#a-rovers-first-run) uses a software rover, the IP Gateway, Core and the browser Interface together.
 
 ## First slice
 
-1. A fake Gateway registers one Asset and sends one Position.
-2. Core writes it to the Run log.
-3. A second connection, standing in for the Interface, gets the full picture, then the change.
-
-It runs as an open Run (see [Run](protocol.md#run)) and includes the version check. No login, no Tasks. Core starts straight from the repo with an open Run flag, with no Core CLI.
+1. Start Core locally in an [open Run](protocol.md#run) with version checks enabled. No CLI or login is needed.
+2. Connect a test Gateway. Register a rover and send a Position.
+3. Connect a test Interface and verify the initial picture includes that Position. Send a second Position, then check both clients receive the change and Core recorded it.
 
 ## Order after the first slice
 
-1. All Asset reports and access to current and past Run history
-2. Contact and heartbeat
-3. Tasks and Cancel
-4. Login and roles, with the Core CLI's first Admin and password reset
-5. Observations and regions, with the terrain provider setting and terrain lookup
-6. Geo features and files
-7. Plugins and jobs, with the Core CLI's Plugin install
-8. Map data: tiles, the operating area and its offline download
-9. Core CLI setup: Docker, certificates and starting Core
+1. Reports, event times, live state and on-demand history in the active Run
+2. Heartbeats, Gateway health, reconnects and per-Asset catch-up
+3. Tasks, queues and cancellation at each handoff
+4. Accounts, roles, session tracking, Gateway management and activity
+5. Observations and regions with terrain lookup
+6. Geo features, file details and file transfers
+7. Plugins and jobs with local installation
+8. Map tiles, the operating area and its offline download
+9. Local CLI setup, Docker, certificates, Admin recovery, startup, logs and manual updates
 
 ## Map data adapters
 
@@ -56,10 +54,17 @@ Core gets map tiles and terrain through adapters: one folder per service, named 
 
 ## Testing
 
-- Core tests run the real Core and connect fake Gateways and fake Interfaces over real connections.
-- Connect an Interface after a rover has moved. Check that its trail includes the earlier Positions. Start a new Run and check that the old trail is still available without adding the rover to the live picture.
-- Never fake Core in a Core test.
-- Protocol rules get unit tests in the Protocol package.
-- Tests control time when waiting isn't the point. One test checks the real contact timeout.
-- Tests run in parallel.
-- Right after the first slice, one check proves the whole path: the packed Protocol package installs and loads, and a Gateway connects to Core from another network.
+Run Core tests in parallel against real Core instances. Test clients use real connections. Unit-test the shared rules in the Protocol package. Control time except when checking real contact timeout behavior.
+
+After the first slice, check that the packed Protocol package installs and loads. Once key support is available, connect a Gateway from another network in a normal authenticated Run. Use a local open Run only for tests on the same host.
+
+| Exercise | Expected result |
+| --- | --- |
+| Open the browser after a software rover has moved | The latest Position appears immediately. Requesting its trail returns earlier Positions. The map stays live during inspection. |
+| Connect two Gateways and send one Task | Both see the Task without the operator's identity. Only the registering Gateway delivers it. Test cancellation on each side of both handoffs. |
+| Reconnect a Gateway with pending reports | The newest measurements arrive first. Older reports fill the correct timeline. Catch-up clears independently for each Asset. |
+| Disconnect one of two Interfaces | The disconnected browser queues nothing. The other still works. Reconnecting restores current data and links to missed activity. |
+| Compare an Observer, Operator and Admin | All can inspect shared data. Only authorized actions succeed. Only an Admin can configure a connected Gateway. |
+| Stop Core and start again | No old Tasks, reports or late deliveries enter the new Run. Inspect the closed Run's log and files locally. Setup and cached maps survive. |
+
+Exercise operator behavior through the actual browser. Compare [timestamped logs](systems.md#logs) across components when debugging.

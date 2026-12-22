@@ -26,7 +26,7 @@ Each Plugin runs in its own Docker container next to Core. The Core CLI installs
 - **Settings**: the Core CLI asks for each setting at install, and again when the Admin edits them. The Plugin's name is one of its settings, defaulting from the image. The Core CLI owns Plugin settings. Core never stores them. Settings apply when the Plugin restarts.
 - **Start**: the Core CLI hands the Plugin Core's address, its API key, the CA file path and its settings as environment variables.
 - **With Core**: starting Core starts every installed Plugin that is switched on, and stopping Core stops them. Switching a Plugin off stops it, and it stays stopped until switched on. Switching it on starts it right away if Core is running, or with Core's next start. If a switched-on Plugin's Protocol version doesn't match Core's, Core starts without it and the Core CLI names it.
-- **Update**: "update everything" pulls each installed Plugin's latest image. If its Protocol version still doesn't match Core's, the Admin CLI names the Plugin. Version checks always read the label of the image installed now, never a saved copy.
+- **Update.** An Admin explicitly updates an installed Plugin through the local Core CLI. Check the installed image label each time. If the Protocol versions differ, identify the Plugin and the component that needs updating.
 
 ## Jobs
 
@@ -34,7 +34,7 @@ A job is to a Plugin what a Task is to an Asset.
 
 - Each Plugin declares the job types it takes, only at registration. For each one it says what to select (an area, a point, or a record such as an Observation thread, Asset or geo feature) plus simple options (text, number, or a choice). The Interface builds the job form from that. Selecting a Track waits until fusion exists.
 - Each job type is either once (runs and finishes) or ongoing (runs until someone stops it).
-- Anyone can give a Plugin a job and cancel it: Operators, Admins and other Plugins.
+- Operators, Admins and other Plugins can start and cancel jobs. Observers can inspect the results.
 - Core refuses a job that does not match its declared type.
 - A Plugin learns about new jobs from the picture it already receives.
 - A job starts pending. The Plugin accepts it by reporting running, carries it out, then reports done, failed (with a reason) or cancelled. It reports running before done, and may report failed or cancelled straight from pending. Cancel on an ongoing job means stop.
@@ -53,4 +53,4 @@ The shared picture holds only the small job record: its state, its short answer 
 
 - Everyone sees every job. Anyone who opens a job sees all its results.
 - Whether a job opens automatically for the person who gave it is that person's setting in the Interface.
-- A working result has the same fields as a geo feature: shape, label, optional note and colour. Anyone can save one to the shared map. That creates a geo feature credited to the person who saved it.
+- A working result has the same fields as a geo feature: shape, label, optional note and colour. Operators and Admins can save one to the shared map. That creates a geo feature credited to the person who saved it.

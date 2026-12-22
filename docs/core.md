@@ -1,75 +1,78 @@
 # Core
 
-What Core does, from start to stop.
+Core owns the facts for one field operation. It can run with no clients connected. Starting Core begins a [Run](protocol.md#run) and stopping it ends that Run.
 
 ## What Core does
 
-- Start a Run with a fresh shared picture.
-- Check who is connecting and what they may do.
-- Register Gateways, Assets and Plugins, and give them IDs.
-- Track who is in contact.
-- Accept reports, Tasks and settings.
-- Work out Observation regions.
-- Store geo features and files.
-- Serve map data.
-- Stream the shared picture: the whole picture to the Interface and Plugins, and to each Gateway only its own Assets, Tasks and queues.
-- Record every accepted change in the Run log.
+Core authenticates connections, registers systems and assigns IDs. It accepts reports and authorized requests, computes Observation regions, stores files and serves map data. It tracks contact separately from the age of each report.
+
+Core builds the [live picture](#shared-picture), [history](#history) and [activity feed](#activity-feed) from the same accepted changes. An Interface can show where a rover is now, what happened at a gate earlier and who asked it to move.
 
 ## Run log
 
-Core records every accepted change during a Run, and keeps the log on disk afterwards.
+Core writes each accepted change to an append-only text file before applying it to the live picture. Each entry records when Core accepted it and its source. Actions identify the signed-in user, the originating Interface in an open Run, a Plugin or a Gateway. Core records its own decisions too, such as declaring a Gateway out of contact after the heartbeat timeout. Keep accounts, credentials and secrets out of the log.
 
-The log is the source of truth. Core writes each change to the log, and builds the shared picture from those changes.
-
-Each line records when Core accepted the change and who sent it: a username, Plugin ID or Gateway ID, or Core itself for changes it makes, such as marking a Gateway out of contact.
-
-The log holds only changes to the shared picture. Accounts and API keys live in SQLite and never enter the log.
-
-Each log line is also the change Core streams, one for one. Every program applies changes with the same Protocol package function. So a late report with an older time still reaches the Interface, and the package ignores it as Core does. Replaying a Run log through the package rebuilds the picture.
+Record the original event time as well as the time Core learned about it. For example, a Position measured at 10:02 and received at 10:07 belongs on the trail at 10:02. The receipt time explains why the operator could only see it after 10:07. The [diagnostic logs](systems.md#logs) show the intervening steps.
 
 ## History
 
-Core lets the Interface list Runs and read the history of every change to the shared picture in a selected Run. This includes Asset Positions, Task updates and Observations. A person who connects halfway through a Run can see the entire trail from the first reported Position.
+Core alone reconstructs the history of the active Run. An Interface or Gateway requests the relevant data when needed. Gateways get the same operational facts without operator identities or administrative information.
 
-Past Runs are read-only. Looking at yesterday's operation leaves today's live picture and Tasks alone.
+- Reconstruct a selected Asset's state at an instant using the events that had happened by then. Include contact, measurements and Task state. Keep requests and responses on one timeline.
+- Add late reports at their original event times. Keep the newest measurement of each kind live. A late Position fills a gap in the trail without moving the live marker backwards.
+- Track catch-up for each Asset separately. Its Gateway reports when both the Fieldlink and Gateway have finished forwarding that Asset's outstanding reports. Contact, report age and history completeness are independent.
+
+The Interface can inspect those records without interrupting live updates. History closes when the Run ends. See [Between Runs](#between-runs).
+
+## Activity feed
+
+Core derives one chronological feed for Interfaces from the active Run log. A late arrival can request earlier events. Include connections, Task changes, operator actions, shared edits and configuration changes with their actors and times. Keep routine Positions and battery readings in history. The [Interface](interface.md) handles filtering, links and notifications.
 
 ## Tasks
 
-| State | Set by | Meaning |
-|---|---|---|
-| pending | Core | Core accepted the request. |
-| queued | Asset | Waiting in the Asset's queue. |
-| running | Asset | The Asset started it. |
-| done | Asset | Finished. |
-| failed | Asset | Refused or failed. Reason required. |
-| cancelled | Asset | The Asset confirmed it stopped. |
+| State | Who confirms it | Meaning |
+| --- | --- | --- |
+| Pending | Core | Core accepted the request. |
+| Queued | Asset | The Task is waiting in its queue. |
+| Running | Asset | Execution started. |
+| Done | Asset | Work finished. |
+| Failed | Asset | The Asset refused the Task or execution failed. Include a reason. |
+| Cancelled | Core, Gateway or Asset | The [handoff rule](#cancellation) determines who can confirm. |
 
-- Only the Asset moves a Task past pending.
-- Cancel is a request. The Asset decides the outcome.
-- A new reason on a running Task updates it.
-- A new Task joins the end of the Asset's queue.
-- The confirmed queue lists the running Task first, then queued Tasks in order. Finished Tasks drop out.
-- Reordering moves only Tasks that haven't started. A running Task keeps running.
-- The Asset adopts the wanted queue as sent: it adds new Tasks and takes the new order. It refuses a Task only by reporting it failed with a reason. That includes a queued Task that can't run when its turn comes.
-- When an Asset fails, it handles the failure itself, such as returning home. Core adds nothing for it.
-- When a Task starts, it moves to first place in both the wanted and the confirmed queue. The requested order of waiting Tasks stays.
-- When an Asset reboots, it reports every Task in the first wanted queue it receives after re-registering failed with the reason "rebooted": running, queued and pending, including Tasks sent during the reboot. Atlas does not resume work after a reboot, for now (see [Principles](principles.md)). People send new Tasks.
-- Core accepts Tasks for an out-of-contact Asset. They stay pending and go out when contact returns.
-- Anyone who can send work can also cancel, reorder, and pause or unpause an Asset: Operators, Admins and Plugins.
+Core keeps two queues per Asset. The wanted queue records what operators or Plugins asked for. The confirmed queue records what the Asset reported through its Gateway.
+
+- New Tasks join the end. A pending Task for an offline Asset waits for contact. It has no timeout and cannot carry over to another Run.
+- A running Task comes first in both queues. Reordering affects only waiting work. Finished Tasks leave the queue and remain in the picture.
+- Operators, Admins and authorized Plugins can request work, reorder, cancel, pause and unpause. An update to a running Task can include a new reason.
+- The Asset controls execution and reports the outcome. A connection loss alone does not tell Core what the Asset did. Device behavior, including recovery after a reboot, remains provisional.
+
+### Cancellation
+
+A cancellation is final as soon as the system responsible for the Task can confirm it.
+
+| At the time of cancellation | Outcome |
+| --- | --- |
+| Core knows it never sent the Task to the responsible Gateway | Core cancels immediately. It sends no delivery request for that Task or its cancellation. |
+| The Gateway knows it never handed the Task to the Fieldlink | The Gateway drops it and confirms cancellation to Core. Neither message crosses the Fieldlink. |
+| The Task may already have reached the Fieldlink | The Gateway forwards the cancellation. The Interface shows **Cancel requested** until the Asset reports the actual outcome. |
+
+Pending alone does not establish where a Task is. The live picture records the outcome for everyone, even when delivery was unnecessary.
 
 ## Contact and waiting
 
-- While an Asset is out of contact, its queue and unfinished Tasks show as stale. New Tasks are pending and also show as stale. Contact returning clears the stale marks. Only the Asset can advance the work.
-- Core keeps what was asked for (queue order, settings) apart from what the Asset confirmed. While they differ, or a Cancel is unanswered, the Asset shows as awaiting Asset.
+An offline Asset's queue and unfinished Tasks appear stale until contact returns. The Interface shows **Awaiting Asset** while requested and confirmed queues or settings differ, or while cancellation awaits an Asset response. An offline Interface cannot submit work, even for an online Asset.
 
 ## Roles
 
-- **Operator**: watch everything, send work (Tasks, Plugin jobs and pause), upload files, edit geo features, change own password.
-- **Admin**: everything an Operator can do, plus accounts, API keys and the operating area.
+| Role | Permissions |
+| --- | --- |
+| Observer | Inspect the operational picture, history, activity, files and Plugin results. No shared edits or work requests. |
+| Operator | Observer access plus Tasks, Plugin jobs, shared map edits and file management. |
+| Admin | Operator access plus accounts, API keys, map providers, operating area, individual Interface disconnection and [online Gateway management](gateway.md#remote-management). |
 
-Plugins are trusted to send work. Gateways only relay. Each API key is made for one kind of program: Gateway or Plugin. The Interface uses no API key.
+People can change their own passwords. Agents testing the Interface use the same accounts and permissions as people. [Open Runs](protocol.md#run) skip login for local tests. Plugins can send work. Gateways relay work for their own Assets and report the results. A program key belongs to one kind of client.
 
-During install, the Core CLI creates the first Admin account and asks for a username and password. Left blank, they default to `admin` and `password`.
+The Core CLI creates the first Admin during installation. Left blank, the username and password default to `admin` and `password`.
 
 ## Accounts
 
@@ -87,8 +90,8 @@ During install, the Core CLI creates the first Admin account and asks for a user
 ## Settings
 
 - Core's config file holds only what Core needs to start: port, data folder, certificate (see [Certificates](systems.md#certificates)), allowed Interface addresses and an optional network address. The Core CLI edits it.
-- Core accepts connections only from its own machine, plus the network address if one is set, so Gateways on other machines can connect. An open Run always stays local.
-- Everything else is set in the Interface by an Admin and saved by Core: tile provider, terrain provider and operating area.
+- Core accepts connections from its own machine and, if configured, the network address used by remote clients. An open Run always stays local.
+- Admins set the tile provider, terrain provider and operating area in the Interface. Core saves these settings.
 - Plugin settings belong to the Core CLI. See [plugins.md](plugins.md#running).
 
 ## Between Runs
@@ -101,38 +104,33 @@ During install, the Core CLI creates the first Admin account and asks for a user
 | Map cache and operating area | Observations, geo features and files in the picture |
 | ID counters | Shared picture |
 
-Old Run logs and uploaded files stay on disk. Core never loads an old Run's state into a new Run.
+The completed Run's timestamped text log and uploaded files stay together on Core. Administrators can open the archive locally for inspection or delete it manually. There is no automatic deletion. Tests and agents can compare the archive with each system's diagnostic logs.
+
+Closed Runs never receive late reports. Core does not offer an archive browser, replay an old operation into a new one or restore pending work. Saved Gateway configuration stays on the Gateway. The map cache and setup persist.
 
 ## Shared picture
 
-Holds 10 kinds of records:
+Every Gateway and Interface receives a complete operational snapshot on connection or reconnection, followed by every shared change. Plugins also receive the picture. Clients apply changes with the shared Protocol package. Core keeps operator identities and administrative information out of Gateway data, including history and on-demand replies. Core sends management instructions only to the affected Gateway.
 
-- Gateways: ID, name, contact
-- Assets: name, Gateway ID, description, contact, Command availability, latest reports, settings
-- Plugins: ID, name, contact, declared job types
-- Tasks, including finished ones
-- Plugin jobs, including finished ones (the small job record only)
-- Task queues: wanted and confirmed
-- Observations
-- Geo features
-- Files
-- Operating area: outline and download progress
+| Record | What stays live |
+| --- | --- |
+| Gateway | ID, name, contact, last contact, active Fieldlink, health and reported diagnostics |
+| Asset | Gateway ID, name, description, contact, catch-up state, current Commands, latest reports with times and settings |
+| Task and queues | Requests, current states including finished Tasks, wanted and confirmed order |
+| Observation | Latest sighting per thread and its region |
+| Map feature or file | Shared shape or file details, including deletion records |
+| Plugin and job | Contact, declared job types, job state, short answer and result count |
+| Operating area | Outline and download progress |
 
-Tracks join once fusion is designed.
-
-Nothing leaves the picture during a Run: finished Tasks, switched-off Assets and old Observations all stay.
-
-Every Task, job, geo feature and file records who made it: a username or a Plugin ID. A file from an Asset records the Asset ID.
-
-A program that connects gets the whole picture, then only changes. A Gateway gets only its own part (see [gateway.md](gateway.md#what-flows-each-way)). On reconnect, a program gets its picture again in full.
+Keep the creator on Tasks, jobs, geo features and files. Credit a file from an Asset to its Asset ID. Disconnected systems and finished work remain visible for the Run. Core tracks [Interface sessions](interface.md#login) separately for presence and attribution. File contents, terrain, tiles, detailed job results and earlier events are available from Core on request.
 
 ## Repeat Observations of one thing
 
-A source groups its own Observations of the same thing into a thread. Every Observation belongs to a thread. A one-off sighting is a thread of one. Example: an ADS-B receiver knows two sightings are the same plane from the call sign. Fusion decides across sources.
+A source groups its own Observations of the same thing into a thread. Every Observation belongs to a thread. A one-off sighting is a thread of one. For example, an ADS-B receiver can group sightings by call sign. Fusion decides across sources.
 
-A source can group two different things by mistake. Atlas does not try to catch that. Build Assets well.
+Each source is responsible for its own grouping.
 
-The shared picture holds only the latest Observation of each thread: the one with the newest observed time, not the last to arrive. The full thread is in the Run log. The Interface fetches a thread's history when it needs it, for example to draw a trail, and never all at once.
+The newest observed time determines which sighting appears live. The Interface can request earlier sightings from Core to draw a trail.
 
 A thread lasts one Run. After Core restarts, sources start new threads.
 
@@ -141,4 +139,4 @@ A thread lasts one Run. After Core restarts, sources start new threads.
 - A Gateway is in contact while its heartbeat keeps arriving. See [gateway.md](gateway.md).
 - A Plugin is judged the same way as a Gateway.
 - Core uses the contact report from the Asset's Gateway. An Asset behind an unreachable Gateway is out of contact.
-- Before the first report, contact is unknown.
+- Asset contact is unknown until the Gateway's first contact verdict. A measurement alone cannot establish contact.
