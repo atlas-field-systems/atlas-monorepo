@@ -1,100 +1,148 @@
-# Atlas Interface design
+# Atlas Interface blueprint
 
-One continuous map supports three everyday uses.
+Watch the field, direct Assets and explore on one continuous map. With Core running, you can inspect terrain or follow aircraft and ships even without hardware of your own. The Interface targets desktop and laptop browsers with a keyboard and a mouse or trackpad.
 
-- **Watch the field.** Check where three drones and a rover are, what they're doing and which ones need attention.
-- **Direct an operation.** Select a drone, pick a destination and send it a Task while keeping the rest of the field in view.
-- **Explore.** Follow aircraft and ships from home or inspect terrain, even with no hardware of your own running.
+## Joining a Run in progress
 
-All three require Core. The Interface targets desktop and laptop browsers with a keyboard and a mouse or trackpad.
+1. Open Atlas and sign in. A rover is already partway around its course. The map shows its latest Position and the rest of the field.
+2. Select the rover on the map or in **Assets**. The sidebar opens its details. The map highlights the rover and draws its trail from the start of the Run, including the stretch you missed.
+3. Pick a point on the trail. Inspect the rover's state and the Task it was running at that instant. The whole map stays live, including the rover.
+4. Pull the rover panel out and select a drone. The sidebar now follows the drone while the rover panel keeps updating. Selecting either Asset leaves the map where you put it. Choose **Follow** to keep a moving Asset centered.
+5. Right-click a destination, choose **Move here**, review the height and confirm. The new Task appears as pending in the wanted queue. Another operator can open the activity entry to see who sent it and where the drone is going.
 
-## The everyday workspace
+## The workspace
 
-Most of the time, you work with the map and one sidebar. Keep the narrow strip of icons from earlier Atlas interfaces. Selecting an icon opens its panel beside the strip. Use [Anduril Lattice](https://www.anduril.com/news/anduril-s-lattice-showcased-in-u-s-central-command-s-desert-guardian-1-0) as a visual reference for compact dark panels, dense information and restrained use of color.
+A narrow icon strip opens one sidebar beside the map. Use [Anduril Lattice](https://www.anduril.com/news/anduril-s-lattice-showcased-in-u-s-central-command-s-desert-guardian-1-0) as a visual reference for compact dark panels, dense information and restrained color.
 
-Select Drone A on the map or in the Assets list. The sidebar shows its details, the map highlights it and relevant actions apply to it. The map stays where you left it. Choose **Follow** to keep the drone centered as it moves.
+The workspace owns one active selection. Every sidebar panel can be pulled out, moved, resized, floated or docked to a screen edge. Each feature decides whether multiple copies make sense. Two Assets lists can have different filters. Settings needs one panel.
 
-Select Drone B and the sidebar switches to B. To watch both, pull A's panel out first. It keeps showing A while the workspace's single active selection changes to B.
+### Reading the map
 
-Every sidebar menu opens as a panel you can pull out, move, resize, float or dock to a screen edge. Features decide when multiple copies make sense. You might keep two differently filtered Assets lists open, but only need one Settings panel.
+[Ridgeline](https://github.com/the-Drunken-coder/Ridgeline) renders 3D terrain, provides geographic tools and reports map interactions to the workspace. The Interface treats real and simulated Assets alike. Plugins and the Simulator are built separately.
 
-## Reading the map
+- Airborne Assets appear at their reported altitude above sea level. Lines to the ground are optional.
+- For each Asset, independently toggle camera coverage on the terrain and numbered destinations connected in queue order. Planned stops look distinct from the trail of reported Positions.
+- Filters and fading help you set aside older records and finished work. Files with locations appear as map pins. The rest appear in a list.
+- Search by coordinates in the first build. Place names need a later Core service.
 
-Explore terrain in 3D with Ridgeline. Airborne Assets appear at their reported altitude. You can turn the lines from aircraft to the ground on or off.
+### Finding actions
 
-For each Asset, you can independently show its camera coverage on the terrain and its numbered destinations connected in queue order. The map distinguishes planned stops from the trail of reported Positions.
+Press **Ctrl+K** or **Cmd+K** to find Assets or locations, open panels and run actions. Each built-in feature supplies its panels, map content and responses to selection. It defines each action once. Menus, shortcuts and the command palette use the same availability rules and behavior.
 
-The first build supports coordinate search. Looking up places by name would need a Core service and comes later. The Interface supports Plugin jobs and treats real and simulated Assets alike. Plugins and the Simulator have their own builds.
+Right-click always offers general map tools, even with an Asset selected. Selection adds relevant actions. The exact menu items are still open.
 
-## Finding and using actions
-
-Press **Ctrl+K** or **Cmd+K** to find Assets or locations, open panels and run actions. The command palette, menus and keyboard shortcuts use the same rules for when an action is available and what it does.
-
-Right-clicking the map always offers general map tools. The current selection adds actions. You can measure a distance while keeping a drone selected.
-
-These examples illustrate the rules. The exact menu items are still open.
-
-| Selection | Example actions |
+| Selection | Map actions |
 | --- | --- |
-| Nothing | Ping this spot, measure distance, inspect terrain |
-| Asset | Add Commands the Asset currently accepts that take a location. **Move here** qualifies. **Takeoff** takes no location. |
-| Observation | Add **Inspect history**. Choosing and dispatching an Asset to investigate is outside the current scope. |
+| Any | Ping a spot, measure distance or inspect terrain. |
+| Asset | Offer Commands the Asset currently accepts that take a location. **Move here** qualifies. **Takeoff** takes no location. |
+| Observation | **Inspect history** opens the sighting's thread. Dispatching an Asset to investigate is outside this menu's scope. |
+
+### What stays on this device
+
+The browser restores map position, zoom, visible layers, open panels and layout. Preferences and private drawings stay on this device. Pings and measurements are private and disappear when the workspace closes.
+
+Drawings start private. **Share** replaces the drawing with a Geo Feature owned by Core. Everyone sees subsequent edits.
+
+## Connecting to Core
+
+Each workspace keeps one local copy of the shared picture. All features use one live connection to Core. A secure WebSocket carries live updates and requests. HTTPS handles login, file transfers and on-demand data. Core supplies all shared information. The Interface never needs a direct link to a Gateway, Asset, Plugin or another Interface.
+
+| When | What Core supplies |
+| --- | --- |
+| On connection | The complete current picture across all Gateways, including file details and Plugin job status. |
+| While connected | Every shared change. The Interface applies these through the Atlas Protocol package. |
+| On demand | Active Run history, file contents, detailed job results, map tiles and terrain. Core stores and caches map data. |
+
+Starting Core starts a Run. Core can start at boot and continues operating with no Interfaces connected. The Core status panel shows health, uptime, Run duration, connected systems, processing load and storage usage.
+
+### Presence and permissions
+
+Sign in with a username and password. Core supplies the session and role. The Interface uses a single-use ticket for the live connection and needs no API key. A browser reload keeps the session. The same account can sign in on several devices. Logout, a password or account change, or a Core restart ends the session.
+
+Give each Interface a device name. Core tracks each connection separately. Operators can see the user, role, device, connection status and last contact. An Admin can disconnect one Interface while leaving the account enabled.
+
+| Role | Access |
+| --- | --- |
+| Observer | Read everything an Operator can see, including active Run history, files and Plugin results. Use private tools. Cannot start work or change shared state. |
+| Operator | Also send, reorder and cancel Tasks, pause or unpause Assets, run and cancel Plugin jobs, upload files and edit shared Geo Features. |
+| Admin | Also manage accounts, API keys, map providers, the offline operating area, Interface connections and online Gateways. |
+
+Several people can act at once. Core checks permissions and handles requests in arrival order. Nobody claims exclusive control. Operators can see who sent a Task, requested cancellation, changed configuration or edited a shared feature. Core keeps operator identities and administrative information out of Gateway data.
+
+An **open Run** is for local testing. A banner marks it. Each Interface has Admin access without login. Core credits actions to the originating Interface.
+
+### Losing the connection
+
+After five seconds without a heartbeat from Core, mark the last picture visibly stale. Keep navigation, inspection of available data and private map tools usable. Block shared actions. Nothing is queued for later.
+
+Retry a lost network connection every second. Respect an Admin’s deliberate disconnection. On reconnecting within the same Run, replace the stale picture with Core's fresh one. Keep the map position, layout and open panels. Show the outage duration and missed activity count. Selecting the summary opens those events.
 
 ## Sending a Task
 
-Every Command uses the same Task editor. Each Command supplies its own inputs.
+Every Command uses the same compact Task editor and supplies its own inputs. **Move here** fills in the destination from the map. From an Asset panel, pick the point in the editor. Review the destination on the map and adjust the inputs before confirming.
 
-1. Choose **Move here** on the map to fill in the destination, or start from the Asset panel and pick a point.
-2. Review the destination on the map and adjust the inputs in a compact panel. Enter altitude as height above ground. The editor uses Core's terrain data to convert that height to meters above sea level before sending. For example, 50 m above ground at a destination 200 m above sea level gives a Command altitude of 250 m.
-3. Leave **Queue** selected to add the Task to the queue. Choose **Do it now** to request cancellation of every unfinished Task for this Asset, including pending, queued and running Tasks.
-4. Confirm to send. For **Do it now**, the Interface sends the cancellation requests first, then sends the new Task without waiting for the Asset to reply.
+Enter height above ground. The editor uses Core's terrain height at the destination to send meters above sea level. A height of 50 m over terrain at 200 m gives a Command altitude of 250 m.
 
-Core adds the new Task to the end of the queue. Each earlier Task stays visible as **Cancel requested** until the Asset reports its outcome. Only the Asset can confirm it stopped.
+- **Queue** is the default. Core appends the Task to the wanted queue.
+- **Do it now** first requests cancellation of every unfinished Task for this Asset, including pending, queued and running Tasks. The Interface immediately sends the new Task without waiting for replies. Core appends it as usual.
 
-The Interface shows the reason if Core refuses a request.
+If Core refuses a Task, show the reason. No Task is created. Otherwise, all Gateways see the Task, and only the registering Gateway relays it. Keep the confirmed queue visible while a new order awaits the Asset. Only the Asset confirms that it queued or started work.
 
-## What stays on this device
+While connected to Core, you can send work to an out-of-contact Asset. Mark its queue and unfinished work stale. A new Task stays pending without a timeout until contact returns, someone cancels it or the Run ends.
 
-| Item | What happens when you reopen Atlas |
+### Confirming cancellation
+
+Show **Cancel requested** until there is a confirmed outcome. Pending status alone cannot tell you how far a Task travelled.
+
+| Last handoff | What the Interface shows |
 | --- | --- |
-| Workspace | This browser restores map position, zoom, visible layers, open panels and their layout. Core supplies the current live picture. |
-| Private drawings | They reappear on this device. Other Interfaces cannot see them. |
-| Temporary pings and measurements | They disappear. A ping is a private reminder of a spot on the map. Other operators never see it. |
+| Core knows it never sent the Task to the Gateway | **Cancelled** as soon as Core confirms it. |
+| The Gateway received it and knows it never passed it to the Fieldlink | **Cancelled** when the Gateway drops it and confirms through Core. |
+| The Task may already have reached the Fieldlink | **Cancel requested** until the Asset reports the outcome. |
 
-Drawings start private. Choose **Share** to turn a drawing into a Geo Feature owned by Core. The shared feature replaces the private drawing on your map. Everyone sees subsequent edits.
+The [Gateway blueprint](https://github.com/atlas-field-systems/atlas-gateway/blob/main/docs/gateway.md#cancelling-a-task) describes the handoff. Asset internals remain provisional.
 
-## Staying informed
+## Plugin jobs
 
-Features report important events even when their panels are closed. If a drone loses contact while you're inspecting a ship, a compact notification appears. Your map and sidebar stay put. Click the notification now or find it in notification history later to open the relevant Asset, job or event.
+Each Plugin describes its jobs, targets and inputs. **Plugin actions** groups matching jobs in context menus. Selecting an area could offer **Monitor aircraft in this area**. The Interface builds forms and result views with standard Atlas controls. A new job type needs no Plugin browser code or custom Interface release.
 
-## Reviewing a Run
+Shared Observations appear on everyone's map. Opening a job fetches its detailed working results from Core and draws them on your map. Operators and Admins can save a result as a shared Geo Feature. Whether your jobs open automatically is a local preference.
 
-Select a rover to see its full trail on the map, including Positions reported before you opened Atlas. Inspect its Task changes alongside the trail to see what it was doing. You can also inspect an Observation thread to follow a sighting over time.
+## Inspecting and managing Gateways
 
-Choose a past Run to review the history of the shared picture for that operation. [Core supplies the history](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/core.md#history). Reviewing it leaves the live operation running.
+Select a Gateway by name to see its active Fieldlink, last contact with Core and registered Assets together. Show contact with Core separately from the Gateway's own health report. A connected Gateway can report an unavailable Fieldlink. The Gateway supplies diagnostics through Core, with measurements defined by its Fieldlink.
 
-## Architecture
+When a Gateway disconnects and several Assets lose contact, show one notification with the Gateway name, affected count and a link to those Assets. Each Asset still shows its own contact status on the map.
 
-Core owns the shared facts and operations. The Interface owns how people see and act on them.
+Admins can inspect and change settings on an online Gateway, switch between installed Fieldlinks or request a Fieldlink or Gateway restart. The Interface builds each panel from descriptions supplied through Core by the Gateway and its Fieldlink. The Gateway flags settings that require a restart. Warn before a disruptive change.
 
-| Part | Responsibility |
-| --- | --- |
-| Core connection | Maintain one live connection and one shared picture per workspace. Apply updates through the Atlas Protocol package and handle requests for all features. |
-| [Ridgeline](https://github.com/the-Drunken-coder/Ridgeline) | Render the map using tiles and terrain from Core. Provide geographic tools and report map interactions to the Interface. |
-| Workspace | Host the map and panels. Manage navigation, layout, active selection, local preferences and private drawings. |
-| Action system | Make each action available through the appropriate menus, shortcuts and command palette. |
-| Built-in features | Supply their own panels, map content, actions and responses to selection. |
-| Notifications | Present events consistently and keep a history that links back to the relevant item. |
-| Plugin integration | Build job forms, actions and result views from Plugin descriptions and data using standard Atlas controls. |
+Core relays the request and never queues offline changes. Display the result the Gateway confirms. Core records the requester, change, time and outcome in the Run log. The Gateway owns its settings. Saved Gateways retain changes locally across Runs. Temporary Gateways keep them for their lifetime.
 
-### Adding a feature
+Use the local Gateway CLI to install the Gateway and Fieldlinks, complete initial setup and configure the connection to Core. Core's address, the Gateway API key and trusted certificates stay out of the remote settings panel.
 
-The Assets feature supplies the list, detail panels, map symbols and actions. It defines each action once, including when it applies. The workspace handles opening and docking panels, and the action system exposes the action wherever it belongs. A new feature can use those same services without changing how other features work.
+## History, activity and notifications
 
-### Adding a Plugin
+Core alone stores and reconstructs the active Run's history. Opening a trail or Observation thread requests earlier data as needed. Joining a Run does not download its entire history.
 
-A Plugin describes the jobs it offers, what each job acts on and which inputs it needs. Atlas groups matching jobs under **Plugin actions** in context menus. For example, selecting an area could offer **Monitor aircraft in this area** when a suitable Plugin is running.
+- **History** combines requests, replies, reports and state changes on one timeline. Core reconstructs state at the selected instant. Late reports fill gaps at event time and retain receipt time without moving the live map backwards. Show contact, each report's age and each Asset's history catch-up separately.
+- **Activity** is a shared chronological, filterable feed from that history, including events before you joined. It covers operator actions, Task changes, connections and configuration changes. Routine Positions and battery readings stay in history. Select an event to open its context and highlight its location when applicable.
+- **Notifications** appear even when the relevant panel is closed. A compact alert leaves the map and sidebar in place. Open the related item now or from local notification history. Preferences and dismissals affect only this Interface. The shared feed stays intact.
 
-The Interface builds the form and displays results. Plugins can add jobs without supplying browser code or requiring a custom Interface release.
+Stopping Core ends the Run for everyone. Only the active Run is available in the Interface. The next Run starts with fresh Asset registrations and empty live state, Tasks and reports. Accounts, Gateway credentials and downloaded maps carry over.
 
-For the agreements between systems, see Core's docs on [Interface behavior](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/interface.md), [Plugin jobs](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/plugins.md#jobs) and the [Atlas Protocol](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md).
+## Hosting and local administration
+
+- **Hosted.** Open atlasinterface.com on Cloudflare Pages. The site connects to its configured Core through an owner-managed Cloudflare Tunnel. Publishing an Interface release deploys its tag. A merge alone leaves the site unchanged. Pull request previews show the UI without login or Core.
+- **Local.** The Interface CLI runs the app in Docker beside Core and finds that Core automatically. Both share one browser address and the certificate prepared by the Core CLI. The Interface CLI guides each device through trusting the local certificate authority once. This works without internet access.
+
+The Interface CLI installs, starts, stops and manually updates the local app. Each system has its own CLI. There is no central updater, background update check, automatic download or automatic restart. An exact Protocol match with Core is required. A mismatch blocks connection and shows both versions and which system to update. Restarting Core requires the local Core CLI. Stop the Run before updating Core.
+
+CLIs provide local administration and logs with human-readable and JSON output. They have no operator session, live or historical state queries or operational controls. Agents test operator behavior in the same browser Interface, using ordinary accounts when login is required.
+
+### Diagnostic logs
+
+The Interface writes its own diagnostic log with UTC timestamps to the millisecond. Use the same report ID as the Asset, Gateway and Core to trace a report through display. The ID serves logging only. Reading logs creates no Atlas session.
+
+Core keeps each completed Run's read-only timestamped text log and uploaded files for debugging and evaluation. An administrator deletes archives manually. They never expire automatically.
+
+See the [Core connection](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/interface.md), [Plugin jobs](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/plugins.md#jobs), [Protocol](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md) and [Atlas blueprint](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/systems.md) for the agreements between systems.
