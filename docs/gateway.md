@@ -29,7 +29,7 @@ Core accepts Tasks for an offline rover. Pending work has no timeout. It remains
 
 For each Asset it registered, the Gateway uses the Task IDs in Core's wanted queue to look up Tasks in the client's cache. It gives the Fieldlink the complete ordered queue with each Task's ID, Command and inputs. It sends the whole queue whenever the order or contents change and relays cancellation and setting requests as they arrive.
 
-The rover owns its actual queue. Only it can confirm that work was queued or started. The Gateway relays the rover's queue, Task updates, available Commands, applied settings, reports, Observations and files to Core.
+The rover owns its actual queue. Only it can confirm that work was queued or started. The Gateway relays the rover's queue, Task updates, available Commands, applied settings, reports, Observations and files to Core. Preserve the rover's event times on Task and queue reports through catch-up. Core uses them to [place late reports in history](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/core.md#late-task-reports).
 
 ### Cancelling a Task
 

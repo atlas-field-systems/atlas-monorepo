@@ -39,7 +39,7 @@ The TypeScript SDK tests both ends of a Fieldlink and defines the information th
 
 | Direction | Complete information exchanged |
 | --- | --- |
-| Fieldlink to Gateway | Local ID, contact verdict, name, description, available Commands, actual queue, Task updates, applied settings, reports, Observations and files |
+| Fieldlink to Gateway | Local ID, contact verdict, name, description, available Commands, actual queue and Task updates with their event times, applied settings, reports, Observations and files |
 | Gateway to Fieldlink | Assigned Asset ID and last Observation thread number, wanted queue with Task IDs, Commands and inputs, outstanding cancellations and requested settings |
 
 The Fieldlink declares [configuration options](cli.md#configuration) and [diagnostics](gateway.md#health-and-diagnostics) through the SDK. Adding a Fieldlink requires no changes to the Gateway, Core or Interface.
