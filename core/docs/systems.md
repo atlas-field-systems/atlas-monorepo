@@ -43,7 +43,9 @@ Core serves history, file contents, terrain, map tiles and detailed job results 
 
 ### Scope
 
-Atlas defines what a supported capability does. Asset software owns execution. Device-specific adapters belong in that software and are outside this build. Peer discovery by Assets and their requests or subscriptions for wider Atlas data remain open.
+Atlas defines what a supported capability does. Asset software owns execution. For example, a future **Point here** Command would take geographic coordinates. The Gateway would relay the target and the camera would calculate its own rotation angles.
+
+Device-specific adapters belong in Asset software and are outside this build. Peer discovery by Assets and their requests or subscriptions for wider Atlas data remain open.
 
 [Plugins](plugins.md) can supply Observations and accept jobs. Fusion of sightings across sources into Tracks is future work for a replaceable module inside Core. The [Simulator](../../simulator/README.md) uses the same Fieldlinks for simulated Assets. Its automated operator uses the Interface or the Atlas client library directly.
 
