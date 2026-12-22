@@ -4,6 +4,8 @@ A [Gateway](https://github.com/atlas-field-systems/atlas-gateway) connects to Co
 
 ## Identity
 
+Each saved Gateway keeps the Fieldlink chosen during local setup. To use a different Fieldlink, start a separate Gateway with its own registrations.
+
 In a normal Run, Core authenticates each Gateway by its own [API key](core.md#api-keys) and assigns a Gateway ID. Reconnecting with the same key within the Run preserves the Gateway's registrations and work. A new key or Run requires fresh registration.
 
 Core trusts the Gateway to introduce Assets. The Fieldlink handles discovery, connection and mutual authentication on that side. Core needs no separate Asset credentials. Local addresses and link details stay there.
@@ -36,7 +38,7 @@ On reconnection in the same Run, Core sends a fresh picture. Forward the latest 
 
 An Admin uses the Interface to manage an online Gateway. Core checks the requester's role and relays the requested action to that Gateway. It never queues configuration for a disconnected Gateway. The Gateway receives the action without the operator's identity.
 
-- The Gateway describes remotely editable settings and restart requirements. The Interface can warn about disruption and offer changes, switching installed Fieldlinks or restarting the Fieldlink or Gateway.
+- The Gateway describes remotely editable settings for itself and its Fieldlink. It flags changes that require a restart. An Admin can change these settings or restart the Fieldlink or Gateway. Fieldlink selection stays local.
 - The Gateway applies changes and reports the outcome. It owns persistence. Saved configurations survive Runs, temporary ones last for the instance's lifetime.
 - Core records who requested what, when and whether it succeeded. The Gateway's reported values drive the Interface. Credentials stay out of the log and shared picture.
 - Installation, initial setup and everything governing the Core connection stay [local](https://github.com/atlas-field-systems/atlas-gateway/blob/main/docs/cli.md#configuration), including the address, API key and trust settings.

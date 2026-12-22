@@ -48,7 +48,7 @@ Each system owns local installation, setup, logs and manual updates. The three C
 | Local tool | Responsibilities |
 | --- | --- |
 | Core CLI | Start and stop Core, enable startup at boot, start a local open Run, configure Core and certificates, set up or recover Admin access and manage [Plugin installations](plugins.md#running). |
-| Gateway CLI | Install Fieldlinks, configure the connection to Core, set up and start or stop local Gateways. |
+| Gateway CLI | Install Fieldlinks, choose one Fieldlink per saved Gateway during setup, configure the connection to Core and start or stop local Gateways. |
 | Interface CLI | Start and stop the local browser app and guide devices through certificate trust. |
 
 Operators and agents use the same Interface for live actions. Agents can read logs during a Run. CLIs have no operator connections or remote management sessions.
