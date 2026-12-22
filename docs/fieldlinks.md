@@ -1,52 +1,49 @@
 # Fieldlinks
 
-A Fieldlink works like a replaceable USB cable. The Gateway and the Asset exchange complete Atlas messages through the same SDK on every Fieldlink. Only the two ends need to agree on what travels between them.
+A Fieldlink connects a Gateway to Assets over one network or radio link. The Gateway end runs inside the Gateway and serves many Assets. Each Asset end serves one Asset. A simulated rover uses the same Fieldlink as a physical rover.
 
 ```text
 Gateway
-   ↕  Fieldlink SDK using Atlas Protocol types
+   ↕  Complete Atlas messages
 Fieldlink · Gateway end
-   ↕  IP or radio, using the Fieldlink's own messages
+   ↕  The Fieldlink's own format over IP or radio
 Fieldlink · Asset end
-   ↕  Fieldlink SDK using Atlas Protocol types
+   ↕  Complete Atlas messages
 Asset
 ```
 
-The Gateway end runs inside the Gateway and can serve many Assets. Each Asset end serves exactly one Asset. A simulated Asset uses the same Fieldlink code as a physical one.
-
 ## What the Fieldlink owns
 
-- Access to the network or radio hardware and the settings it needs.
-- Connection acceptance, local identities, and contact decisions for each Asset.
-- Its own messaging, encoding, compression, delivery, and reconstruction of complete Atlas messages.
+- Access to hardware, discovery, connection and authentication in both directions. Each Fieldlink chooses the method and aims to minimize manual setup.
+- Local identities and contact decisions for individual Assets.
+- Encoding, compression, storage while disconnected, delivery and reconstruction of complete messages.
+- Settings and diagnostic measurements for its network or radio.
 
-For example, the Gateway hands the Fieldlink a rover's entire wanted Task queue. An IP Fieldlink might send it in full. A LoRa Fieldlink might send only the changes. The Asset end reconstructs the whole queue before the rover sees it.
+For example, the Gateway hands over the whole wanted Task queue. IP might send it in full. A radio might send only changes and rebuild the complete queue at the Asset end.
 
-The same rule applies in reverse. The rover gives its end a complete Observation. If that end compresses it, the other end rebuilds it before the Gateway sees it.
-
-A change to compression can stay inside the Fieldlink. A change to how the rover drives can stay inside the rover. Both depend on the Atlas messages they exchange.
+In the other direction, the Asset sets its reporting rate. Its responsibility for delivery ends when its local Fieldlink accepts a report, even while disconnected. When contact returns, the Fieldlink forwards the newest reports first, fills earlier gaps and signals when it has caught up for each Asset. On receipt, the Gateway [takes over delivery to Core](gateway.md#when-the-connection-to-core-drops). The Asset's own log is separate from delivery storage.
 
 ## Local identity
 
-Each Fieldlink decides how to recognize a returning Asset. It gives the Gateway a stable local ID unique among the Assets it serves. A radio link might use a hardware address or let the base station assign an ID.
+The Fieldlink recognizes returning Assets and gives each one a stable ID unique on that link. A radio might use a hardware address or an ID assigned by the base station.
 
-For IP, configure the local ID at the Asset end. For example, 20 simulated rovers on one computer can use `rover-1` through `rover-20` on the same Gateway. A rover keeps its local ID when its IP address or display name changes. Only the Gateway maps that ID to Core's Asset ID.
+For IP, configure the local ID at the Asset end. Twenty simulated rovers on one computer can use `rover-1` through `rover-20`. A rover keeps its local ID when its IP address or display name changes. Only the Gateway maps this ID to Core's Asset ID.
 
 ## Fieldlink SDK
 
-The Gateway repo publishes one TypeScript SDK for both ends, with types from the [shared Atlas Protocol package](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md) and tests for both ends. It defines what each side supplies.
+This repo publishes one TypeScript SDK with [Atlas Protocol types](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md) and tests for both ends. It covers [registration, work and reports](gateway.md#how-a-rover-appears-in-atlas). The Gateway adds its own ID for Core. Local addressing and link details stay inside the Gateway and Fieldlink.
 
-- **Before registration** the Asset supplies its Protocol version, name, description, and currently available Commands. The Fieldlink supplies the local identity and decides contact.
-- **At registration** the Gateway adds its own Gateway ID and any current Asset ID when it asks Core to register the Asset. It returns the assigned Asset ID and last Observation thread number to the Asset.
-- **For work** the Gateway supplies the complete ordered queue with each Task's ID, Command, and inputs, plus cancel requests and requested settings. An Asset receiving a move-to Task gets the destination with it.
-- **In return** the Asset supplies its actual queue, Task updates, available Commands, applied settings, reports, Observations, and files. The Gateway adds the IDs Core needs to route its requests.
+| Direction | Complete information exchanged |
+| --- | --- |
+| From the Asset end | Protocol version, name, description, available Commands, actual queue, Task updates, applied settings, reports, Observations and files |
+| From the Gateway end | Assigned Asset ID and last Observation thread number, wanted queue with Task IDs, Commands and inputs, outstanding cancellations and requested settings |
 
-A Fieldlink declares its own [configuration options](cli.md#configuration). The Gateway can load a new implementation without a change to Gateway code.
+The Fieldlink declares [configuration options](cli.md#configuration) and [diagnostics](gateway.md#health-and-diagnostics) through the SDK. Adding a Fieldlink requires no changes to the Gateway, Core or Interface.
+
+Asset behavior remains provisional, including discovery of other Assets, data access, requests and subscriptions. The Gateway does not automatically forward its full picture to Assets.
 
 ## One project per Fieldlink
 
-Each Fieldlink is an independent package. Both ends live in the same project so their authors can change and test them together.
+Each Fieldlink is an independent package with both ends developed and tested together. Atlas keeps the bundled IP reference implementation in `fieldlinks/ip/` and plans `fieldlinks/lora/` and `fieldlinks/frlc/` later.
 
-Atlas maintains its packages under `fieldlinks/` in this repo. The planned packages are IP (`fieldlinks/ip/`), LoRa (`fieldlinks/lora/`), and FRLC (`fieldlinks/frlc/`). The bundled IP Fieldlink is the reference implementation.
-
-Third parties can build and distribute packages from their own repos. Atlas and third-party Fieldlinks use the same SDK and load the same way.
+Third parties can build and distribute packages from their own repos. All Fieldlinks use the same SDK and load the same way.

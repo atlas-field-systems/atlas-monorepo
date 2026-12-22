@@ -1,24 +1,36 @@
 # Gateway CLI
 
-For a normal installation, the Gateway runs directly on the host without Docker. The CLI installs Fieldlinks and starts and stops Gateway instances. The examples below show the planned command syntax.
+Use `atlas-gateway` for local administration and logs. A normal installation runs directly on Debian or Ubuntu without Docker. The examples show planned commands. The CLI supports readable text and structured JSON output.
 
 ## Configuration
 
-Each Gateway has its own name, Core address, and choice of Fieldlink. A normal Run uses a separate Gateway API key for each instance. For a local Core, supply its public CA file. A [local open Run](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md#run) needs no API key.
+Install and set up each Gateway locally. Give it a name, Core address and one Fieldlink. Each instance uses its own Gateway API key in a normal Run. For a local Core, supply its public CA file. A [local open Run](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md#run) needs no key.
 
-The CLI asks for common settings first. The selected Fieldlink defines the remaining options. For example, IP can ask for a listening address and port, and LoRa can ask for a serial port and frequency. All settings can also come from command-line flags for automated tests.
+The CLI asks for common settings, then the options the Fieldlink declares. IP can ask for a listening address and port. A radio might need a serial port and frequency. All settings are also available as flags for automation.
 
-The [Simulator's run manager](https://github.com/atlas-field-systems/atlas-simulator/blob/main/docs/simulator.md#starting-a-run) runs the same Gateway in an isolated container. It supplies the Core address, public CA file, and Gateway key automatically.
+All settings governing the connection to Core stay local, including the address, API key and trusted certificates. Admins can change other exposed settings [through Core](gateway.md#remote-management) while the Gateway is online.
 
 ## Saved and temporary Gateways
 
-| Mode | Example | Lifetime |
+| Mode | How to run it | How long settings last |
 | --- | --- | --- |
-| Saved | Use `atlas-gateway setup` to save a Gateway named `sim`. Start it with `atlas-gateway start sim`. | Runs in the background after the terminal closes. You can enable automatic startup at boot for each saved Gateway. |
-| Temporary | Use `atlas-gateway start --fieldlink ip ...` with the rest of the settings supplied at startup. | Runs in the foreground without saving a configuration. A software-in-the-loop test in CI can start and stop the process directly. |
+| Saved | Use `atlas-gateway setup` to save an instance named `field`. Run `atlas-gateway start field` to start it in the background. Each instance can start at boot. | The Gateway saves changes locally across restarts and Runs. |
+| Temporary | Run `atlas-gateway start --fieldlink ip ...` with the remaining settings as flags. It stays in the foreground so a test can stop the process directly. | Settings last until the process stops. |
 
-Both modes run the same Gateway. A laptop can run `sim` over IP and a saved Gateway named `field` on a USB radio at the same time.
+The CLI starts and stops individual Gateways. Both modes run the same software and can share a computer. The [Simulator's run manager](https://github.com/atlas-field-systems/atlas-simulator/blob/main/docs/simulator.md#starting-a-run) runs it in an isolated container and supplies Core's address, public CA file and Gateway key.
 
 ## Fieldlink installation
 
-The IP Fieldlink comes with the Gateway. Installing a package with `atlas-gateway fieldlink install @my-org/lora` makes it available to every Gateway on that computer. Each instance selects one installed Fieldlink.
+IP comes with the Gateway. Installing a package locally with `atlas-gateway fieldlink install @my-org/lora` makes it available to every Gateway on the computer. An Admin can switch an online instance to any installed Fieldlink from the Interface.
+
+## Logs
+
+Read Gateway logs timestamped in UTC to the millisecond while the Gateway runs or after a Run. The same report ID appears in Asset, Gateway, Core and Interface logs so a person or agent can trace a measurement through to display. Report IDs serve only this purpose.
+
+Reading logs opens no Atlas session. The CLI has no live inspection, history queries or operator controls. People and agents test operator actions through the Interface.
+
+## Updates
+
+Install and update the Gateway manually through its own CLI. Each Atlas system updates independently. There is no central updater, background check, automatic download or automatic restart.
+
+The Gateway must match Core's Protocol version exactly. A mismatch prevents connection, shows both versions and identifies what to update. Updating Core requires stopping the Run first.
