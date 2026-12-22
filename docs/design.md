@@ -114,11 +114,11 @@ Select a Gateway by name to see its active Fieldlink, last contact with Core and
 
 When a Gateway disconnects and several Assets lose contact, show one notification with the Gateway name, affected count and a link to those Assets. Each Asset still shows its own contact status on the map.
 
-Admins can inspect and change settings on an online Gateway, switch between installed Fieldlinks or request a Fieldlink or Gateway restart. The Interface builds each panel from descriptions supplied through Core by the Gateway and its Fieldlink. The Gateway flags settings that require a restart. Warn before a disruptive change.
+Admins can inspect and change settings on an online Gateway and its Fieldlink or request a restart of either. The Interface builds each panel from descriptions supplied through Core by the Gateway and its Fieldlink. The Gateway flags settings that require a restart. Warn before a disruptive change.
 
 Core relays the request and never queues offline changes. Display the result the Gateway confirms. Core records the requester, change, time and outcome in the Run log. The Gateway owns its settings. Saved Gateways retain changes locally across Runs. Temporary Gateways keep them for their lifetime.
 
-Use the local Gateway CLI to install the Gateway and Fieldlinks, complete initial setup and configure the connection to Core. Core's address, the Gateway API key and trusted certificates stay out of the remote settings panel.
+The remote panel shows which Fieldlink the Gateway uses. Each saved Gateway keeps the Fieldlink chosen during local setup. To use another Fieldlink, start a separate Gateway with the local Gateway CLI. Installation, Core's address, the Gateway API key and trusted certificates stay local.
 
 ## History, activity and notifications
 
