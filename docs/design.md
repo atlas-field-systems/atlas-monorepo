@@ -73,6 +73,8 @@ Several people can act at once. Core checks permissions and handles requests in 
 
 An **open Run** is for local testing. A banner marks it. Each Interface has Admin access without login. Core credits actions to the originating Interface.
 
+Admins can turn **May command Assets** on or off for a Plugin. It defaults to off. In a normal Run, show it on the Plugin API key. In an open Run, show it on the registered Plugin for this Run. The Plugin keeps its ID and permission when it restarts in the same Run.
+
 ### Losing the connection
 
 After five seconds without a heartbeat from Core, mark the last picture visibly stale. Keep navigation, inspection of available data and private map tools usable. Block shared actions. Nothing is queued for later.
@@ -86,7 +88,7 @@ Every Command uses the same compact Task editor and supplies its own inputs. **M
 Enter height above ground. The editor uses Core's terrain height at the destination to send meters above sea level. A height of 50 m over terrain at 200 m gives a Command altitude of 250 m.
 
 - **Queue** is the default. Core appends the Task to the wanted queue.
-- **Do it now** first requests cancellation of every unfinished Task for this Asset, including pending, queued and running Tasks. The Interface immediately sends the new Task without waiting for replies. Core appends it as usual.
+- **Do it now** sends one replacement request to Core. A refusal leaves all existing work in place. On acceptance, the new Task appears as pending alongside the cancellation outcomes or outstanding requests for the old work.
 
 If Core refuses a Task, show the reason. No Task is created. Otherwise, all Gateways see the Task, and only the registering Gateway relays it. Keep the confirmed queue visible while a new order awaits the Asset. Only the Asset confirms that it queued or started work.
 
@@ -126,7 +128,7 @@ The remote panel shows which Fieldlink the Gateway uses. Each saved Gateway keep
 
 Core alone stores and reconstructs the active Run's history. Opening a trail or Observation thread requests earlier data as needed. Joining a Run does not download its entire history.
 
-- **History** combines requests, replies, reports and state changes on one timeline. Core reconstructs state at the selected instant. Late reports fill gaps at event time and retain receipt time without moving the live map backwards. Show contact, each report's age and each Asset's history catch-up separately.
+- **History** combines requests, replies, reports and state changes on one timeline. Core reconstructs state at the selected instant. Late reports fill gaps at event time and retain receipt time without moving the live map backwards. A late Task report can fill in an earlier step without reopening a finished Task. Show contact, each report's age and each Asset's history catch-up separately.
 - **Activity** is a shared chronological, filterable feed from that history, including events before you joined. It covers operator actions, Task changes, connections and configuration changes. Routine Positions and battery readings stay in history. Select an event to open its context and highlight its location when applicable.
 - **Notifications** appear even when the relevant panel is closed. A compact alert leaves the map and sidebar in place. Open the related item now or from local notification history. Preferences and dismissals affect only this Interface. The shared feed stays intact.
 
