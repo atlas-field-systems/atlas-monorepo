@@ -13,15 +13,15 @@ A TypeScript scenario defines the starting world, timed events, operator instruc
 - **Run manager** sets up each run in isolated containers with their own network and storage. Several runs can share one machine at the same time. After export, the manager stops the systems and removes the environment.
 - **Clock** keeps all participating systems on the same mission time. It runs as fast as they can keep up, up to an optional speed limit.
 - **World** tracks what exists and where, using real geography and terrain. Scripted events happen independently of the operator.
-- **Simulated Assets** own their Task queues and decide how to move, sense and report. They use the same Fieldlink and Gateway as physical Assets.
-- **Automated operator** follows the same instructions either through the browser Interface or directly through Core. Direct runs skip the Interface. Both use the real Gateway.
+- **Simulated Assets** own their Task queues and decide how to move, sense and report. Like physical Assets, they declare [Protocol capabilities and limits](../../protocol/README.md#asset-description) once per Run through the same Fieldlink and Gateway. They can change Command availability as the scenario unfolds.
+- **Automated operator** follows the same instructions either through the browser Interface or through the [shared client](../../packages/atlas-client/README.md) connected to Core. Direct runs skip the Interface. Both use the real Gateway.
 - **Recorder** keeps a ground-truth log of what happened in the world, separate from what Atlas observed.
 
-Start with simple movement rules per Asset type. Cameras report detections without rendering images. Range, direction and terrain determine visibility. Sensors are accurate by default, with configurable errors and missed detections.
+Start with simple movement rules per Asset type. Simulated cameras report detections as [Observations](../../protocol/README.md#observation) without rendering images. Range, direction and terrain determine visibility. Sensors are accurate by default, with configurable errors and missed detections.
 
 ### Starting a Run
 
-The run manager automatically starts a normal, authenticated Core Run for each scenario. An [open Run](../../core/docs/protocol.md#run) listens only on loopback, so a Gateway in another container cannot reach it.
+The run manager automatically starts a normal, authenticated Core Run for each scenario. An [open Run](../../core/docs/api.md#run) listens only on loopback, so a Gateway in another container cannot reach it.
 
 The manager configures Core to listen on the run's private network, prepares certificates and accounts, and obtains a separate API key for each Gateway. It gives each Gateway its key, Core's address and the public CA file. The automated operator signs in through the Interface or directly with Core.
 
@@ -60,7 +60,7 @@ A separate eval harness judges mission performance. Once Core supports fusion, t
 
 ## How Core keeps mission time
 
-[Core uses real time in the field](../../core/docs/systems.md#clocks). Accelerated runs need Core, the Gateway and the Interface to share the Simulator's clock for mission timestamps and timers. For example, Core's [five-second contact timeout](../../core/docs/protocol.md#contact) must count five mission seconds. The Simulator also needs a way to tell when Core has caught up before advancing time.
+[Core uses real time in the field](../../core/docs/systems.md#clocks). Accelerated runs need Core, the Gateway and the Interface to share the Simulator's clock for mission timestamps and timers. For example, Core's [five-second contact timeout](../../core/docs/api.md#contact) must count five mission seconds. The Simulator also needs a way to tell when Core has caught up before advancing time.
 
 ## Open questions
 

@@ -4,7 +4,7 @@ Use `atlas-gateway` for local administration and logs. A normal installation run
 
 ## Configuration
 
-Install and set up each Gateway locally. Give it a name and Core address. A saved instance stays bound to the Fieldlink you choose during setup. Each instance uses its own Gateway API key in a normal Run. For a local Core, supply its public CA file. A [local open Run](../../core/docs/protocol.md#run) needs no key.
+Install and set up each Gateway locally. Give it a name and Core address. A saved instance stays bound to the Fieldlink you choose during setup. Each instance uses its own Gateway API key in a normal Run. For a local Core, supply its public CA file. A [local open Run](../../core/docs/api.md#run) needs no key.
 
 The CLI asks for common settings, then the options the Fieldlink declares. IP can ask for a listening address and port. A radio might need a serial port and frequency. All settings are also available as flags for automation.
 
@@ -33,4 +33,4 @@ Reading logs opens no Atlas session. The CLI has no live inspection, history que
 
 Install and update the Gateway manually through its own CLI. Each Atlas system updates independently. There is no central updater, background check, automatic download or automatic restart.
 
-The Gateway must match Core's [Atlas API](../../core/docs/protocol.md) version exactly. A mismatch prevents connection, shows both versions and identifies what to update. Updating Core requires stopping the Run first. Assets need no Atlas version.
+The Gateway must match Core's [Atlas API](../../core/docs/api.md) version exactly. A mismatch prevents connection, shows both versions and identifies what to update. Updating Core requires stopping the Run first. Assets need no Atlas version.

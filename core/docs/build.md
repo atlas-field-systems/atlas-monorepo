@@ -6,8 +6,8 @@ The [Atlas overview](systems.md) ties the Core build to Gateway, Interface and S
 
 - Core uses TypeScript on Node. The shared TypeScript client library runs in browsers and Node. Keep it in [packages/atlas-client](../../packages/atlas-client/README.md).
 - Define the API messages once in JSON Schema. Generate TypeScript checks for Core and the client. Other languages can use the same schemas. Core owns the rules for computing state.
-- Exact message shapes live only in the JSON Schemas. protocol.md stays plain words. A ticket that adds a message gets its shape approved in review.
-- Check JSON WebSocket messages and HTTPS replies against the API schemas, including [Run history](core.md#history) and job results. Core checks each change against its log schema before writing it. Clients receive the resulting records through the [Atlas API](protocol.md#shared-state).
+- Exact message shapes live only in the JSON Schemas. Keep the [API](api.md) and [Protocol](../../protocol/README.md) in plain words. A ticket that adds a message gets its shape approved in review.
+- Check JSON WebSocket messages and HTTPS replies against the API schemas, including [Run history](core.md#history) and job results. Core checks each change against its log schema before writing it. Clients receive the resulting records through the [Atlas API](api.md#shared-state).
 - Build Gateway views from explicitly shared fields across the whole operation. Include every Gateway's Assets and Tasks. Omit operator identities and administrative information from snapshots, updates and replies.
 - Each Run's log is one append-only file in Core's data folder, named by its start time, with one change per line (JSON Lines).
 - Accounts, API keys and ID counters live in SQLite.
@@ -29,8 +29,8 @@ The first check exercises Core in isolation. The [first Atlas milestone](systems
 
 ## First slice
 
-1. Start Core locally in an [open Run](protocol.md#run) with version checks enabled. No CLI or login is needed.
-2. Connect a test Gateway. Register a rover and send a Position.
+1. Start Core locally in an [open Run](api.md#run) with version checks enabled. No CLI or login is needed.
+2. Connect a test Gateway. Register a rover that declares the Position Report and send a Position.
 3. Connect a test Interface and verify the initial picture includes that Position. Send a second Position, then check both clients receive the change and Core recorded it.
 
 ## Order after the first slice
@@ -45,9 +45,16 @@ The first check exercises Core in isolation. The [first Atlas milestone](systems
 8. Map tiles, the operating area and its offline download
 9. Local CLI setup, Docker, certificates, Admin recovery, startup, logs and manual updates
 
+## Changing Asset support
+
+- For a known type using existing capabilities, exercise its combination through registration, Core and the Interface. A type never determines support.
+- For a new type, add it explicitly to the [Atlas Protocol](../../protocol/README.md), API checks and Interface. Reuse the existing controls and views.
+- For a new Command, Report or Setting, define its meaning and limits in the Protocol. Check Core validation, API schemas, the shared client and dedicated Interface behavior. The Gateway normally needs no changes. Check whether the [Fieldlink](../../gateway/docs/fieldlinks.md) needs new encoding.
+- Apply the [version rule](api.md#version-check) to API message changes. Check all affected clients together.
+
 ## Map data adapters
 
-Core gets map tiles and terrain through adapters: one folder per service, named after it, such as `openfreemap/` and `mapterhorn/`. An adapter fetches and downloads from its service and converts what it gets into the standard form Core stores and serves (see [Map data](protocol.md#map-data)). Anything specific to one service, such as download limits, stays in its adapter. A new provider, or a new kind of map data later, means a new adapter.
+Core gets map tiles and terrain through adapters. Each service has its own folder, such as `openfreemap/` and `mapterhorn/`. An adapter fetches and downloads from its service and converts what it gets into the standard form Core stores and serves (see [Map data](api.md#map-data)). Anything specific to one service, such as download limits, stays in its adapter. A new provider, or a new kind of map data later, means a new adapter.
 
 - **OpenFreeMap**: downloads an area in batches of at most 3,000 tiles, one after another, with no Admin step between them. OpenFreeMap has agreed to Core caching its tiles and downloading areas this way.
 - **Mapterhorn**: uses Mapterhorn at full detail. Where Mapterhorn has no regional source, its heights are Copernicus GLO-30, measured from EGM2008, and the adapter converts them to EGM96 with NGA's published geoid grids. Where a regional source exists (Mapterhorn lists each source's area), the heights come from a national survey whose sea-level reference Mapterhorn doesn't record, so they pass through unchanged, usually within a meter or two of EGM96. One test compares a sample of flat, open spots with NASADEM, which uses EGM96, to catch heights that are far off.
@@ -61,6 +68,9 @@ After the first slice, check that the packaged library works in Node and in a br
 | Exercise | Expected result |
 | --- | --- |
 | Receive a Position older than the current one | The client reports the late measurement to an open trail. Its current Position remains identical to a fresh snapshot. |
+| Register two rovers with different Reports and Settings | Each shows only its own capabilities. Core refuses pause for the rover without it. |
+| Remove a supported Command from availability, disconnect the Asset and submit that Command | Core accepts a valid Task. On reconnect, availability refreshes and support and limits stay fixed. |
+| Submit a Command with invalid inputs or outside the declared limits | Core gives a reason and leaves both queues unchanged. |
 | Refuse a **Do it now** replacement for an unsupported Command | Existing Tasks and both queues stay unchanged. No cancellation reaches the Gateway. |
 | Accept a replacement with work already at the Asset | One update includes the pending replacement and cancellation requests. Only the Asset confirms the outcome of work already handed off. |
 | Deliver done before an earlier running report and queue | History shows both states in event order. The Task stays done and absent from both live queues. |

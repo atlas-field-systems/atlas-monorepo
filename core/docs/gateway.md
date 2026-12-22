@@ -12,7 +12,7 @@ Core trusts the Gateway to introduce Assets. The Fieldlink handles discovery, co
 
 ## Registering an Asset
 
-The Gateway connects with the [Atlas client library](protocol.md#client-library). Its Fieldlink supplies the Asset's name, description and available Commands for registration. The [API version check](protocol.md#version-check) ends at the Gateway. Core returns the Asset ID and [last Observation thread number](protocol.md#ids). Only the registering Gateway can reuse that ID during the Run. Moving to another Gateway means a new Asset ID and an empty queue.
+The Gateway connects with the [Atlas client library](api.md#client-library). It relays the name, [fixed description](../../protocol/README.md#asset-description) and current Command availability supplied by the Asset through its Fieldlink. The [API version check](api.md#version-check) ends at the Gateway. Core returns the Asset ID and [last Observation thread number](api.md#ids). Only the registering Gateway can reuse that ID during the Run. Moving to another Gateway means a new Asset ID and an empty queue.
 
 ## What flows each way
 
@@ -26,7 +26,7 @@ Visibility and delivery are separate. When Gateways A and B both see a Task for 
 
 ## Contact
 
-Core tracks the [Gateway heartbeat](protocol.md#contact) independently of reported health. The Gateway can be online with its radio unavailable. When Core loses contact with a Gateway, it marks that Gateway's Assets out of contact and their work stale. On reconnection, use the last reported Fieldlink contact until the Gateway updates it.
+Core tracks the [Gateway heartbeat](api.md#contact) independently of reported health. The Gateway can be online with its radio unavailable. When Core loses contact with a Gateway, it marks that Gateway's Assets out of contact and their work stale. On reconnection, use the last reported Fieldlink contact until the Gateway updates it.
 
 ## Report delivery
 

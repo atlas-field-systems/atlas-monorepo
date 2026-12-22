@@ -16,6 +16,16 @@ A narrow icon strip opens one sidebar beside the map. Use [Anduril Lattice](http
 
 The workspace owns one active selection. Every sidebar panel can be pulled out, moved, resized, floated or docked to a screen edge. Each feature decides whether multiple copies make sense. Two Assets lists can have different filters. Settings needs one panel.
 
+### Asset details and controls
+
+Use the [Asset description](../../protocol/README.md#asset-description) to select the views and controls built into the Interface. Two rovers can have different panels. Each supported capability has its own presentation or control.
+
+- Show each Report with its measurement time, units where applicable and access to its history. A Position draws a trail, Battery shows charge and Camera shows coverage. Keep the last report time visible independently of contact.
+- Show the inputs and operating limits for each supported Command. Use current availability to suggest actions. Operators can still submit a supported Command when it is absent from that list.
+- For `pause`, show the requested and applied values. Show **Awaiting Asset** while they differ or a queue change awaits confirmation.
+
+Local presentation preferences change how values appear while preserving [Protocol units](../../protocol/README.md#units-and-coordinates) in shared data. [Plugin jobs](#plugin-jobs) and [Gateway management](#inspecting-and-managing-gateways) keep their own forms built from descriptions supplied by those systems.
+
 ### Reading the map
 
 [Ridgeline](https://github.com/the-Drunken-coder/Ridgeline) renders 3D terrain, provides geographic tools and reports map interactions to the workspace. The Interface treats real and simulated Assets alike. Plugins and the Simulator are built separately.
@@ -34,7 +44,7 @@ Right-click always offers general map tools, even with an Asset selected. Select
 | Selection | Map actions |
 | --- | --- |
 | Any | Ping a spot, measure distance or inspect terrain. |
-| Asset | Offer Commands the Asset currently accepts that take a location. **Move here** qualifies. **Takeoff** takes no location. |
+| Asset | Suggest currently available Commands that take a location. **Move here** qualifies. **Takeoff** takes no location. |
 | Observation | **Inspect history** opens the sighting's thread. Dispatching an Asset to investigate is outside this menu's scope. |
 
 ### What stays on this device
@@ -45,7 +55,7 @@ Drawings start private. **Share** replaces the drawing with a Geo Feature owned 
 
 ## Connecting to Core
 
-The [Atlas client library](../../core/docs/protocol.md#client-library) maintains one connection to Core per workspace. The client handles HTTPS, the secure WebSocket, message checks, replies and reconnection. It keeps one local picture for the workspace. All shared data comes through Core.
+The [Atlas client library](../../core/docs/api.md#client-library) maintains one connection to Core per workspace. The client handles HTTPS, the secure WebSocket, message checks, replies and reconnection. It keeps one local picture for the workspace. All shared data comes through Core.
 
 Panels watch the records they use. For example, the map watches the rover's current Position and the Task editor reads its queue. The Interface chooses how to display them. Core decides which Position is current and which Tasks the Asset has confirmed.
 
@@ -83,7 +93,7 @@ The client retries a lost network connection every second. Respect an Admin’s 
 
 ## Sending a Task
 
-Every Command uses the same compact Task editor and supplies its own inputs. **Move here** fills in the destination from the map. From an Asset panel, pick the point in the editor. Review the destination on the map and adjust the inputs before confirming.
+The compact Task editor has dedicated inputs for each Command. **Move here** fills in the destination from the map. From an Asset panel, pick the point in the editor. Review the destination on the map and adjust the inputs before confirming.
 
 Enter height above ground. The editor uses Core's terrain height at the destination to send meters above sea level. A height of 50 m over terrain at 200 m gives a Command altitude of 250 m.
 
@@ -104,7 +114,7 @@ Show **Cancel requested** until there is a confirmed outcome. Pending status alo
 | The Gateway received it and knows it never passed it to the Fieldlink | **Cancelled** when the Gateway drops it and confirms through Core. |
 | The Task may already have reached the Fieldlink | **Cancel requested** until the Asset reports the outcome. |
 
-The [Gateway blueprint](../../gateway/docs/gateway.md#cancelling-a-task) describes the handoff. Asset internals remain provisional.
+The [Gateway blueprint](../../gateway/docs/gateway.md#cancelling-a-task) describes the handoff.
 
 ## Plugin jobs
 
@@ -149,4 +159,4 @@ The Interface writes its own diagnostic log with UTC timestamps to the milliseco
 
 Core keeps each completed Run's read-only timestamped text log and uploaded files for debugging and evaluation. An administrator deletes archives manually. They never expire automatically.
 
-See the [Core connection](../../core/docs/interface.md), [Plugin jobs](../../core/docs/plugins.md#jobs), [Atlas API](../../core/docs/protocol.md) and [Atlas blueprint](../../core/docs/systems.md) for the agreements between systems.
+See the [Core connection](../../core/docs/interface.md), [Plugin jobs](../../core/docs/plugins.md#jobs), [Atlas API](../../core/docs/api.md) and [Atlas blueprint](../../core/docs/systems.md) for the agreements between systems.

@@ -27,4 +27,4 @@ Start with the [Atlas blueprint](../core/docs/systems.md) for how the systems wo
 | `sdk/` | [Define and test what the Gateway exchanges with a Fieldlink](docs/fieldlinks.md#fieldlink-sdk) |
 | `fieldlinks/` | [Keep both ends of each Atlas-maintained Fieldlink together](docs/fieldlinks.md#one-project-per-fieldlink) |
 
-The Gateway uses the same [Atlas API](../core/docs/protocol.md) as other clients. Core owns shared state and the [Core side of the connection](../core/docs/gateway.md). The Gateway and Fieldlink translate between the API and the device. Assets can use their native formats. Device behavior and Fieldlink internals remain provisional.
+The Gateway uses the same [Atlas API](../core/docs/api.md) as other clients. Core owns shared state and the [Core side of the connection](../core/docs/gateway.md). The Gateway owns discovery and transport on its subnetwork through its Fieldlink. It relays the Asset's [Protocol capabilities](../protocol/README.md) as declared. The Asset implements them.

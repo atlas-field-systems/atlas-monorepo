@@ -1,6 +1,6 @@
 # Atlas
 
-Start with `core/docs/principles.md`, `core/docs/build.md` and `core/docs/systems.md`. Follow the root README to the relevant component blueprints.
+Start with `core/docs/principles.md`, `core/docs/build.md` and `core/docs/systems.md`. Use [Atlas Protocol](protocol/README.md) for shared Asset meanings and the [Atlas API](core/docs/api.md) for Core connections. Follow the root README to the relevant component blueprints.
 
 Work in a separate worktree of this repository for implementation. Keep application internals private to their folders. Use the shared client in `packages/atlas-client/` for Core connections. Check all affected components when changing the API.
 

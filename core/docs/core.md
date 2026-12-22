@@ -1,6 +1,6 @@
 # Core
 
-Core owns the facts for one field operation. It can run with no clients connected. Starting Core begins a [Run](protocol.md#run) and stopping it ends that Run.
+Core owns the facts for one field operation. It can run with no clients connected. Starting Core begins a [Run](api.md#run) and stopping it ends that Run.
 
 ## What Core does
 
@@ -28,6 +28,10 @@ The Interface can inspect those records without interrupting live updates. Histo
 
 Core derives one chronological feed for Interfaces from the active Run log. A late arrival can request earlier events. Include connections, Task changes, operator actions, shared edits and configuration changes with their actors and times. Keep routine Positions and battery readings in history. The [Interface](interface.md) handles filtering, links and notifications.
 
+## Asset requests
+
+Core checks the caller's permission, the Asset's [declared support](../../protocol/README.md#asset-description), the inputs and the declared operating limits before accepting a Command or Setting. A refusal gives a reason and changes nothing. Core accepts an otherwise valid Task even if the Asset is offline or lists the Command as unavailable. [Deleting the Gateway key](#api-keys) blocks new Tasks.
+
 ## Tasks
 
 | State | Who confirms it | Meaning |
@@ -39,16 +43,16 @@ Core derives one chronological feed for Interfaces from the active Run log. A la
 | Failed | Asset | The Asset refused the Task or execution failed. Include a reason. |
 | Cancelled | Core, Gateway or Asset | The [handoff rule](#cancellation) determines who can confirm. |
 
-Core keeps two queues per Asset. The wanted queue records what operators or Plugins asked for. The confirmed queue records what the Asset reported through its Gateway.
+Core keeps two [queues](../../protocol/README.md#tasks-and-queues) per Asset. The wanted queue records what operators or Plugins asked for. The confirmed queue records what the Asset reported through its Gateway.
 
 - New Tasks join the end. A pending Task for an offline Asset waits for contact. It has no timeout and cannot carry over to another Run.
 - A running Task comes first in both queues. Reordering affects only waiting work. Finished Tasks leave the queue and remain in the picture.
 - Operators, Admins and [permitted Plugins](#plugin-permissions) can request work, reorder, cancel, pause and unpause. An update to a running Task can include a new reason.
-- The Asset controls execution and reports the outcome. A connection loss alone does not tell Core what the Asset did. Device behavior, including recovery after a reboot, remains provisional.
+- The Asset controls execution and reports the outcome. A connection loss alone does not tell Core what the Asset did. The Asset decides how to recover after a reboot.
 
 ### Do it now
 
-Core checks the replacement Task and the caller's permission before changing anything. A refusal leaves both queues and every existing Task alone. On acceptance, Core records one decision and publishes one update. It requests cancellation of every previously unfinished Task for that Asset and appends the replacement as pending to the wanted queue.
+Core [checks the replacement request](#asset-requests) before changing anything. A refusal leaves both queues and every existing Task alone. On acceptance, Core records one decision and publishes one update. It requests cancellation of every previously unfinished Task for that Asset and appends the replacement as pending to the wanted queue.
 
 The [handoff rule](#cancellation) applies to each old Task. The new request can be accepted while the Asset is still confirming what happened to earlier work.
 
@@ -82,7 +86,7 @@ An offline Asset's queue and unfinished Tasks appear stale until contact returns
 | Operator | Observer access plus Tasks, Plugin jobs, shared map edits and file management. |
 | Admin | Operator access plus accounts, API keys, map providers, operating area, individual Interface disconnection and [online Gateway management](gateway.md#remote-management). |
 
-People can change their own passwords. Agents testing the Interface use the same accounts and permissions as people. [Open Runs](protocol.md#run) skip login for local tests. Plugins need [permission to command Assets](#plugin-permissions). Gateways relay work for their own Assets and report the results. A program key belongs to one kind of client.
+People can change their own passwords. Agents testing the Interface use the same accounts and permissions as people. [Open Runs](api.md#run) skip login for local tests. Plugins need [permission to command Assets](#plugin-permissions). Gateways relay work for their own Assets and report the results. A program key belongs to one kind of client.
 
 The Core CLI creates the first Admin during installation. The username defaults to `admin`. If the installer leaves the password blank, the CLI generates a unique random password and shows it once during local setup. Keep passwords out of logs.
 
@@ -128,14 +132,14 @@ Closed Runs never receive late reports. Core does not offer an archive browser, 
 
 ## Shared picture
 
-Core publishes the current records through the [Atlas API](protocol.md#shared-state). Core alone calculates the effect of each accepted change. For example, when an Asset confirms a queue, Core marks the included pending Tasks as queued, updates the confirmed order and determines whether the Asset still owes a response. It sends the resulting records together.
+Core publishes the current records through the [Atlas API](api.md#shared-state). Core alone calculates the effect of each accepted change. For example, when an Asset confirms a queue, Core marks the included pending Tasks as queued, updates the confirmed order and determines whether the Asset still owes a response. It sends the resulting records together.
 
 Every Gateway, Interface and Plugin receives the complete picture it can see. Core keeps operator identities and administrative information out of Gateway data, including history and on-demand replies. Core sends management instructions only to the affected Gateway.
 
 | Record | What stays live |
 | --- | --- |
 | Gateway | ID, name, contact, last contact, active Fieldlink, health and reported diagnostics |
-| Asset | Gateway ID, name, description, contact, catch-up state, current Commands, latest reports with times and settings |
+| Asset | Gateway ID, name, fixed description including limits, contact, catch-up state, available Commands, latest reports with times, requested and applied Settings |
 | Task and queues | Requests, current states including finished Tasks, wanted and confirmed order |
 | Observation | Latest sighting per thread and its region |
 | Map feature or file | Shared shape or file details, including deletion records |
@@ -146,13 +150,23 @@ Keep the creator on Tasks, jobs, geo features and files. Credit a file from an A
 
 ## Repeat Observations of one thing
 
-A source groups its own Observations of the same thing into a thread. Every Observation belongs to a thread. A one-off sighting is a thread of one. For example, an ADS-B receiver can group sightings by call sign. Fusion decides across sources.
+Core shows the newest [Observation](../../protocol/README.md#observation) by observed time for each thread. The Interface can request earlier sightings to draw a trail.
 
-Each source is responsible for its own grouping.
+## Observation region
 
-The newest observed time determines which sighting appears live. The Interface can request earlier sightings from Core to draw a trail.
+Core computes the [region](../../protocol/README.md#observation) from the Observation's form and margins. It stores the result in the record so clients can use it directly and replay needs no terrain.
 
-A thread lasts one Run. After Core restarts, sources start new threads.
+| Form | Outline |
+| --- | --- |
+| point | A circle with the margin as radius |
+| bearing | A wedge spanning the bearing plus or minus its margin, out to the sensor's maximum range |
+| bearing-range | The bearing plus or minus its margin, at the distance plus or minus its margin |
+| range | A ring at the distance plus or minus its margin |
+| area | Expand the area by the margin. Fill any space enclosed when a gap closes to keep one outline. |
+
+A point or area with an altitude gets a height range of that altitude plus or minus its vertical margin. Without an altitude, it is on the ground.
+
+For camera, thermal, lidar, radar and human sensors, a bearing's wedge stops where it meets terrain, because they can't see through it. Core traces rays across the wedge, at most 1° apart, at the sensor's altitude when measured (ground height there if not given). Along each ray, Core checks the ground height every 10 meters, fills in between checks, and stops the ray where the ground first rises above that altitude. A fully blocked bearing has zero range. Ground heights and sight lines use the same terrain calculation. For rf, acoustic and other sensors the wedge does not stop.
 
 ## How Core judges contact
 

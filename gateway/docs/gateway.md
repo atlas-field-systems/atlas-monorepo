@@ -1,6 +1,6 @@
 # How a Gateway connects Assets to Core
 
-Each [Gateway instance](cli.md) uses the shared Atlas client library to connect to one Core over HTTPS and one secure WebSocket. The Gateway and Core must use exactly the same [Atlas API](../../core/docs/protocol.md) version. One [Fieldlink](fieldlinks.md) runs inside the Gateway process and communicates with the Assets.
+Each [Gateway instance](cli.md) uses the shared Atlas client library to connect to one Core over HTTPS and one secure WebSocket. The Gateway and Core must use exactly the same [Atlas API](../../core/docs/api.md) version. One [Fieldlink](fieldlinks.md) runs inside the Gateway process and communicates with the Assets.
 
 ## The shared picture
 
@@ -19,9 +19,11 @@ Gateways need no direct connection to one another or to Interfaces. Every Gatewa
 ## How a rover appears in Atlas
 
 1. The Fieldlink accepts the rover and gives the Gateway a [stable local ID](fieldlinks.md#local-identity), such as radio address `42`.
-2. The Gateway registers the rover automatically with its name, description and currently available Commands. The description covers its type, supported reports, settings and Commands. If the Gateway already knows this rover in the Run, it includes the existing Asset ID.
+2. The Gateway automatically registers the rover with its name, [description](../../protocol/README.md#asset-description) and available Commands. The rover declares support and limits once for the Run. On reconnect the Gateway reuses the existing Asset ID and description and relays fresh availability.
 3. Core returns an Asset ID such as `A7` and the last Observation thread number it has seen for that Asset. The Gateway maps `42` to `A7` and gives the Asset ID and thread number to the Fieldlink for the rover. The radio address stays local.
 4. The Gateway reports the Fieldlink's initial contact verdict (`yes` or `no`) and each change. Contact stays unknown until the first verdict, even if a Position has arrived.
+
+The Gateway never infers capabilities from the type or implements their behavior. The rover chooses how to carry out each Command.
 
 ## How work reaches the rover
 
@@ -55,11 +57,11 @@ Each Gateway instance saves its own Gateway ID and its own mappings from local I
 
 A rover uses one Fieldlink and one Gateway at a time. Switching Gateways gives it a new Asset ID and an empty queue. A new key or Run also requires fresh registration. The Gateway asks connected Assets for their current descriptions. If Core rejects a saved Gateway ID, the Gateway registers without it.
 
-The earlier rover design treated reboot and loss of contact differently. A rebooted rover failed the first queue with reason `rebooted`. A new ID meant stopping current work and clearing the old queue. These device choices remain provisional. The Gateway waits for the actual outcome.
+The rover decides how to recover after a reboot. The Gateway waits for the actual outcome.
 
 ## When the connection to Core drops
 
-Core tracks the [Gateway heartbeat](../../core/docs/protocol.md#contact). While the Gateway is unreachable, Core shows its Assets out of contact and their Tasks as stale. The Gateway handles the outage without notifying the Assets.
+Core tracks the [Gateway heartbeat](../../core/docs/api.md#contact). While the Gateway is unreachable, Core shows its Assets out of contact and their Tasks as stale. The Gateway handles the outage without notifying the Assets.
 
 The Fieldlink stores accepted reports until delivery to the Gateway. The Gateway saves undelivered reports on disk until Core receives them, so it can resume delivery after a restart in the same Run.
 

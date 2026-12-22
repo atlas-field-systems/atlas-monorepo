@@ -6,6 +6,7 @@ This repository contains the blueprints. Start with the [system overview](core/d
 
 | Component | Responsibility |
 | --- | --- |
+| [Atlas Protocol](protocol/README.md) | Shared Asset types, Commands, Reports, Settings, units and limits |
 | [Core](core/README.md) | Shared state, history, permissions, the Atlas API and Plugin management |
 | [Gateway](gateway/README.md) | Fieldlinks, Asset registration and delivery of reports and Tasks |
 | [Interface](interface/README.md) | The operator's browser workspace and live map |
@@ -14,6 +15,8 @@ This repository contains the blueprints. Start with the [system overview](core/d
 
 ## Working across systems
 
-Keep each application independently buildable and replaceable. Use the [Atlas API](core/docs/protocol.md) and shared client to communicate with Core. Device formats stay inside the Gateway and its Fieldlink.
+Keep each application independently buildable and replaceable. Use the [shared client](packages/atlas-client/README.md) for Core's [Atlas API](core/docs/api.md). Each [Fieldlink](gateway/docs/fieldlinks.md) chooses how to transmit the same information on its network or radio.
+
+When adding an Asset, start with the [Protocol catalogue](protocol/README.md#asset-description). Reuse existing capabilities in any combination. For a new type or capability, follow the [build checks](core/docs/build.md#changing-asset-support).
 
 Plan a build in one GitHub issue with sub-issues for the work. Use one integration branch for the build. Changes to an API and its clients can be reviewed and tested together. Each system keeps its own release and update process.

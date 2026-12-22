@@ -14,7 +14,7 @@ Fieldlink · Asset end
 Asset
 ```
 
-The Gateway and Fieldlink translate between the [Atlas API](../../core/docs/protocol.md) and the device. An Asset can speak its native format. It needs no Atlas API, client library or Atlas version.
+Both ends preserve [Atlas Protocol](../../protocol/README.md) meanings. Only the Gateway connects to the [Atlas API](../../core/docs/api.md) on this path. An Asset can speak its native format and needs no Atlas client or version check.
 
 ## What the Fieldlink owns
 
@@ -22,6 +22,8 @@ The Gateway and Fieldlink translate between the [Atlas API](../../core/docs/prot
 - Local identities and contact decisions for individual Assets.
 - Encoding, compression, storage while disconnected, delivery and reconstruction of complete messages.
 - Settings and diagnostic measurements for its network or radio.
+
+A new Command, Report or Setting normally passes through the Gateway unchanged. A Fieldlink may need to update its encoding. For native formats it converts altitude to [standard units](../../protocol/README.md#units-and-coordinates) before forwarding. Any device-specific adapter belongs in Asset software, outside Atlas.
 
 For example, the Gateway hands over the whole wanted Task queue. IP might send it in full. A radio might send only changes and rebuild the complete queue at the Asset end.
 
@@ -39,12 +41,12 @@ The TypeScript SDK tests both ends of a Fieldlink and defines the information th
 
 | Direction | Complete information exchanged |
 | --- | --- |
-| Fieldlink to Gateway | Local ID, contact verdict, name, description, available Commands, actual queue and Task updates with their event times, applied settings, reports, Observations and files |
+| Fieldlink to Gateway | Local ID, contact verdict, name, fixed Asset description with limits, available Commands, actual queue and Task updates with their event times, applied settings, reports, Observations and files |
 | Gateway to Fieldlink | Assigned Asset ID and last Observation thread number, wanted queue with Task IDs, Commands and inputs, outstanding cancellations and requested settings |
 
 The Fieldlink declares [configuration options](cli.md#configuration) and [diagnostics](gateway.md#health-and-diagnostics) through the SDK. Adding a Fieldlink requires no changes to the Gateway, Core or Interface.
 
-The Gateway does not automatically forward its full picture to Assets. Fieldlink internals and device behavior remain provisional, including discovery of other Assets, data access, requests and subscriptions.
+The Gateway does not automatically forward its full picture to Assets. How Assets discover peers, request wider data or subscribe to it remains open.
 
 ## One project per Fieldlink
 

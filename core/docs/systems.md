@@ -1,6 +1,6 @@
 # Atlas blueprint
 
-Atlas connects one Core, any number of Gateways and any number of browser Interfaces over IP. Core can run alone. Each time it starts, a fresh [Run](protocol.md#run) begins. Stopping Core closes that Run.
+Atlas connects one Core, any number of Gateways and any number of browser Interfaces over IP. Core can run alone. Each time it starts, a fresh [Run](api.md#run) begins. Stopping Core closes that Run.
 
 ## How they connect
 
@@ -27,23 +27,23 @@ Steps 1 through 3 are the first milestone. They need no hardware or Simulator. S
 | System | Owns | Boundary |
 | --- | --- | --- |
 | [Core](core.md) | The authoritative picture, Run history, access rules, requested work, map data and Observation regions | Accepts requests and records outcomes. A request alone never proves work started. |
-| [Gateway](gateway.md) | Registration and delivery for its own Assets, its health and configuration | Sees the whole operation. Only acts for Assets registered through it. |
+| [Gateway](gateway.md) | Its subnetwork, Asset discovery through its Fieldlink, registration, delivery, health and configuration | Sees the whole operation. Only acts for Assets registered through it. |
 | [Interface](interface.md) | The operator's map, workspace, controls and notifications | Sends requests to Core and displays confirmed changes. |
-| Fieldlink | Communication between a Gateway and its Assets | Translates device messages and handles the constraints of each network or radio. |
+| Fieldlink | Communication between a Gateway and its Assets | Chooses the encoding and delivery method for its network or radio. |
 | [Plugin](plugins.md) | Its data feeds, analysis and jobs | Runs beside Core and uses the same API as other clients. |
 
 ## One API for the IP network
 
-- **Data model.** An Asset, Position or Task means the same thing everywhere. Core decides how accepted reports and requests affect the [shared picture](core.md#shared-picture).
-- **[Atlas API](protocol.md).** Gateways, Interfaces and Plugins each receive the whole picture their role permits, followed by the records Core changes. Core checks permissions on every request. Gateway views exclude operator identities and administrative data.
-- **[Client library](protocol.md#client-library).** Each program reads its local copy, watches the records it cares about and sends requests. The library handles the connection and keeps the copy current.
-- **Fieldlink.** The Gateway and its Fieldlink translate between these shared meanings and the device. Even over Wi-Fi an Asset only needs to communicate with its Fieldlink.
+- **[Atlas Protocol](../../protocol/README.md).** Commands, Reports and Settings mean the same thing everywhere. Core decides how accepted reports and requests affect the [shared picture](core.md#shared-picture).
+- **[Atlas API](api.md).** Gateways, Interfaces and Plugins each receive the whole picture their role permits, followed by the records Core changes. Core checks permissions on every request. Gateway views exclude operator identities and administrative data.
+- **[Client library](api.md#client-library).** Each program reads its local copy, watches the records it cares about and sends requests. The library handles the connection and keeps the copy current.
+- **Fieldlink.** The Fieldlink preserves those meanings over its own transport. Even over Wi-Fi an Asset only needs to communicate with its Fieldlink.
 
 Core serves history, file contents, terrain, map tiles and detailed job results on demand. A new client can join without first downloading the Run log or every file.
 
 ### Scope
 
-Asset software determines how to perform work. The Gateway boundary is in scope. Asset internals, discovery of peers and subscriptions from Assets remain design topics for later. Examples involving particular devices illustrate that boundary.
+Atlas defines what a supported capability does. Asset software owns execution. Device-specific adapters belong in that software and are outside this build. Peer discovery by Assets and their requests or subscriptions for wider Atlas data remain open.
 
 [Plugins](plugins.md) can supply Observations and accept jobs. Fusion of sightings across sources into Tracks is future work for a replaceable module inside Core. The [Simulator](../../simulator/README.md) uses the same Fieldlinks for simulated Assets. Its automated operator uses the Interface or the Atlas client library directly.
 
@@ -59,7 +59,7 @@ Each system owns local installation, setup, logs and manual updates. The three C
 
 Operators and agents use the same Interface for live actions. Agents can read logs during a Run. CLIs have no operator connections or remote management sessions.
 
-Update each system explicitly. There are no background update checks, automatic downloads of releases or automatic restarts for updates. Stop Core explicitly before updating it. Gateways, Interfaces and Plugins must match Core's [API version](protocol.md#version-check). On a mismatch, identify the component to update.
+Update each system explicitly. There are no background update checks, automatic downloads of releases or automatic restarts for updates. Stop Core explicitly before updating it. Gateways, Interfaces and Plugins must match Core's [API version](api.md#version-check). On a mismatch, identify the component to update.
 
 ## Certificates
 
@@ -89,7 +89,8 @@ Report IDs serve only to match log entries. They never determine acceptance, ord
 
 | Component | Responsibility |
 | --- | --- |
-| [Atlas Core](../README.md) | Core, its CLI, the data model, Atlas API and this system design |
+| [Atlas Protocol](../../protocol/README.md) | Shared Asset meanings, behavior, units and limits |
+| [Atlas Core](../README.md) | Core, its CLI, Atlas API and this system design |
 | [Atlas client](../../packages/atlas-client/README.md) | Shared browser and Node client library |
 | [Atlas Gateway](../../gateway/README.md) | Gateway, its CLI, the Fieldlink SDK and the Fieldlinks maintained by Atlas |
 | [Atlas Interface](../../interface/README.md) | Operator workspace and the local Interface CLI |
