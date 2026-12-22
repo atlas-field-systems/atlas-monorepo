@@ -43,8 +43,20 @@ Core keeps two queues per Asset. The wanted queue records what operators or Plug
 
 - New Tasks join the end. A pending Task for an offline Asset waits for contact. It has no timeout and cannot carry over to another Run.
 - A running Task comes first in both queues. Reordering affects only waiting work. Finished Tasks leave the queue and remain in the picture.
-- Operators, Admins and authorized Plugins can request work, reorder, cancel, pause and unpause. An update to a running Task can include a new reason.
+- Operators, Admins and [permitted Plugins](#plugin-permissions) can request work, reorder, cancel, pause and unpause. An update to a running Task can include a new reason.
 - The Asset controls execution and reports the outcome. A connection loss alone does not tell Core what the Asset did. Device behavior, including recovery after a reboot, remains provisional.
+
+### Do it now
+
+Core checks the replacement Task and the caller's permission before changing anything. A refusal leaves both queues and every existing Task alone. On acceptance, Core records one decision and publishes one update. It requests cancellation of every previously unfinished Task for that Asset and appends the replacement as pending to the wanted queue.
+
+The [handoff rule](#cancellation) applies to each old Task. The new request can be accepted while the Asset is still confirming what happened to earlier work.
+
+### Late Task reports
+
+Core saves every Task state and queue report in [history](#history) at its event time. Event time determines the latest state for each Task and the latest confirmed queue for each Asset. Only pending Tasks can become queued from a queue report.
+
+Done, failed and cancelled are final. A late report cannot change the outcome or put a finished Task back in either queue. For example, a running report from 10:02 that arrives after a 10:05 completion fills in the history. The Task stays done.
 
 ### Cancellation
 
@@ -70,9 +82,9 @@ An offline Asset's queue and unfinished Tasks appear stale until contact returns
 | Operator | Observer access plus Tasks, Plugin jobs, shared map edits and file management. |
 | Admin | Operator access plus accounts, API keys, map providers, operating area, individual Interface disconnection and [online Gateway management](gateway.md#remote-management). |
 
-People can change their own passwords. Agents testing the Interface use the same accounts and permissions as people. [Open Runs](protocol.md#run) skip login for local tests. Plugins can send work. Gateways relay work for their own Assets and report the results. A program key belongs to one kind of client.
+People can change their own passwords. Agents testing the Interface use the same accounts and permissions as people. [Open Runs](protocol.md#run) skip login for local tests. Plugins need [permission to command Assets](#plugin-permissions). Gateways relay work for their own Assets and report the results. A program key belongs to one kind of client.
 
-The Core CLI creates the first Admin during installation. Left blank, the username and password default to `admin` and `password`.
+The Core CLI creates the first Admin during installation. The username defaults to `admin`. If the installer leaves the password blank, the CLI generates a unique random password and shows it once during local setup. Keep passwords out of logs.
 
 ## Accounts
 
@@ -87,6 +99,12 @@ The Core CLI creates the first Admin during installation. Left blank, the userna
 - A key is shown once. Core stores only a hash of it. The key list shows label, kind and creation time, never the key.
 - An Admin can delete a key. Core closes that program's connection straight away. A Gateway's Assets go out of contact. Core then refuses new Tasks for those Assets and new jobs for that Plugin.
 
+## Plugin permissions
+
+Only an Admin can grant **May command Assets** in the Interface. The permission is off by default. In a normal Run, the permission belongs to the Plugin's API key. In an open Run, it belongs to the [registered Plugin](plugins.md#identity) for that Run only.
+
+Core checks the permission for each request to create or replace Tasks, reorder or cancel work, pause or unpause an Asset. Without it, Core refuses the request before making any change. Plugin jobs, Observations, files and geo features keep their existing rules.
+
 ## Settings
 
 - Core's config file holds only what Core needs to start: port, data folder, certificate (see [Certificates](systems.md#certificates)), allowed Interface addresses and an optional network address. The Core CLI edits it.
@@ -99,7 +117,7 @@ The Core CLI creates the first Admin during installation. Left blank, the userna
 | Carries over | Starts fresh |
 |---|---|
 | Accounts and passwords | Login sessions |
-| API keys | Gateway, Asset and Plugin registrations |
+| API keys and their Plugin permissions | Gateway, Asset and Plugin registrations |
 | Core settings | Tasks, queues and Asset settings |
 | Map cache and operating area | Observations, geo features and files in the picture |
 | ID counters | Shared picture |

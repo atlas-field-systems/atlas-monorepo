@@ -37,6 +37,8 @@ The Gateway registers each Asset with the description and current Command availa
 - `description`: what the Asset is (see Asset description).
 - `availableCommands`: the Commands it accepts now.
 
+A [Plugin](plugins.md#identity) registers with an API key in a normal Run or its local installation ID in an open Run. Core returns the same Plugin ID on reconnection within the Run.
+
 ## Names
 
 Registration includes a configured `name` for each Asset, Gateway and Plugin, such as "Scout-2". Core only displays it and never uses it as an ID.
@@ -158,11 +160,13 @@ It is a live hint for the Interface. Core never refuses a Task because of it.
 
 One Command for one Asset. Core accepts Tasks for out-of-contact Assets. A Task starts pending and has no timeout within the Run. It becomes queued when it appears in the queue the Asset reports. See [Task states](core.md#tasks) for who confirms each outcome.
 
+[Do it now](core.md#do-it-now) sends one replacement request for one Asset. Core either refuses it without cancelling anything or records the cancellation requests and the new Task together. The reply identifies the new Task on acceptance.
+
 Atlas has no multi-step plans. The Asset works out the steps of a Task itself. A Command can carry complex work later, such as surveying an area, still as one Task.
 
 ## Task state report
 
-The Asset reports what happened to a Task: running, done, failed or cancelled. A reason is required for failed and optional otherwise.
+The Asset reports when the Task entered its new state (running, done, failed or cancelled). A reason is required for failed and optional otherwise. The Gateway preserves the event time. Core applies the [late report rules](core.md#late-task-reports) to Task and queue reports.
 
 ## Cancel
 
@@ -172,7 +176,7 @@ Use the [handoff rule](core.md#cancellation). Core or the registering Gateway ca
 
 A reorder lists every Task in the wanted queue, with the running Task first. Core keeps the last confirmed order visible and shows awaiting Asset while the queues differ.
 
-The Asset reports its whole queue through the Gateway, with the running Task first and waiting Tasks in order. Core shares each updated wanted queue in full. Only the registering Gateway relays it, applying the cancellation rule first.
+Each queue report includes the complete queue and the time that order took effect at the Asset. The running Task comes first, followed by waiting Tasks in order. Core shares each updated wanted queue in full. Only the registering Gateway relays it, applying the cancellation rule first.
 
 ## Geo features
 

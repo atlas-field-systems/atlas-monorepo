@@ -61,6 +61,12 @@ After the first slice, check that the packaged library works in Node and in a br
 | Exercise | Expected result |
 | --- | --- |
 | Receive a Position older than the current one | The client reports the late measurement to an open trail. Its current Position remains identical to a fresh snapshot. |
+| Refuse a **Do it now** replacement for an unsupported Command | Existing Tasks and both queues stay unchanged. No cancellation reaches the Gateway. |
+| Accept a replacement with work already at the Asset | One update includes the pending replacement and cancellation requests. Only the Asset confirms the outcome of work already handed off. |
+| Deliver done before an earlier running report and queue | History shows both states in event order. The Task stays done and absent from both live queues. |
+| Restart an installed Plugin in a local open Run | It reconnects on loopback with the same ID, jobs and thread numbering. A second installation with the same name has its own ID. |
+| Try Asset control with a new Plugin, then grant and remove permission | Core allows control only while granted. Observations still work throughout. In an open Run the grant expires at Run end. |
+| Install twice with a blank Admin password | Each installation shows a different password once. Neither password appears in logs. |
 | Confirm a queue containing two pending Tasks | Both Tasks and the queue change together. The browser and Gateway see the same result as a fresh connection. |
 | Connect a rover using a native device format | The Gateway registers it without an Atlas version. A mismatched Gateway API version still blocks the Gateway. |
 | Run a Plugin job with no Assets present | The Plugin sees its job through the same client as the browser. The browser can fetch and display the results. |

@@ -11,20 +11,23 @@ A Plugin can work in the background, take jobs, or both.
 
 ## Identity
 
-An Admin gives each Plugin an API key. The key survives Core restarts. The Plugin registers and gets an ID for the Run, such as P3, and its Observations and Tasks are credited to that ID. Within one Run, the same API key always gets the same ID, so a restarted Plugin is P3 again. A new Run means it registers again. In an open Run there is no key, so a Plugin gets a new ID each time it connects.
+Core assigns a Plugin ID such as P3 for the Run and credits its Observations and Tasks to that ID. A restart during that Run restores the same ID, jobs and Observation thread numbering. A new Run starts a fresh registration.
+
+- In a normal Run, Core recognizes the Plugin by its API key.
+- In a local open Run, the Core CLI supplies the same local ID each time it starts that installation. Two installations with the same display name stay separate. The local ID carries no credentials.
 
 ## What a Plugin can do
 
-A Plugin uses the [Atlas client library](protocol.md#client-library) to see the whole shared picture, watch for its jobs and submit results. Core checks each request. The Plugin has no direct access to Core's memory or storage. It can create Tasks, send Observations, upload files and edit geo features. It has no admin powers.
+A Plugin uses the [Atlas client library](protocol.md#client-library) to see the whole shared picture, watch for its jobs and submit results. Core checks each request. The Plugin has no direct access to Core's memory or storage. It can send Observations, upload files and edit geo features. Controlling an Asset requires [May command Assets](core.md#plugin-permissions), which is off by default. A Plugin has no admin powers.
 
 ## Running
 
 Each Plugin runs in its own Docker container next to Core. The Core CLI installs, configures, starts, stops and removes Plugins.
 
-- **Install**: the Admin gives the Core CLI a Docker image name and the Plugin's API key. The Core CLI pulls the image and reads its labels. A new Plugin starts switched off.
+- **Install**: the Admin gives the Core CLI a Docker image name and, for normal Runs, the Plugin's API key. The CLI saves a stable local ID for this installation, pulls the image and reads its labels. A new Plugin starts switched off.
 - **Image labels**: a Plugin image carries 2 labels: its Atlas API version and its settings list (name, label, kind and default; kinds are text, number or choice, as for job options).
 - **Settings**: the Core CLI asks for each setting at install, and again when the Admin edits them. The Plugin's name is one of its settings, defaulting from the image. The Core CLI owns Plugin settings. Core never stores them. Settings apply when the Plugin restarts.
-- **Start**: the Core CLI hands the Plugin Core's address, its API key, the CA file path and its settings as environment variables.
+- **Start**: the Core CLI supplies Core's address, the CA file path, settings and the appropriate registration identity as environment variables. For an open Run only, the CLI starts the Plugin container on [Core's network stack](https://docs.docker.com/engine/network/#container-networks) so it can reach Core on loopback. Core stays local.
 - **With Core**: starting Core starts every installed Plugin that is switched on, and stopping Core stops them. Switching a Plugin off stops it, and it stays stopped until switched on. Switching it on starts it right away if Core is running, or with Core's next start. If a switched-on Plugin's Atlas API version doesn't match Core's, Core starts without it and the Core CLI names it.
 - **Update.** An Admin explicitly updates an installed Plugin through the local Core CLI. Check the installed image label each time. If the Atlas API versions differ, identify the Plugin and the component that needs updating.
 

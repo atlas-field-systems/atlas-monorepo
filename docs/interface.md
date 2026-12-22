@@ -23,7 +23,7 @@ Private drawings, panels, map preferences and notification choices stay on the d
 
 - People enter altitude as height above ground. The Task editor uses Core's terrain data to convert to [meters above sea level](protocol.md#position).
 - Queue a Task by default. An online Interface can send work for an offline Asset. Core holds the Task pending within this Run.
-- **Do it now** requests cancellation of all unfinished Tasks for that Asset and sends the new Task immediately. Core appends it to the wanted queue. Prior Tasks show **Cancel requested** until [Core, the Gateway or the Asset confirms the outcome](core.md#cancellation).
+- [**Do it now**](core.md#do-it-now) sends one replacement request. A refusal leaves all existing work intact. On acceptance, show the new Task as pending and each outstanding cancellation as **Cancel requested** until [confirmed](core.md#cancellation).
 
 ## Refusals
 
