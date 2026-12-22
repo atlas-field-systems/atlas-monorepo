@@ -1,0 +1,84 @@
+# How a Gateway connects Assets to Core
+
+Each [Gateway instance](cli.md) uses the shared Atlas client library to connect to one Core over HTTPS and one secure WebSocket. The Gateway and Core must use exactly the same [Atlas API](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md) version. One [Fieldlink](fieldlinks.md) runs inside the Gateway process and communicates with the Assets.
+
+## The shared picture
+
+In a normal Run, Core authenticates the Gateway by API key and assigns it a Gateway ID. The Gateway includes that ID in its requests to Core. The rover never needs it. Core trusts the Gateway to register Assets.
+
+Core owns shared state. On each connection, Core sends the complete picture the client is allowed to see. It then sends changes in batches, with each changed record in full.
+
+The shared client connects, reconnects, validates data and sends requests. It caches the picture and notifies the Gateway locally when records change.
+
+Every Gateway sees the full live operation, including all Gateways, their Assets, reports, Tasks, queues, Observations, shared map features, file details and Plugin job status.
+
+The Gateway can request any shared operational data from Core. It fetches active Run history, file contents, map tiles, terrain and detailed job results on demand. Core excludes operator identities and administrative data from the initial picture, changes and replies.
+
+Gateways need no direct connection to one another or to Interfaces. Every Gateway sees a Task for rover `A7`, but only the Gateway that registered the rover acts on it.
+
+## How a rover appears in Atlas
+
+1. The Fieldlink accepts the rover and gives the Gateway a [stable local ID](fieldlinks.md#local-identity), such as radio address `42`.
+2. The Gateway registers the rover automatically with its name, description and currently available Commands. The description covers its type, supported reports, settings and Commands. If the Gateway already knows this rover in the Run, it includes the existing Asset ID.
+3. Core returns an Asset ID such as `A7` and the last Observation thread number it has seen for that Asset. The Gateway maps `42` to `A7` and gives the Asset ID and thread number to the Fieldlink for the rover. The radio address stays local.
+4. The Gateway reports the Fieldlink's initial contact verdict (`yes` or `no`) and each change. Contact stays unknown until the first verdict, even if a Position has arrived.
+
+## How work reaches the rover
+
+Core accepts Tasks for an offline rover. Pending work has no timeout. It remains valid until cancelled or the Run ends.
+
+For each Asset it registered, the Gateway uses the Task IDs in Core's wanted queue to look up Tasks in the client's cache. It gives the Fieldlink the complete ordered queue with each Task's ID, Command and inputs. It sends the whole queue whenever the order or contents change and relays cancellation and setting requests as they arrive.
+
+The rover owns its actual queue. Only it can confirm that work was queued or started. The Gateway relays the rover's queue, Task updates, available Commands, applied settings, reports, Observations and files to Core. Preserve the rover's event times on Task and queue reports through catch-up. Core uses them to [place late reports in history](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/core.md#late-task-reports).
+
+### Cancelling a Task
+
+A pending Task may already be on its way. The Gateway tracks what it hands to the Fieldlink. The last known handoff determines who can confirm cancellation.
+
+| Where the Task reached | Who confirms |
+| --- | --- |
+| Core knows it never sent the Task to the registering Gateway | Core cancels it immediately and sends neither message. |
+| The Gateway received the Task and knows it never gave it to the Fieldlink | The Gateway drops the Task and confirms cancellation to Core. Neither message crosses the Fieldlink. |
+| The Task may already have reached the Fieldlink | The Gateway forwards the cancellation and the rover confirms the outcome. |
+
+If the rover first receives the Task and cancellation together, it confirms cancellation without starting the work.
+
+## When a rover returns
+
+After registration and whenever contact returns, the Gateway sends the current wanted queue, outstanding cancellations and requested settings. It sends them even if nothing changed or the queue is empty. The rover refreshes its available Commands.
+
+The rover decides what to do with work in progress when it loses contact. Core marks its last known state stale and waits for confirmation. The Gateway infers no Task outcome from silence.
+
+## When an identity changes
+
+Each Gateway instance saves its own Gateway ID and its own mappings from local IDs to Core's Asset IDs in a file. Restarting with the same key during the same Run preserves registrations and Tasks. A returning rover keeps its ID through that Gateway, including when it registers again after a reboot.
+
+A rover uses one Fieldlink and one Gateway at a time. Switching Gateways gives it a new Asset ID and an empty queue. A new key or Run also requires fresh registration. The Gateway asks connected Assets for their current descriptions. If Core rejects a saved Gateway ID, the Gateway registers without it.
+
+The earlier rover design treated reboot and loss of contact differently. A rebooted rover failed the first queue with reason `rebooted`. A new ID meant stopping current work and clearing the old queue. These device choices remain provisional. The Gateway waits for the actual outcome.
+
+## When the connection to Core drops
+
+Core tracks the [Gateway heartbeat](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md#contact). While the Gateway is unreachable, Core shows its Assets out of contact and their Tasks as stale. The Gateway handles the outage without notifying the Assets.
+
+The Fieldlink stores accepted reports until delivery to the Gateway. The Gateway saves undelivered reports on disk until Core receives them, so it can resume delivery after a restart in the same Run.
+
+On reconnect, the client refreshes its cache from Core. The Gateway [sends current work](#when-a-rover-returns) to connected Assets. It sends the newest reports first, then fills gaps in the same Run. Core keeps measurement and receipt times, tracks catch-up per Asset and adds late reports to history without moving live state backwards.
+
+Report IDs are for tracing only. A repeated delivery can still appear twice.
+
+Stopping Core ends the Run. Discard any remaining undelivered reports from it. Core owns the lasting history.
+
+## Health and diagnostics
+
+Core tracks each Gateway separately and links it to its registered Assets. The Gateway reports its health independently of contact. For example, it can keep sending heartbeats while reporting that its radio is unplugged.
+
+Each Fieldlink describes its own diagnostic measurements. The Gateway sends the descriptions and values through Core so the Interface can display them without knowing the radio or network.
+
+## Remote management
+
+An Admin can inspect and change settings for an online Gateway and its configured Fieldlink through the Interface. The Admin can request a restart of either. Core relays requests only while the Gateway is online. It never queues changes for later.
+
+The Gateway tells Core which settings the Admin can edit remotely. It marks changes that need a restart so the Interface can warn the Admin first. [Installation, setup (including Fieldlink selection) and all Core connection settings](cli.md#configuration) stay local.
+
+The Gateway applies the change and reports the result through Core to the Interfaces. Core records the requester, change, time and outcome in the Run log. The Gateway saves its own configuration according to its [saved or temporary mode](cli.md#saved-and-temporary-gateways).
