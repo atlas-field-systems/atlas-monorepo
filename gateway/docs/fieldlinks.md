@@ -14,7 +14,7 @@ Fieldlink · Asset end
 Asset
 ```
 
-The Gateway and Fieldlink translate between the [Atlas API](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md) and the device. An Asset can speak its native format. It needs no Atlas API, client library or Atlas version.
+The Gateway and Fieldlink translate between the [Atlas API](../../core/docs/protocol.md) and the device. An Asset can speak its native format. It needs no Atlas API, client library or Atlas version.
 
 ## What the Fieldlink owns
 

@@ -1,6 +1,6 @@
 # Interface and Core
 
-The [Interface blueprint](https://github.com/atlas-field-systems/atlas-interface/blob/main/docs/design.md) describes the workspace. Core owns shared state, history, permissions and connection status.
+The [Interface blueprint](../../interface/docs/design.md) describes the workspace. Core owns shared state, history, permissions and connection status.
 
 ## Login
 

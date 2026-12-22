@@ -1,10 +1,10 @@
 # Build
 
-How Core gets built. The other repos keep their own build plans.
+The [Atlas overview](systems.md) ties the Core build to Gateway, Interface and Simulator. Use one spec for the whole build.
 
 ## Stack
 
-- Core uses TypeScript on Node. The shared TypeScript client library runs in browsers and Node. Keep it in the Core repository.
+- Core uses TypeScript on Node. The shared TypeScript client library runs in browsers and Node. Keep it in [packages/atlas-client](../../packages/atlas-client/README.md).
 - Define the API messages once in JSON Schema. Generate TypeScript checks for Core and the client. Other languages can use the same schemas. Core owns the rules for computing state.
 - Exact message shapes live only in the JSON Schemas. protocol.md stays plain words. A ticket that adds a message gets its shape approved in review.
 - Check JSON WebSocket messages and HTTPS replies against the API schemas, including [Run history](core.md#history) and job results. Core checks each change against its log schema before writing it. Clients receive the resulting records through the [Atlas API](protocol.md#shared-state).
@@ -23,9 +23,9 @@ How Core gets built. The other repos keep their own build plans.
 
 ## Specs and tickets
 
-Specs and tickets are GitHub Issues in `atlas-core`. The docs stay the design record. Issues hold the build work.
+Specs and tickets are GitHub Issues in this repository. Each ticket is a sub-issue of its spec. The docs stay the design record. Issues hold the build work.
 
-Plan the whole build in one spec. The first check exercises Core in isolation. The [first Atlas milestone](systems.md#a-rovers-first-run) uses a software rover, the IP Gateway, Core and the browser Interface together.
+The first check exercises Core in isolation. The [first Atlas milestone](systems.md#a-rovers-first-run) uses a software rover, the IP Gateway, Core and the browser Interface together.
 
 ## First slice
 

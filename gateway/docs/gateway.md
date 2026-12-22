@@ -1,6 +1,6 @@
 # How a Gateway connects Assets to Core
 
-Each [Gateway instance](cli.md) uses the shared Atlas client library to connect to one Core over HTTPS and one secure WebSocket. The Gateway and Core must use exactly the same [Atlas API](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md) version. One [Fieldlink](fieldlinks.md) runs inside the Gateway process and communicates with the Assets.
+Each [Gateway instance](cli.md) uses the shared Atlas client library to connect to one Core over HTTPS and one secure WebSocket. The Gateway and Core must use exactly the same [Atlas API](../../core/docs/protocol.md) version. One [Fieldlink](fieldlinks.md) runs inside the Gateway process and communicates with the Assets.
 
 ## The shared picture
 
@@ -29,7 +29,7 @@ Core accepts Tasks for an offline rover. Pending work has no timeout. It remains
 
 For each Asset it registered, the Gateway uses the Task IDs in Core's wanted queue to look up Tasks in the client's cache. It gives the Fieldlink the complete ordered queue with each Task's ID, Command and inputs. It sends the whole queue whenever the order or contents change and relays cancellation and setting requests as they arrive.
 
-The rover owns its actual queue. Only it can confirm that work was queued or started. The Gateway relays the rover's queue, Task updates, available Commands, applied settings, reports, Observations and files to Core. Preserve the rover's event times on Task and queue reports through catch-up. Core uses them to [place late reports in history](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/core.md#late-task-reports).
+The rover owns its actual queue. Only it can confirm that work was queued or started. The Gateway relays the rover's queue, Task updates, available Commands, applied settings, reports, Observations and files to Core. Preserve the rover's event times on Task and queue reports through catch-up. Core uses them to [place late reports in history](../../core/docs/core.md#late-task-reports).
 
 ### Cancelling a Task
 
@@ -59,7 +59,7 @@ The earlier rover design treated reboot and loss of contact differently. A reboo
 
 ## When the connection to Core drops
 
-Core tracks the [Gateway heartbeat](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md#contact). While the Gateway is unreachable, Core shows its Assets out of contact and their Tasks as stale. The Gateway handles the outage without notifying the Assets.
+Core tracks the [Gateway heartbeat](../../core/docs/protocol.md#contact). While the Gateway is unreachable, Core shows its Assets out of contact and their Tasks as stale. The Gateway handles the outage without notifying the Assets.
 
 The Fieldlink stores accepted reports until delivery to the Gateway. The Gateway saves undelivered reports on disk until Core receives them, so it can resume delivery after a restart in the same Run.
 

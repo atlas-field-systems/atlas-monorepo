@@ -45,7 +45,7 @@ Drawings start private. **Share** replaces the drawing with a Geo Feature owned 
 
 ## Connecting to Core
 
-The [Atlas client library](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md#client-library) maintains one connection to Core per workspace. The client handles HTTPS, the secure WebSocket, message checks, replies and reconnection. It keeps one local picture for the workspace. All shared data comes through Core.
+The [Atlas client library](../../core/docs/protocol.md#client-library) maintains one connection to Core per workspace. The client handles HTTPS, the secure WebSocket, message checks, replies and reconnection. It keeps one local picture for the workspace. All shared data comes through Core.
 
 Panels watch the records they use. For example, the map watches the rover's current Position and the Task editor reads its queue. The Interface chooses how to display them. Core decides which Position is current and which Tasks the Asset has confirmed.
 
@@ -104,7 +104,7 @@ Show **Cancel requested** until there is a confirmed outcome. Pending status alo
 | The Gateway received it and knows it never passed it to the Fieldlink | **Cancelled** when the Gateway drops it and confirms through Core. |
 | The Task may already have reached the Fieldlink | **Cancel requested** until the Asset reports the outcome. |
 
-The [Gateway blueprint](https://github.com/atlas-field-systems/atlas-gateway/blob/main/docs/gateway.md#cancelling-a-task) describes the handoff. Asset internals remain provisional.
+The [Gateway blueprint](../../gateway/docs/gateway.md#cancelling-a-task) describes the handoff. Asset internals remain provisional.
 
 ## Plugin jobs
 
@@ -149,4 +149,4 @@ The Interface writes its own diagnostic log with UTC timestamps to the milliseco
 
 Core keeps each completed Run's read-only timestamped text log and uploaded files for debugging and evaluation. An administrator deletes archives manually. They never expire automatically.
 
-See the [Core connection](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/interface.md), [Plugin jobs](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/plugins.md#jobs), [Atlas API](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md) and [Atlas blueprint](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/systems.md) for the agreements between systems.
+See the [Core connection](../../core/docs/interface.md), [Plugin jobs](../../core/docs/plugins.md#jobs), [Atlas API](../../core/docs/protocol.md) and [Atlas blueprint](../../core/docs/systems.md) for the agreements between systems.

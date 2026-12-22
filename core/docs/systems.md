@@ -45,7 +45,7 @@ Core serves history, file contents, terrain, map tiles and detailed job results 
 
 Asset software determines how to perform work. The Gateway boundary is in scope. Asset internals, discovery of peers and subscriptions from Assets remain design topics for later. Examples involving particular devices illustrate that boundary.
 
-[Plugins](plugins.md) can supply Observations and accept jobs. Fusion of sightings across sources into Tracks is future work for a replaceable module inside Core. The [Simulator](https://github.com/atlas-field-systems/atlas-simulator) uses the same Fieldlinks for simulated Assets. Its automated operator uses the Interface or the Atlas client library directly.
+[Plugins](plugins.md) can supply Observations and accept jobs. Fusion of sightings across sources into Tracks is future work for a replaceable module inside Core. The [Simulator](../../simulator/README.md) uses the same Fieldlinks for simulated Assets. Its automated operator uses the Interface or the Atlas client library directly.
 
 ## Command-line tools
 
@@ -77,7 +77,7 @@ Certificates should never need the owner's attention.
 
 Core uses real time for field timestamps and timers. Machines synchronize their clocks with NTP or, on Assets, GPS. Atlas compares those times without correcting them.
 
-The [Simulator design](https://github.com/atlas-field-systems/atlas-simulator/blob/main/docs/simulator.md#mission-time) calls for accelerated runs by default. All participants will share mission time, including for contact timeouts. The clock waits for everyone to finish the work due at each moment so changing speed preserves what happens and when.
+The [Simulator design](../../simulator/docs/simulator.md#mission-time) calls for accelerated runs by default. All participants will share mission time, including for contact timeouts. The clock waits for everyone to finish the work due at each moment so changing speed preserves what happens and when.
 
 ## Logs
 
@@ -85,13 +85,14 @@ Each system writes its own timestamped diagnostic log in UTC to the millisecond.
 
 Report IDs serve only to match log entries. They never determine acceptance, ordering, deduplication or historical state. The [Run log](core.md#run-log) records shared changes. Diagnostics explain what each system knew and when, both in the field and in tests.
 
-## Repos
+## Repository layout
 
-| Repository | Blueprint |
+| Component | Responsibility |
 | --- | --- |
-| [Atlas Core](../README.md) | Core, its CLI, the data model, Atlas API, client library and this system design |
-| [Atlas Gateway](https://github.com/atlas-field-systems/atlas-gateway) | Gateway, its CLI, the Fieldlink SDK and the Fieldlinks maintained by Atlas |
-| [Atlas Interface](https://github.com/atlas-field-systems/atlas-interface) | Operator workspace and the local Interface CLI |
-| [Atlas Simulator](https://github.com/atlas-field-systems/atlas-simulator) | External test scenarios and evaluation evidence |
+| [Atlas Core](../README.md) | Core, its CLI, the data model, Atlas API and this system design |
+| [Atlas client](../../packages/atlas-client/README.md) | Shared browser and Node client library |
+| [Atlas Gateway](../../gateway/README.md) | Gateway, its CLI, the Fieldlink SDK and the Fieldlinks maintained by Atlas |
+| [Atlas Interface](../../interface/README.md) | Operator workspace and the local Interface CLI |
+| [Atlas Simulator](../../simulator/README.md) | External test scenarios and evaluation evidence |
 
-Keep the repositories side by side. When the Atlas API changes, check its clients before releasing compatible versions.
+Keep each system in its own folder. Use the shared client to reach Core and avoid imports from another application’s internals. When the Atlas API changes, check its clients before releasing compatible versions.

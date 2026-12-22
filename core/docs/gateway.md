@@ -1,6 +1,6 @@
 # Gateway and Core
 
-A [Gateway](https://github.com/atlas-field-systems/atlas-gateway) connects to Core over IP. Its Fieldlink handles the network or radio between it and the Assets. Even a rover on Core's Wi-Fi goes through a Gateway.
+A [Gateway](../../gateway/README.md) connects to Core over IP. Its Fieldlink handles the network or radio between it and the Assets. Even a rover on Core's Wi-Fi goes through a Gateway.
 
 ## Identity
 
@@ -41,4 +41,4 @@ An Admin uses the Interface to manage an online Gateway. Core checks the request
 - The Gateway describes remotely editable settings for itself and its Fieldlink. It flags changes that require a restart. An Admin can change these settings or restart the Fieldlink or Gateway. Fieldlink selection stays local.
 - The Gateway applies changes and reports the outcome. It owns persistence. Saved configurations survive Runs, temporary ones last for the instance's lifetime.
 - Core records who requested what, when and whether it succeeded. The Gateway's reported values drive the Interface. Credentials stay out of the log and shared picture.
-- Installation, initial setup and everything governing the Core connection stay [local](https://github.com/atlas-field-systems/atlas-gateway/blob/main/docs/cli.md#configuration), including the address, API key and trust settings.
+- Installation, initial setup and everything governing the Core connection stay [local](../../gateway/docs/cli.md#configuration), including the address, API key and trust settings.

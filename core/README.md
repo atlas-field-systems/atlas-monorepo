@@ -14,4 +14,4 @@ Start with the [principles](docs/principles.md) and [build plan](docs/build.md).
 | Sessions, operator actions and hosting | [Interface and Core](docs/interface.md) |
 | Background work and jobs | [Plugins](docs/plugins.md) |
 
-The [Gateway](https://github.com/atlas-field-systems/atlas-gateway), [Interface](https://github.com/atlas-field-systems/atlas-interface) and [Simulator](https://github.com/atlas-field-systems/atlas-simulator) each have their own blueprint.
+The [Gateway](../gateway/README.md), [Interface](../interface/README.md) and [Simulator](../simulator/README.md) each have their own blueprint.

@@ -21,11 +21,11 @@ Start with simple movement rules per Asset type. Cameras report detections witho
 
 ### Starting a Run
 
-The run manager automatically starts a normal, authenticated Core Run for each scenario. An [open Run](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md#run) listens only on loopback, so a Gateway in another container cannot reach it.
+The run manager automatically starts a normal, authenticated Core Run for each scenario. An [open Run](../../core/docs/protocol.md#run) listens only on loopback, so a Gateway in another container cannot reach it.
 
 The manager configures Core to listen on the run's private network, prepares certificates and accounts, and obtains a separate API key for each Gateway. It gives each Gateway its key, Core's address and the public CA file. The automated operator signs in through the Interface or directly with Core.
 
-For the [IP Fieldlink](https://github.com/atlas-field-systems/atlas-gateway/blob/main/docs/fieldlinks.md#local-identity), the Simulator supplies a distinct, stable local ID for each Asset on a Gateway.
+For the [IP Fieldlink](../../gateway/docs/fieldlinks.md#local-identity), the Simulator supplies a distinct, stable local ID for each Asset on a Gateway.
 
 ### Mission time
 
@@ -60,7 +60,7 @@ A separate eval harness judges mission performance. Once Core supports fusion, t
 
 ## How Core keeps mission time
 
-[Core uses real time in the field](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/systems.md#clocks). Accelerated runs need Core, the Gateway and the Interface to share the Simulator's clock for mission timestamps and timers. For example, Core's [five-second contact timeout](https://github.com/atlas-field-systems/atlas-core/blob/main/docs/protocol.md#contact) must count five mission seconds. The Simulator also needs a way to tell when Core has caught up before advancing time.
+[Core uses real time in the field](../../core/docs/systems.md#clocks). Accelerated runs need Core, the Gateway and the Interface to share the Simulator's clock for mission timestamps and timers. For example, Core's [five-second contact timeout](../../core/docs/protocol.md#contact) must count five mission seconds. The Simulator also needs a way to tell when Core has caught up before advancing time.
 
 ## Open questions
 
