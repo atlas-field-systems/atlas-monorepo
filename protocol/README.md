@@ -8,7 +8,13 @@ At registration the Asset declares its type, supported [Commands](#commands), [R
 
 The supported types are `quadcopter`, `fixed-wing`, `rover` and `sensor`. [Integrate each new type explicitly](../core/docs/build.md#changing-asset-support). Any supported type can combine any of the capabilities in this catalogue. For example, two rovers can both report Position while only one reports Battery.
 
-Each Command, Report or Setting is a capability. Define its inputs or values, units, behavior and applicable limits here when a real Asset needs it. An Asset gives its own limits in those units. For example, an Asset can declare a maximum altitude for `move-to` in meters above sea level. The Asset implements the behavior, including any device-specific adaptation.
+Each Command, Report or Setting is a capability. Define its inputs or values, units, behavior and applicable limits here when a real Asset needs it. The Asset implements the behavior, including any device-specific adaptation.
+
+### Operating limits
+
+An Asset can declare `maxAltitude`, its ceiling in meters above sea level (EGM96). Core accepts a requested altitude at or below that ceiling for `move-to` and `takeoff`. It refuses a higher altitude before changing any work. If the operator omits altitude, the [Command](#commands) keeps its usual behavior.
+
+Every limit has one name, unit and set of Commands in this catalogue. Core refuses a registration containing an unknown limit and names it in the reply. An Asset with no limits declares an empty set.
 
 ### Command availability
 

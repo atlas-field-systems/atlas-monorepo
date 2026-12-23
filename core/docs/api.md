@@ -37,6 +37,8 @@ The Gateway registers each Asset with its name and two values supplied by the As
 - `description` carries the [Asset description](../../protocol/README.md#asset-description), fixed for the Run.
 - `availableCommands` carries the initial [availability hint](../../protocol/README.md#command-availability). The Gateway relays updates separately.
 
+Core checks [operating limits](../../protocol/README.md#operating-limits) before assigning an Asset ID. The Gateway can relay the Asset's corrected declaration on the same connection.
+
 A [Plugin](plugins.md#identity) registers with an API key in a normal Run or its local installation ID in an open Run. Core returns the same Plugin ID on reconnection within the Run.
 
 ## Names

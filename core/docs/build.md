@@ -70,6 +70,8 @@ After the first slice, check that the packaged library works in Node and in a br
 | Receive a Position older than the current one | The client reports the late measurement to an open trail. Its current Position remains identical to a fresh snapshot. |
 | Register two rovers with different Reports and Settings | Each shows only its own capabilities. Core refuses pause for the rover without it. |
 | Remove a supported Command from availability, disconnect the Asset and submit that Command | Core accepts a valid Task. On reconnect, availability refreshes and support and limits stay fixed. |
+| Register with `maximumAltitude`, then retry with `maxAltitude` on the same connection | Core names the unknown limit and creates no Asset on the first attempt. Only the corrected registration appears in the picture. |
+| Declare an 80 m ceiling and try both `move-to` and `takeoff` | Core accepts 80 m and refuses 81 m. An omitted altitude stays omitted. |
 | Submit a Command with invalid inputs or outside the declared limits | Core gives a reason and leaves both queues unchanged. |
 | Refuse a **Do it now** replacement for an unsupported Command | Existing Tasks and both queues stay unchanged. No cancellation reaches the Gateway. |
 | Accept a replacement with work already at the Asset | One update includes the pending replacement and cancellation requests. Only the Asset confirms the outcome of work already handed off. |
