@@ -93,9 +93,12 @@ Run the checks below as each participant enters scope. Keep the Node checks inde
 | Run a Plugin job with no Assets present | The Plugin sees its job through the same client as the browser. The browser can fetch and display the results. |
 | Open the browser after a software rover has moved | The latest Position appears immediately. Requesting its trail returns earlier Positions. The map stays live during inspection. |
 | Connect two Gateways and send one Task | Both see the Task without the operator's identity. Only the registering Gateway delivers it. Test cancellation on each side of both handoffs. |
+| Hold one Asset's terrain lookup open. Send a second Report from that Asset and cancel work for an Asset on another Gateway. | Core acknowledges the cancellation and the other Gateway sees it before the lookup finishes. The first Asset's Reports stay in order. |
+| Cut and restore established Gateway and Plugin connections in both normal and local open Runs. Submit a Task from a connected operator during the outage. | Without another connect call, both clients recover their identities and watches. The fresh picture shows the queued Task once. Actions attempted offline never replay. |
 | Reconnect a Gateway with pending reports | The newest measurements arrive first. Older reports fill the correct timeline. Catch-up clears independently for each Asset. |
 | Disconnect one of two Interfaces | The disconnected browser queues nothing. The other still works. Reconnecting restores current data and links to missed activity. |
 | Compare an Observer, Operator and Admin | All can inspect shared data. Only authorized actions succeed. Only an Admin can configure a connected Gateway. |
+| Stop Core during a terrain lookup with one client ignoring shutdown. Release the lookup. | Core finishes the work and exits cleanly. The closed log stays unchanged. Clients told the Run ended stop retrying. |
 | Stop Core and start again | No old Tasks, reports or late deliveries enter the new Run. Inspect the closed Run's log and files locally. Setup and cached maps survive. |
 
 When rehearsing the Interface, exercise operator behavior through the actual browser. Compare [timestamped logs](systems.md#logs) across components when debugging.

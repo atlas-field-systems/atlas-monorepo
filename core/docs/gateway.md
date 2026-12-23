@@ -8,6 +8,8 @@ Each saved Gateway keeps the Fieldlink chosen during local setup. To use a diffe
 
 In a normal Run, Core authenticates each Gateway by its own [API key](core.md#api-keys) and assigns a Gateway ID. Reconnecting with the same key within the Run preserves the Gateway's registrations and work. A new key or Run requires fresh registration.
 
+In a local open Run, the client reconnects a disconnected Gateway using the ID Core assigned for that Run. Its registrations and work stay with it.
+
 Core trusts the Gateway to introduce Assets. The Fieldlink handles discovery, connection and mutual authentication on that side. Core needs no separate Asset credentials. Local addresses and link details stay there.
 
 ## Registering an Asset

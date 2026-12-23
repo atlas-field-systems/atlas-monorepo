@@ -16,6 +16,10 @@ The same permissions apply to the snapshot, updates and replies. Every Gateway s
 
 Use the same Atlas client in a browser or on a server. It handles connection and reconnection, checks messages, matches replies to requests and keeps one local picture per connection. It reports connection status and replaces the whole copy on reconnect. A program can watch just the records it uses. These watches run locally and leave the complete picture available.
 
+After a network interruption, the client automatically retries an established Gateway or Plugin connection every second. It restores the same identity within the Run and resumes local watches with a fresh picture. Actions attempted offline fail without replay. The Gateway handles [Report catch-up](gateway.md#report-delivery).
+
+Retries stop when the program closes the connection, Core refuses it or Core signals the end of the Run. Core allows a brief, bounded wait for clients to acknowledge shutdown.
+
 For example, a map watches the rover's Position, a Gateway watches the wanted queues for its Assets and a Plugin watches its jobs. Each uses the same client to make requests within its permissions. A reply tells the caller whether Core accepted a request. Only a confirmed update changes the shared picture.
 
 ### A late Position
@@ -48,6 +52,8 @@ Registration includes a configured `name` for each Asset, Gateway and Plugin, su
 ## Reports
 
 Core records and streams each accepted [Report](../../protocol/README.md#reports), retaining measurement and receipt times. The newest measurement stays current. Each Report has an ID solely for [diagnostic logs](systems.md#logs).
+
+Core preserves Report order for each Asset. While an Observation waits for terrain, other Assets can still report and operators can still cancel work. Core finishes pending lookups before closing the Run log.
 
 During [catch-up](gateway.md#report-delivery), send current Reports first. Each Gateway indicates which Assets still have earlier Reports outstanding. Core fills gaps in the original Run using event time. Closed Runs cannot receive Reports.
 
