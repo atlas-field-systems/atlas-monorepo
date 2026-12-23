@@ -16,7 +16,7 @@ Stop after each rehearsal. Review the results and any new design decisions with 
 - Exact message shapes live only in the JSON Schemas. Keep the [API](api.md) and [Protocol](../../protocol/README.md) in plain words. A ticket that adds a message gets its shape approved in review.
 - Check JSON WebSocket messages and HTTPS replies against the API schemas, including [Run history](core.md#history) and job results. Core checks each change against its log schema before writing it. Clients receive the resulting records through the [Atlas API](api.md#shared-state).
 - Build Gateway views from explicitly shared fields across the whole operation. Include every Gateway's Assets and Tasks. Omit operator identities and administrative information from snapshots, updates and replies.
-- Each Run's log is one append-only file in Core's data folder, named by its start time, with one change per line (JSON Lines).
+- Each [Run log](core.md#run-log) is one append-only file in Core's data folder, named by its start time, with one entry per line (JSON Lines).
 - Accounts, API keys and ID counters live in SQLite.
 - Gateways, Plugins and the Interface connect over HTTPS plus one secure WebSocket.
   - The WebSocket carries connect (kind, API version, ID, name), registration, reports, requests, replies, the heartbeat and the picture stream.
@@ -75,11 +75,13 @@ Run the checks below as each participant enters scope. Keep the Node checks inde
 | Exercise | Expected result |
 | --- | --- |
 | Receive a Position older than the current one | The client reports the late measurement to an open trail. Its current Position remains identical to a fresh snapshot. |
+| Send Camera Reports with fields of view of 180° and 190° on each axis | Core accepts both Reports. The live picture and history preserve the reported angles. |
 | Register two rovers with different Reports and Settings | Each shows only its own capabilities. Core refuses pause for the rover without it. |
 | Remove a supported Command from availability, disconnect the Asset and submit that Command | Core accepts a valid Task. On reconnect, availability refreshes and support and limits stay fixed. |
 | Register with `maximumAltitude`, then retry with `maxAltitude` on the same connection | Core names the unknown limit and creates no Asset on the first attempt. Only the corrected registration appears in the picture. |
 | Declare an 80 m ceiling and try both `move-to` and `takeoff` | Core accepts 80 m and refuses 81 m. An omitted altitude stays omitted. |
 | Submit a Command with invalid inputs or outside the declared limits | Core gives a reason and leaves both queues unchanged. |
+| Send a valid move, then an over-limit move with **Do it now**. Fetch work history from a new client. | Both Commands appear in order. The refusal time matches the Run log and the reason matches Core's reply. Only the first move created a Task. |
 | Refuse a **Do it now** replacement for an unsupported Command | Existing Tasks and both queues stay unchanged. No cancellation reaches the Gateway. |
 | Accept a replacement with work already at the Asset | One update includes the pending replacement and cancellation requests. Only the Asset confirms the outcome of work already handed off. |
 | Deliver done before an earlier running report and queue | History shows both states in event order. The Task stays done and absent from both live queues. |

@@ -6,11 +6,11 @@ Core owns the facts for one field operation. It can run with no clients connecte
 
 Core authenticates connections, registers systems and assigns IDs. It accepts reports and authorized requests, computes Observation regions, stores files and serves map data. It tracks contact separately from the age of each report.
 
-Core builds the [live picture](#shared-picture), [history](#history) and [activity feed](#activity-feed) from the same accepted changes. An Interface can show where a rover is now, what happened at a gate earlier and who asked it to move.
+Core builds the [live picture](#shared-picture), [history](#history) and [activity feed](#activity-feed) from the [Run log](#run-log). An Interface can show where a rover is now, what happened at a gate earlier and who asked it to move.
 
 ## Run log
 
-Core writes each accepted change to an append-only text file before applying it to the live picture. Each entry records when Core accepted it and its source. Actions identify the signed-in user, the originating Interface in an open Run, a Plugin or a Gateway. Core records its own decisions too, such as declaring a Gateway out of contact after the heartbeat timeout. Keep accounts, credentials and secrets out of the log.
+Core writes each accepted change to an append-only text file before applying it to the live picture. It also logs each Command it refuses and the reason it gave the caller. Each entry records the source and when Core accepted the change or refused the Command. Actions identify the signed-in user, the originating Interface in an open Run, a Plugin or a Gateway. Core records its own decisions too, such as declaring a Gateway out of contact after the heartbeat timeout. Keep accounts, credentials and secrets out of the log.
 
 Record the original event time as well as the time Core learned about it. For example, a Position measured at 10:02 and received at 10:07 belongs on the trail at 10:02. The receipt time explains why the operator could only see it after 10:07. The [diagnostic logs](systems.md#logs) show the intervening steps.
 
@@ -18,7 +18,8 @@ Record the original event time as well as the time Core learned about it. For ex
 
 Core alone reconstructs the history of the active Run. An Interface or Gateway requests the relevant data when needed. Gateways get the same operational facts without operator identities or administrative information.
 
-- Reconstruct a selected Asset's state at an instant using the events that had happened by then. Include contact, measurements and Task state. Keep requests and responses on one timeline.
+- Reconstruct a selected Asset's state at an instant using the events that had happened by then. Include contact, measurements and Task state.
+- Keep requests and responses on one timeline. Show refused Commands alongside accepted ones with the time and reason Core gave for each refusal.
 - Add late reports at their original event times. Keep the newest measurement of each kind live. A late Position fills a gap in the trail without moving the live marker backwards.
 - Track catch-up for each Asset separately. Its Gateway reports when both the Fieldlink and Gateway have finished forwarding that Asset's outstanding reports. Contact, report age and history completeness are independent.
 
@@ -30,7 +31,7 @@ Core derives one chronological feed for Interfaces from the active Run log. A la
 
 ## Asset requests
 
-Core checks the caller's permission, the Asset's [declared support](../../protocol/README.md#asset-description), the inputs and the declared operating limits before accepting a Command or Setting. A refusal gives a reason and changes nothing. Core accepts an otherwise valid Task even if the Asset is offline or lists the Command as unavailable. [Deleting the Gateway key](#api-keys) blocks new Tasks.
+Core checks the caller's permission, the Asset's [declared support](../../protocol/README.md#asset-description), the inputs and the declared operating limits before accepting a Command or Setting. A refusal gives a reason and leaves the Asset's state and work unchanged. Core accepts an otherwise valid Task even if the Asset is offline or lists the Command as unavailable. [Deleting the Gateway key](#api-keys) blocks new Tasks.
 
 ## Tasks
 

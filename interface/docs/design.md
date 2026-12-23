@@ -100,7 +100,7 @@ Enter height above ground. The editor uses Core's terrain height at the destinat
 - **Queue** is the default. Core appends the Task to the wanted queue.
 - **Do it now** sends one replacement request to Core. A refusal leaves all existing work in place. On acceptance, the new Task appears as pending alongside the cancellation outcomes or outstanding requests for the old work.
 
-If Core refuses a Task, show the reason. No Task is created. Otherwise, all Gateways see the Task, and only the registering Gateway relays it. Keep the confirmed queue visible while a new order awaits the Asset. Only the Asset confirms that it queued or started work.
+If Core refuses a Command, show the reason immediately and keep it with the refused Command on the Asset's history timeline. No Task is created. Otherwise, all Gateways see the Task, and only the registering Gateway relays it. Keep the confirmed queue visible while a new order awaits the Asset. Only the Asset confirms that it queued or started work.
 
 While connected to Core, you can send work to an out-of-contact Asset. Mark its queue and unfinished work stale. A new Task stays pending without a timeout until contact returns, someone cancels it or the Run ends.
 

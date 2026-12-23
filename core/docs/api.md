@@ -63,6 +63,8 @@ Clients request [Tasks and queue changes](../../protocol/README.md#tasks-and-que
 
 [Do it now](core.md#do-it-now) sends one replacement request for one Asset. On acceptance the reply identifies the new Task. A refusal cancels nothing.
 
+An Asset's [work history](core.md#history) includes accepted and refused Commands. Each refusal carries the time, the Command and the reason from Core's reply. It creates no Task.
+
 ## Geo features
 
 Points, lines and areas on the shared map. Each holds its shape, a label, an optional note and a colour: red, orange, yellow, green, blue or purple. Core stores the colour.

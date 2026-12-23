@@ -29,7 +29,7 @@ Use the [Asset's description](../../protocol/README.md#asset-description) to sel
 
 ## Refusals
 
-When Core refuses a request, such as a Command the Asset does not support, it sends back the reason and creates no Task. The person sees the reason.
+When Core refuses a request, show the reason immediately. For a refused Command, also show the reason alongside the Command in the Asset's [history](core.md#history). Core creates no Task.
 
 ## Hosting
 
