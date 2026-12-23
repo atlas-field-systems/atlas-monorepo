@@ -19,4 +19,4 @@ Keep each application independently buildable and replaceable. Use the [shared c
 
 When adding an Asset, start with the [Protocol catalogue](protocol/README.md#asset-description). Reuse existing capabilities in any combination. For a new type or capability, follow the [build checks](core/docs/build.md#changing-asset-support).
 
-Plan a build in one GitHub issue with sub-issues for the work. Use one integration branch for the build. Changes to an API and its clients can be reviewed and tested together. Each system keeps its own release and update process.
+Follow the [rehearsal order](core/docs/build.md#rehearsals). Give each rehearsal one GitHub spec with sub-issues and one integration branch. Review and test API changes with the clients in scope. Each system keeps its own release and update process.

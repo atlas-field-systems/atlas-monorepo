@@ -1,6 +1,13 @@
 # Build
 
-The [Atlas overview](systems.md) ties the Core build to Gateway, Interface and Simulator. Use one spec for the whole build.
+The [Atlas overview](systems.md) describes the whole system. Give the building agent the complete plan for the current rehearsal.
+
+## Rehearsals
+
+1. **Core and Atlas Protocol.** Build the full Core plan below. Use the [shared client](../../packages/atlas-client/README.md) in Node to stand in for connected programs. Exercise the real API, including registration, live updates, Tasks, permissions and history. The build and its checks must run without Gateway, Interface or Simulator source.
+2. **Core and Gateway.** Repeat the Core checks. Add the real Gateway, both IP Fieldlink ends and the software rover. Verify discovery, movement, offline work and reconnection through the shared client. A clean Gateway restart must let the same Asset receive queued work.
+
+Stop after each rehearsal. Review the results and any new design decisions with the owner before expanding scope. The [first visible Atlas milestone](systems.md#a-rovers-first-run) follows when the Interface is in scope.
 
 ## Stack
 
@@ -25,13 +32,13 @@ The [Atlas overview](systems.md) ties the Core build to Gateway, Interface and S
 
 Specs and tickets are GitHub Issues in this repository. Each ticket is a sub-issue of its spec. The docs stay the design record. Issues hold the build work.
 
-The first check exercises Core in isolation. The [first Atlas milestone](systems.md#a-rovers-first-run) uses a software rover, the IP Gateway, Core and the browser Interface together.
+Write each ticket around behavior the current rehearsal can demonstrate. For example, a client submits a move. A test client in the Gateway role sends the Asset's queue and completion reports. A late client checks the outcome and history.
 
 ## First slice
 
 1. Start Core locally in an [open Run](api.md#run) with version checks enabled. No CLI or login is needed.
-2. Connect a test Gateway. Register a rover that declares the Position Report and send a Position.
-3. Connect a test Interface and verify the initial picture includes that Position. Send a second Position, then check both clients receive the change and Core recorded it.
+2. Connect a test client in the Gateway role. Register a rover that declares the Position Report and send a Position.
+3. Connect a test client in the Interface role and verify the initial picture includes that Position. Send a second Position, then check both clients receive the change and Core recorded it.
 
 ## Order after the first slice
 
@@ -63,7 +70,7 @@ Core gets map tiles and terrain through adapters. Each service has its own folde
 
 Run Core tests in parallel against real Core instances. Test clients use real connections. Test Core's decisions separately from the client's connection handling and record updates. Control time except when checking real contact timeout behavior.
 
-After the first slice, check that the packaged library works in Node and in a browser. Once key support is available, connect a Gateway from another network in a normal authenticated Run. Use a local open Run only for tests on the same host.
+Run the checks below as each participant enters scope. Keep the Node checks independently runnable. Check browser support separately. During the Gateway rehearsal, connect a Gateway from another network in a normal authenticated Run. Use a local open Run only for tests on the same host.
 
 | Exercise | Expected result |
 | --- | --- |
@@ -89,4 +96,4 @@ After the first slice, check that the packaged library works in Node and in a br
 | Compare an Observer, Operator and Admin | All can inspect shared data. Only authorized actions succeed. Only an Admin can configure a connected Gateway. |
 | Stop Core and start again | No old Tasks, reports or late deliveries enter the new Run. Inspect the closed Run's log and files locally. Setup and cached maps survive. |
 
-Exercise operator behavior through the actual browser. Compare [timestamped logs](systems.md#logs) across components when debugging.
+When rehearsing the Interface, exercise operator behavior through the actual browser. Compare [timestamped logs](systems.md#logs) across components when debugging.
