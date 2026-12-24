@@ -18,7 +18,7 @@ Use the same Atlas client in a browser or on a server. It handles connection and
 
 After a network interruption, the client automatically retries an established Gateway or Plugin connection every second. It restores the same identity within the Run and resumes local watches with a fresh picture. Actions attempted offline fail without replay. The Gateway handles [Report catch-up](gateway.md#report-delivery).
 
-Retries stop when the program closes the connection, Core refuses it or Core signals the end of the Run. Core allows a brief, bounded wait for clients to acknowledge shutdown.
+Retries stop when the program closes the connection, Core rejects its key or Core signals the end of the Run.
 
 For example, a map watches the rover's Position, a Gateway watches the wanted queues for its Assets and a Plugin watches its jobs. Each uses the same client to make requests within its permissions. A reply tells the caller whether Core accepted a request. Only a confirmed update changes the shared picture.
 
@@ -41,8 +41,6 @@ The Gateway registers each Asset with its name and two values supplied by the As
 - `description` carries the [Asset description](../../protocol/README.md#asset-description), fixed for the Run.
 - `availableCommands` carries the initial [availability hint](../../protocol/README.md#command-availability). The Gateway relays updates separately.
 
-Core checks [operating limits](../../protocol/README.md#operating-limits) before assigning an Asset ID. The Gateway can relay the Asset's corrected declaration on the same connection.
-
 A [Plugin](plugins.md#identity) registers with an API key in a normal Run or its local installation ID in an open Run. Core returns the same Plugin ID on reconnection within the Run.
 
 ## Names
@@ -53,7 +51,7 @@ Registration includes a configured `name` for each Asset, Gateway and Plugin, su
 
 Core records and streams each accepted [Report](../../protocol/README.md#reports), retaining measurement and receipt times. The newest measurement stays current. Each Report has an ID solely for [diagnostic logs](systems.md#logs).
 
-Core preserves Report order for each Asset. While an Observation waits for terrain, other Assets can still report and operators can still cancel work. Core finishes pending lookups before closing the Run log.
+Core accepts an Observation without waiting for terrain and refines its [region](core.md#observation-region) afterwards.
 
 During [catch-up](gateway.md#report-delivery), send current Reports first. Each Gateway indicates which Assets still have earlier Reports outstanding. Core fills gaps in the original Run using event time. Closed Runs cannot receive Reports.
 
@@ -61,7 +59,7 @@ During [catch-up](gateway.md#report-delivery), send current Reports first. Each 
 
 The Gateway reports whether its Fieldlink has contact with each Asset (`yes` or `no`). Contact starts as unknown. While the Gateway is out of contact, all its Assets show no. Core keeps the last reported value for use on reconnect.
 
-Core sends a heartbeat every second to each Gateway, Plugin and Interface. Each Gateway and Plugin sends one back every second. Heartbeats need no reply and stay out of the Run log. After five seconds without a heartbeat from a Gateway or Plugin, Core closes that connection and records the loss of contact.
+Core sends a heartbeat every second to each Gateway, Plugin and Interface, and each one answers it. Heartbeats stay out of the Run log. After five seconds of silence, either side treats the connection as lost. Core closes it and records the loss of contact. The client marks its picture stale and starts [retrying](#client-library).
 
 ## Asset requests
 
@@ -83,7 +81,7 @@ Core shares the name, time, optional location and note for each upload. A client
 
 ## Map data
 
-- Terrain heights: the height of the ground at any spot. Used by the interface, Plugins and Core (for Observation regions). Atlas assumes terrain data is available.
+- Terrain heights: the height of the ground at any spot. Used by the interface, Plugins and Core (for Observation regions).
 - Operating area: an admin prepares one offline map area and watches its tiles and terrain download. It downloads tiles and terrain at the provider's full detail. The Admin selects the area once, as a rectangle, and Core downloads all of it. Everyone sees its outline and download progress in the picture. Progress moves in whole percent, so selecting an area adds one change plus at most 100 progress changes to the Run log. If a download fails, it stops and the area shows failed until an Admin selects an area again or Core restarts. A new operating area replaces the old outline. Tiles already cached stay.
 - Providers: the tile provider and the terrain provider are Admin settings. Atlas bundles no provider. It starts with OpenFreeMap for tiles and Mapterhorn for terrain, which allow Core to cache their data and need no key. A provider setting may include a key. Only Core uses the key. The Interface shows Admins only whether one is set.
 - Core serves tiles and terrain to Interfaces, Gateways and Plugins on demand. Regardless of provider, Core returns map tiles as vector tiles and terrain as Terrarium image tiles with heights in meters above sea level (EGM96). Each provider has an adapter in Core that converts its data to this form (see [Map data adapters](build.md#map-data-adapters)).
@@ -131,11 +129,3 @@ A [thread](../../protocol/README.md#observation) combines the source ID and its 
 ## Text
 
 Free text, such as names, Task reasons and Observation notes, must be valid Unicode with no control characters except tab, newline and carriage return.
-
-## Left out
-
-Core v1 added these. Atlas Core does not have them:
-
-- an event log with resume points
-- a Gateway receipt with reconnect tokens
-- resume points for the picture stream after an outage

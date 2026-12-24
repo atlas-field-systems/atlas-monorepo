@@ -169,9 +169,11 @@ A point or area with an altitude gets a height range of that altitude plus or mi
 
 For camera, thermal, lidar, radar and human sensors, a bearing's wedge stops where it meets terrain, because they can't see through it. Core traces rays across the wedge, at most 1° apart, at the sensor's altitude when measured (ground height there if not given). Along each ray, Core checks the ground height every 10 meters, fills in between checks, and stops the ray where the ground first rises above that altitude. A fully blocked bearing has zero range. Ground heights and sight lines use the same terrain calculation. For rf, acoustic and other sensors the wedge does not stop.
 
+Core shares the Observation straight away with the full wedge. Once it has the terrain, it trims the wedge and sends the updated record. Without terrain, the full wedge stays.
+
 ## How Core judges contact
 
 - A Gateway is in contact while its heartbeat keeps arriving. See [gateway.md](gateway.md).
-- A Plugin is judged the same way as a Gateway.
+- Plugins and Interfaces are judged the same way as a Gateway.
 - Core uses the contact report from the Asset's Gateway. An Asset behind an unreachable Gateway is out of contact.
 - Asset contact is unknown until the Gateway's first contact verdict. A measurement alone cannot establish contact.

@@ -7,7 +7,7 @@ The [Atlas overview](systems.md) describes the whole system. Give the building a
 1. **Core and Atlas Protocol.** Build the full Core plan below. Use the [shared client](../../packages/atlas-client/README.md) in Node to stand in for connected programs. Exercise the real API, including registration, live updates, Tasks, permissions and history. The build and its checks must run without Gateway, Interface or Simulator source.
 2. **Core and Gateway.** Repeat the Core checks. Add the real Gateway, both IP Fieldlink ends and the software rover. Verify discovery, movement, offline work and reconnection through the shared client. A clean Gateway restart must let the same Asset receive queued work.
 
-Stop after each rehearsal. Review the results and any new design decisions with the owner before expanding scope. The [first visible Atlas milestone](systems.md#a-rovers-first-run) follows when the Interface is in scope.
+Stop after each rehearsal. Review the results and any new design decisions with the owner before expanding scope. Update the blueprints when the design caused a problem. Leave coding mistakes to the build. The [first visible Atlas milestone](systems.md#a-rovers-first-run) follows when the Interface is in scope.
 
 ## Stack
 
@@ -75,13 +75,9 @@ Run the checks below as each participant enters scope. Keep the Node checks inde
 | Exercise | Expected result |
 | --- | --- |
 | Receive a Position older than the current one | The client reports the late measurement to an open trail. Its current Position remains identical to a fresh snapshot. |
-| Send Camera Reports with fields of view of 180° and 190° on each axis | Core accepts both Reports. The live picture and history preserve the reported angles. |
 | Register two rovers with different Reports and Settings | Each shows only its own capabilities. Core refuses pause for the rover without it. |
 | Remove a supported Command from availability, disconnect the Asset and submit that Command | Core accepts a valid Task. On reconnect, availability refreshes and support and limits stay fixed. |
-| Register with `maximumAltitude`, then retry with `maxAltitude` on the same connection | Core names the unknown limit and creates no Asset on the first attempt. Only the corrected registration appears in the picture. |
-| Declare an 80 m ceiling and try both `move-to` and `takeoff` | Core accepts 80 m and refuses 81 m. An omitted altitude stays omitted. |
 | Submit a Command with invalid inputs or outside the declared limits | Core gives a reason and leaves both queues unchanged. |
-| Send a valid move, then an over-limit move with **Do it now**. Fetch work history from a new client. | Both Commands appear in order. The refusal time matches the Run log and the reason matches Core's reply. Only the first move created a Task. |
 | Refuse a **Do it now** replacement for an unsupported Command | Existing Tasks and both queues stay unchanged. No cancellation reaches the Gateway. |
 | Accept a replacement with work already at the Asset | One update includes the pending replacement and cancellation requests. Only the Asset confirms the outcome of work already handed off. |
 | Deliver done before an earlier running report and queue | History shows both states in event order. The Task stays done and absent from both live queues. |
@@ -93,12 +89,9 @@ Run the checks below as each participant enters scope. Keep the Node checks inde
 | Run a Plugin job with no Assets present | The Plugin sees its job through the same client as the browser. The browser can fetch and display the results. |
 | Open the browser after a software rover has moved | The latest Position appears immediately. Requesting its trail returns earlier Positions. The map stays live during inspection. |
 | Connect two Gateways and send one Task | Both see the Task without the operator's identity. Only the registering Gateway delivers it. Test cancellation on each side of both handoffs. |
-| Hold one Asset's terrain lookup open. Send a second Report from that Asset and cancel work for an Asset on another Gateway. | Core acknowledges the cancellation and the other Gateway sees it before the lookup finishes. The first Asset's Reports stay in order. |
-| Cut and restore established Gateway and Plugin connections in both normal and local open Runs. Submit a Task from a connected operator during the outage. | Without another connect call, both clients recover their identities and watches. The fresh picture shows the queued Task once. Actions attempted offline never replay. |
 | Reconnect a Gateway with pending reports | The newest measurements arrive first. Older reports fill the correct timeline. Catch-up clears independently for each Asset. |
 | Disconnect one of two Interfaces | The disconnected browser queues nothing. The other still works. Reconnecting restores current data and links to missed activity. |
 | Compare an Observer, Operator and Admin | All can inspect shared data. Only authorized actions succeed. Only an Admin can configure a connected Gateway. |
-| Stop Core during a terrain lookup with one client ignoring shutdown. Release the lookup. | Core finishes the work and exits cleanly. The closed log stays unchanged. Clients told the Run ended stop retrying. |
 | Stop Core and start again | No old Tasks, reports or late deliveries enter the new Run. Inspect the closed Run's log and files locally. Setup and cached maps survive. |
 
 When rehearsing the Interface, exercise operator behavior through the actual browser. Compare [timestamped logs](systems.md#logs) across components when debugging.

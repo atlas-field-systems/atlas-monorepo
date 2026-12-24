@@ -47,7 +47,7 @@ The Asset sets its reporting rate and timestamps each Report at measurement. The
 | --- | --- |
 | `position` | Latitude, longitude, altitude and heading in the [standard units](#units-and-coordinates). |
 | `battery` | Charge remaining as a percentage. |
-| `setting` | The Setting the Asset applied and its value. |
+| `setting` | The Setting the Asset applied and its value. Declaring a Setting includes this Report. |
 | `camera` | Bearing from true north, independent of Asset heading. Elevation in degrees from the horizon, negative down. Report horizontal and vertical fields of view in degrees. Both can reach or exceed 180°. |
 | `observation` | [What a source detected](#observation), when and where. |
 
