@@ -16,9 +16,9 @@ The same permissions apply to the snapshot, updates and replies. Every Gateway s
 
 Use the same Atlas client in a browser or on a server. It handles connection and reconnection, checks messages, matches replies to requests and keeps one local picture per connection. It reports connection status and replaces the whole copy on reconnect. A program can watch just the records it uses. These watches run locally and leave the complete picture available.
 
-After a network interruption, the client automatically retries an established Gateway or Plugin connection every second. It restores the same identity within the Run and resumes local watches with a fresh picture. Actions attempted offline fail without replay. The Gateway handles [Report catch-up](gateway.md#report-delivery).
+After losing Core, the client automatically retries an established Gateway or Plugin connection every second. It restores the same identity within the Run and resumes local watches with a fresh picture. Actions attempted offline fail without replay. The Gateway handles [Report catch-up](gateway.md#report-delivery).
 
-Retries stop when the program closes the connection, Core rejects its key or Core signals the end of the Run.
+Retries continue through a Core restart. When the client reaches a new Run, the program registers again and starts fresh. Retries stop when the program closes the connection or Core rejects its key.
 
 For example, a map watches the rover's Position, a Gateway watches the wanted queues for its Assets and a Plugin watches its jobs. Each uses the same client to make requests within its permissions. A reply tells the caller whether Core accepted a request. Only a confirmed update changes the shared picture.
 

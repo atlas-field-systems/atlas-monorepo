@@ -69,7 +69,7 @@ On reconnect, the client refreshes its cache from Core. The Gateway [sends curre
 
 Report IDs are for tracing only. A repeated delivery can still appear twice.
 
-Stopping Core ends the Run. Discard any remaining undelivered reports from it. Core owns the lasting history.
+Stopping Core ends the Run. Discard any remaining undelivered reports from it. Core owns the lasting history. When Core starts again, the Gateway joins the new Run by itself and [registers its connected Assets](#when-an-identity-changes).
 
 ## Health and diagnostics
 
