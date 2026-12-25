@@ -31,8 +31,9 @@ Local presentation preferences change how values appear while preserving [Protoc
 [Ridgeline](https://github.com/the-Drunken-coder/Ridgeline) renders 3D terrain, provides geographic tools and reports map interactions to the workspace. The Interface treats real and simulated Assets alike. Plugins and the Simulator are built separately.
 
 - Airborne Assets appear at their reported altitude above sea level. Lines to the ground are optional.
+- Render Assets and Observations with **MIL-STD-2525D/E** symbology, using reported `sidc` and `affiliation` when supplied or deriving defaults from Asset type (`friendly`) and Observation `kind` (`unknown`).
 - For each Asset, independently toggle camera coverage on the terrain and numbered destinations connected in queue order. Planned stops look distinct from the trail of reported Positions.
-- Filters and fading help you set aside older records and finished work. Files with locations appear as map pins. The rest appear in a list.
+- Filters and fading (including using Observation `staleAt` alongside report age) help you set aside older records and finished work. Files with locations appear as map pins. The rest appear in a list.
 - Search by coordinates in the first build. Place names need a later Core service.
 
 ### Finding actions

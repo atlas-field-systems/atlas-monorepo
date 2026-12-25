@@ -6,7 +6,7 @@ This repository contains the blueprints. Start with the [system overview](core/d
 
 | Component | Responsibility |
 | --- | --- |
-| [Atlas Protocol](protocol/README.md) | Shared Asset types, Commands, Reports, Settings, units and limits |
+| [Atlas Protocol](protocol/README.md) | Shared Asset types, Commands, Reports, Settings, Observations, units, limits and JSON Schemas |
 | [Core](core/README.md) | Shared state, history, permissions, the Atlas API and Plugin management |
 | [Gateway](gateway/README.md) | Fieldlinks, Asset registration and delivery of reports and Tasks |
 | [Interface](interface/README.md) | The operator's browser workspace and live map |

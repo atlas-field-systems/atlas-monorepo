@@ -151,23 +151,23 @@ Keep the creator on Tasks, jobs, geo features and files. Credit a file from an A
 
 ## Repeat Observations of one thing
 
-Core shows the newest [Observation](../../protocol/README.md#observation) by observed time for each thread. The Interface can request earlier sightings to draw a trail.
+Core shows the newest [Observation](../../protocol/README.md#observation) by observed time for each thread, preserving optional classification (`affiliation`, `sidc`), ENU `velocity`, `confidence` and `staleAt` so clients can display track vectors and fade stale sightings without Core deleting them. The Interface can request earlier sightings to draw a trail.
 
 ## Observation region
 
-Core computes the [region](../../protocol/README.md#observation) from the Observation's form and margins. It stores the result in the record so clients can use it directly and replay needs no terrain.
+Core computes the [region](../../protocol/README.md#observation) from the Observation's form and margins and stores the resulting GeoJSON outline in the record so clients can use it directly and replay needs no terrain.
 
 | Form | Outline |
 | --- | --- |
 | point | A circle with the margin as radius |
-| bearing | A wedge spanning the bearing plus or minus its margin, out to the sensor's maximum range |
-| bearing-range | The bearing plus or minus its margin, at the distance plus or minus its margin |
-| range | A ring at the distance plus or minus its margin |
-| area | Expand the area by the margin. Fill any space enclosed when a gap closes to keep one outline. |
+| bearing | A wedge from the sensor origin spanning the bearing plus or minus its margin, out to the sensor's maximum range |
+| bearing-range | From the sensor origin, the bearing plus or minus its margin, at the distance plus or minus its margin |
+| range | A ring around the sensor origin at the distance plus or minus its margin |
+| area | Expand the GeoJSON `Polygon` by the margin. Fill any space enclosed when a gap closes to keep one outline. |
 
 A point or area with an altitude gets a height range of that altitude plus or minus its vertical margin. Without an altitude, it is on the ground.
 
-For camera, thermal, lidar, radar and human sensors, a bearing's wedge stops where it meets terrain, because they can't see through it. Core traces rays across the wedge, at most 1° apart, at the sensor's altitude when measured (ground height there if not given). Along each ray, Core checks the ground height every 10 meters, fills in between checks, and stops the ray where the ground first rises above that altitude. A fully blocked bearing has zero range. Ground heights and sight lines use the same terrain calculation. For rf, acoustic and other sensors the wedge does not stop.
+For camera, thermal, lidar, radar and human sensors, a bearing's wedge stops where it meets terrain, because they can't see through it. Core traces rays across the wedge from the Observation's sensor origin, at most 1° apart, at the sensor origin's altitude when measured (ground height there if not given). Along each ray, Core checks the ground height every 10 meters, fills in between checks, and stops the ray where the ground first rises above that altitude. A fully blocked bearing has zero range. Ground heights and sight lines use the same terrain calculation. For rf, acoustic and other sensors the wedge does not stop.
 
 ## How Core judges contact
 
