@@ -28,7 +28,7 @@ A rover's 10:02 Position reaches Core after its 10:05 Position. Core sends the l
 
 ## Asset data
 
-Use the [Protocol units and coordinates](../../protocol/README.md#units-and-coordinates) throughout the API. Assets and Plugins can supply standard altitudes directly. For native formats the Fieldlink converts altitude before forwarding. Core and the Interface use reported altitudes as received. The [Task editor](interface.md#sending-work) converts height above ground before sending a Command.
+Core's API schemas compose the Draft 2020-12 JSON Schemas from `protocol/` by `$ref` and use the [Protocol units and coordinates](../../protocol/README.md#units-and-coordinates) throughout. Assets and Plugins supply EGM96 altitudes directly. For native formats or external standards (such as CoT/TAK or Lattice reporting WGS-84 HAE), the Fieldlink or Plugin converts altitude at the boundary. Core and the Interface use reported altitudes as received. The [Task editor](interface.md#sending-work) converts height above ground before sending a Command.
 
 ## Registration
 
@@ -40,6 +40,8 @@ The Gateway registers each Asset with its name and two values supplied by the As
 
 - `description` carries the [Asset description](../../protocol/README.md#asset-description), fixed for the Run.
 - `availableCommands` carries the initial [availability hint](../../protocol/README.md#command-availability). The Gateway relays updates separately.
+
+Core checks the Asset type, capabilities and [operating limits](../../protocol/README.md#operating-limits) before assigning an Asset ID.
 
 A [Plugin](plugins.md#identity) registers with an API key in a normal Run or its local installation ID in an open Run. Core returns the same Plugin ID on reconnection within the Run.
 
@@ -71,7 +73,7 @@ An Asset's [work history](core.md#history) includes accepted and refused Command
 
 ## Geo features
 
-Points, lines and areas on the shared map. Each holds its shape, a label, an optional note and a colour: red, orange, yellow, green, blue or purple. Core stores the colour.
+Points, lines and areas on the shared map, encoded as **GeoJSON (RFC 7946)** shapes matching `area` Observations and Observation regions. Each holds its shape, a label, an optional note and a colour: red, orange, yellow, green, blue or purple. Core stores the colour.
 
 Operators, Admins and Plugins add, edit and delete them. An edit replaces the whole geo feature, and the last edit wins. Core records each change. A deletion leaves a record in the picture and the Run log.
 
