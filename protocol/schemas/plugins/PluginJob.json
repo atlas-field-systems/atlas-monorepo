@@ -21,8 +21,9 @@
     },
     "options": {
       "type": "object",
+      "propertyNames": { "$ref": "#/$defs/Text" },
       "additionalProperties": {
-        "type": ["string", "number"]
+        "anyOf": [{ "$ref": "#/$defs/Text" }, { "type": "number" }]
       }
     },
     "execution": {

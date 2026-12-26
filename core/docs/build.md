@@ -98,6 +98,8 @@ Run the checks below as each participant enters scope. Keep the Node checks inde
 | Refuse a **Do it now** replacement for an unsupported Command | Existing Tasks and both queues stay unchanged. No cancellation reaches the Gateway. |
 | Accept a replacement with work already at the Asset | One update includes the pending replacement and cancellation requests. Only the Asset confirms the outcome of work already handed off. |
 | Deliver done before an earlier running report and queue | History shows both states in event order. The Task stays done and absent from both live queues. |
+| Delay T1 completion. Deliver T1 running, T2 running, T2 done and a later empty queue in every order | Live, fresh, restarted and historical views agree on an empty queue and no current Task. T1 has no confirmed outcome until its completion arrives. |
+| Receive a completion stamped one millisecond before Task creation | Keep the reported timestamp. History shows the outcome from creation onward and agrees with live state after restart. |
 | Restart an installed Plugin in a local open Run | It reconnects on loopback with the same ID, Plugin Jobs and thread numbering. A second installation with the same name has its own ID. |
 | Try Asset control with a new Plugin, then grant and remove permission | Core allows control only while granted. Observations still work throughout. In an open Run the grant expires at Run end. |
 | Install twice with a blank Admin password | Each installation shows a different password once. Neither password appears in logs. |

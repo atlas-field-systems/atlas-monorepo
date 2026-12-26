@@ -69,6 +69,8 @@ Core sends a heartbeat every second to each Gateway, Plugin and Interface, and e
 
 Clients request [Tasks and queue changes](../../protocol/README.md#tasks-and-queues), cancellations and [Settings](../../protocol/README.md#settings). Core [checks requests](core.md#asset-requests) before changing the picture. Core shares each updated wanted queue in full. Only the registering Gateway relays it, applying the [cancellation rule](core.md#cancellation) first. It preserves the Asset's event times on Task state and queue reports. Core applies the [late report rules](core.md#late-task-reports).
 
+History preserves each Asset queue exactly as reported. The live queue puts the current running Task first and excludes finished Tasks. Its `effectiveAt` refers to the last queue report, even when a Task update changed the displayed order. Before the first queue report, a running Task can establish the head using its event time.
+
 [Do it now](core.md#do-it-now) sends one replacement request for one Asset. On acceptance the reply identifies the new Task. A refusal cancels nothing.
 
 An Asset's [work history](core.md#history) includes accepted and refused Commands. Each refusal carries the time, the Command and the reason from Core's reply. It creates no Task.

@@ -8,7 +8,7 @@ The [Protocol design](../core/docs/build.md#protocol-review) defines these recor
 
 Run `npm ci` and `npm test` in `protocol/`. The tests build the package, type-check a consumer and check the records below. Each file in [schemas](schemas/) defines one type. Folder names group related types and filenames identify them across the package. For example, [Position.json](schemas/position/Position.json) defines `Position`. Run `npm run build` to assemble them into `dist/protocol.json` and regenerate the package. The package needs no running Atlas services.
 
-The schema is a Draft 2020-12 library. Reference a named definition such as `#/$defs/Position` using the schema’s `$id`. Load the exported `@atlas-field-systems/protocol/protocol.json` locally. Enable date-time format checks. The root holds definitions only.
+The schema is a Draft 2020-12 library. Reference a named definition such as `#/$defs/Position` using the schema’s `$id`. Load the exported `@atlas-field-systems/protocol/protocol.json` locally. Enable date-time format checks. When compiling the JSON with Ajv, import `addProtocolKeywords` from `@atlas-field-systems/protocol/ajv` and call `addProtocolKeywords(ajv)` before adding the schema. This registers `closedRing`, which compares the endpoints of every polygon ring. Other schema engines need an equivalent check. The generated validators already include it. The root holds definitions only.
 
 Each definition generates a TypeScript type and a matching validator. The validator accepts unknown input and exposes the last failure in `.errors`.
 
@@ -27,7 +27,9 @@ function destination(input: unknown): Position | undefined {
 | [Asset running update](examples/asset.json) | [Failed Task](invalid/task-update.json) | Missing reason |
 | [Asset queue](examples/asset.json) | [Duplicate Task](invalid/queue.json) | T1 appears twice |
 
-Use `GatewayAdmin` for the full example and `Gateway` for the operational view. Core chooses the view, checks permissions, compares requests with registered capabilities and limits, and applies state transitions. Protocol validates individual records. GeoJSON checks cover coordinate order constraints, ranges and array sizes. They do not compare ring endpoints or verify polygon topology.
+Use `GatewayAdmin` for the full example and `Gateway` for the operational view. Core chooses the view, checks permissions, compares requests with registered capabilities and limits, and applies state transitions. Protocol validates individual records. GeoJSON checks cover coordinate order constraints, ranges and array sizes. Each ring must end at its first coordinate, including holes. Polygon topology is unchecked.
+
+Free text must be valid Unicode. Tab, newline and carriage return are the only allowed control characters. Failed Tasks and Plugin Jobs require a reason with at least one non-whitespace character.
 
 Task updates and confirmed queues remain provisional through Core testing. Tracks have no schema or validator yet.
 
