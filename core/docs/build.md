@@ -4,16 +4,24 @@ The [Atlas overview](systems.md) describes the whole system. Give the building a
 
 ## Rehearsals
 
-1. **Atlas Protocol.** Build `protocol/` as a standalone package of **JSON Schema (Draft 2020-12)** definitions, generated TypeScript types and validators, and valid/invalid conformance fixtures. Keep all Core, API and Gateway runtime logic out of `protocol/`. Review and pin it as a `v0.x` contract before building Core. During a Core rehearsal, agents treat `protocol/` as read-only: if Core exposes a schema flaw, stop and record a failing example for owner review between rehearsals. Mark Asset Task outcome and queue report shapes provisional until Core exercises cancellation and late-report races. Freeze to `v1.0` after Core and the first Fieldlink exercise every schema end to end.
-2. **Core.** Build the full Core plan below against the pinned `protocol/` package. Use the [shared client](../../packages/atlas-client/README.md) in Node to stand in for connected programs. Exercise the real API, including registration, live updates, Tasks, permissions and history. The build and its checks must run without Gateway, Interface or Simulator source. After review, keep the earned API schemas and black-box tests as the starting point for future Core rehearsals even if Core itself is rebuilt.
+1. **Atlas Protocol.** Build and [review the standalone package](#protocol-review). Pin the owner-approved revision before building Core.
+2. **Core.** Build the full Core plan below against the pinned `protocol/` package. Use the [shared client](../../packages/atlas-client/README.md) in Node to stand in for connected programs. Exercise the real API, including registration, live updates, Tasks, permissions and history. The build and its checks must run without Gateway, Interface or Simulator source. Keep reviewed API schemas and tests of public behavior for reuse in later Core rehearsals.
 3. **Core and Gateway.** Repeat the Core checks. Add the real Gateway, both IP Fieldlink ends and the software rover. Verify discovery, movement, offline work and reconnection through the shared client. A clean Gateway restart must let the same Asset receive queued work.
 
 Stop after each rehearsal. Review the results and any new design decisions with the owner before expanding scope. Update the blueprints when the design caused a problem. Leave coding mistakes to the build. The [first visible Atlas milestone](systems.md#a-rovers-first-run) follows when the Interface is in scope.
 
+## Protocol review
+
+Build [Atlas Protocol](../../protocol/README.md) in `protocol/`. Define Asset descriptions, Commands, Reports, Settings, Observations, Task outcomes and confirmed queues in JSON Schema (Draft 2020-12). Generate TypeScript types and validators from those schemas.
+
+Show the owner the schemas and examples that pass and fail validation. A reader should be able to follow one rover declaration, Position, Command and outcome without running Core or a Gateway. Include a minimal sighting and one with the optional fields.
+
+Pin the reviewed package at `v0.x`. Keep it read-only during rehearsals. If a schema blocks the build, capture the failing example and bring it to the owner. Task and queue reports stay provisional through Core’s cancellation and late-report exercises. Review for `v1.0` once Core and the first Fieldlink have exercised every schema end to end.
+
 ## Stack
 
 - Core uses TypeScript on Node. The shared TypeScript client library runs in browsers and Node. Keep it in [packages/atlas-client](../../packages/atlas-client/README.md).
-- Define Protocol and API messages once in **JSON Schema (Draft 2020-12)**. Protocol schemas live in `protocol/` and cover Asset descriptions, Commands, Reports, Settings, Observations and Asset Task/queue reports. Core's API schemas compose them by `$ref` for envelopes, live records, history and Run logs. Generate TypeScript checks for Core and the client. Other languages can use the same schemas. Core owns the rules for computing state.
+- Define API messages in JSON Schema (Draft 2020-12). Use `$ref` to reuse Protocol definitions in requests, replies, live records, history and Run logs. Generate TypeScript checks for Core and the client. Core computes shared state.
 - Exact message shapes live only in the JSON Schemas. Keep the [API](api.md) and [Protocol](../../protocol/README.md) in plain words. A ticket that adds a message gets its shape approved in review.
 - Check JSON WebSocket messages and HTTPS replies against the API schemas, including [Run history](core.md#history) and job results. Core checks each change against its log schema before writing it. Clients receive the resulting records through the [Atlas API](api.md#shared-state).
 - Build Gateway views from explicitly shared fields across the whole operation. Include every Gateway's Assets and Tasks. Omit operator identities and administrative information from snapshots, updates and replies.
@@ -35,13 +43,13 @@ Specs and tickets are GitHub Issues in this repository. Each ticket is a sub-iss
 
 Write each ticket around behavior the current rehearsal can demonstrate. For example, a client submits a move. A test client in the Gateway role sends the Asset's queue and completion reports. A late client checks the outcome and history.
 
-## First slice
+## First Core exercise
 
 1. Start Core locally in an [open Run](api.md#run) with version checks enabled. No CLI or login is needed.
 2. Connect a test client in the Gateway role. Register a rover that declares the Position Report and send a Position.
 3. Connect a test client in the Interface role and verify the initial picture includes that Position. Send a second Position, then check both clients receive the change and Core recorded it.
 
-## Order after the first slice
+## Remaining Core work
 
 1. Reports, event times, live state and on-demand history in the active Run
 2. Heartbeats, Gateway health, reconnects and per-Asset catch-up
@@ -81,7 +89,7 @@ Run the checks below as each participant enters scope. Keep the Node checks inde
 | Remove a supported Command from availability, disconnect the Asset and submit that Command | Core accepts a valid Task. On reconnect, availability refreshes and support and limits stay fixed. |
 | Register an Asset with an unknown type, capability or limit | Core names the unknown entry and creates no Asset. |
 | Send a sighting with just the required fields, then one with classification, velocity, confidence and freshness | The live picture and history preserve the supplied fields. |
-| Send an area as a GeoJSON polygon and a bearing with a sensor origin | Core uses the reported geometry and origin to compute each region. |
+| Send an area as a GeoJSON polygon and a camera bearing with a sensor origin | Core shares both immediately. A later terrain update refines the same sighting. |
 | Submit a Command with invalid inputs or outside the declared limits | Core gives a reason and leaves both queues unchanged. |
 | Refuse a **Do it now** replacement for an unsupported Command | Existing Tasks and both queues stay unchanged. No cancellation reaches the Gateway. |
 | Accept a replacement with work already at the Asset | One update includes the pending replacement and cancellation requests. Only the Asset confirms the outcome of work already handed off. |
@@ -94,11 +102,12 @@ Run the checks below as each participant enters scope. Keep the Node checks inde
 | Run a Plugin job with no Assets present | The Plugin sees its job through the same client as the browser. The browser can fetch and display the results. |
 | Open the browser after a software rover has moved | The latest Position appears immediately. Requesting its trail returns earlier Positions. The map stays live during inspection. |
 | Connect two Gateways and send one Task | Both see the Task without the operator's identity. Only the registering Gateway delivers it. Test cancellation on each side of both handoffs. |
+| Interrupt a connection in each Run mode. Let the program notice first, then repeat with Core noticing first. | The client marks the picture stale and reports unanswered requests without replay. Gateway and Plugin recover their identities and watches. The Gateway sees each waiting Task once. |
 | Reconnect a Gateway with pending reports | The newest measurements arrive first. Older reports fill the correct timeline. Catch-up clears independently for each Asset. |
 | Disconnect one of two Interfaces | The disconnected browser queues nothing. The other still works. Reconnecting restores current data and links to missed activity. |
 | Compare an Observer, Operator and Admin | All can inspect shared data. Only authorized actions succeed. Only an Admin can configure a connected Gateway. |
 | Restart Core while a rover is running a Task | The rover returns with the same ID, Task and trail. Positions measured during the gap fill in. The operator can cancel the Task and the rover confirms it. |
-| Start ending a Run while a rover is running a Task | The Task is listed. Cancel it and the rover stops and confirms before the Run ends. |
-| End a Run | Connected programs register in the new Run by themselves. No old Tasks, reports or late deliveries enter it. Inspect the closed Run's log and files locally. Setup and cached maps survive. |
+| Select End Run while a rover is running a Task | The Task is listed. Request cancellation and follow it through confirmation. Ending the Run remains a separate Admin decision. |
+| End a Run with reports buffered at both Fieldlink and Gateway | Gateways and Plugins register automatically in the next Run. No old Tasks or reports cross over. The closed log and files remain available locally. Setup and cached maps survive. |
 
 When rehearsing the Interface, exercise operator behavior through the actual browser. Compare [timestamped logs](systems.md#logs) across components when debugging.

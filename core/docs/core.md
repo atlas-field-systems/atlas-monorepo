@@ -16,7 +16,7 @@ Record the original event time as well as the time Core learned about it. For ex
 
 ## Restarting Core
 
-When Core starts, it rebuilds the active Run from its log and carries on. Assets, Gateways and Plugins keep their IDs. Tasks, queues, trails and shared map edits come back as they were. Systems show out of contact until they reconnect. The log records each start, so history shows the gap.
+On restart, Core rebuilds the active Run from its log. The Run keeps its original start time. Assets, Gateways and Plugins keep their IDs. Tasks, queues, trails and shared map edits come back as they were. Systems show out of contact until they reconnect. The log records each start, so history shows the gap. Restoring work does not issue it again. The Gateway reconciles the [current queue and cancellations](../../gateway/docs/gateway.md#when-a-rover-returns) with the Asset.
 
 For example, Core restarts while a rover is driving. The rover keeps going. When its Gateway reconnects, the rover has the same ID and the same running Task, and the operator can still cancel it. Positions measured during the gap fill in the trail.
 
@@ -106,7 +106,7 @@ The Core CLI creates the first Admin during installation. The username defaults 
 
 ## API keys
 
-- Only an Admin makes API keys, in the Interface, choosing Gateway or Plugin and a label. For a Plugin, the Admin pastes the key into the Core CLI when installing it.
+- Only an Admin can create a key. The Interface sends the program kind (Gateway or Plugin) and a label through the shared client. For a Plugin, the Admin pastes the key into the Core CLI when installing it.
 - A key is shown once. Core stores only a hash of it. The key list shows label, kind and creation time, never the key.
 - An Admin can delete a key. Core closes that program's connection straight away. A Gateway's Assets go out of contact. Core then refuses new Tasks for those Assets and new jobs for that Plugin.
 
@@ -125,9 +125,9 @@ Core checks the permission for each request to create or replace Tasks, reorder 
 
 ## Between Runs
 
-An Admin ends a Run in the Interface, or with the Core CLI on the Core machine. Core closes the log and starts the next Run straight away. Updating Core also ends the Run.
+An Admin ends a Run in the Interface or with the Core CLI on the Core machine. Core closes the log and starts the next Run immediately. For a Core update or a switch between open and normal modes, the CLI asks for confirmation before ending the Run. The next Run starts when Core comes back.
 
-Before a Run ends, the Admin sees every unfinished Task and can cancel it first. The list follows each [cancellation](#cancellation) until the Asset confirms it. The Admin decides when to end the Run, even with work still unfinished. The Core CLI shows the same list and asks before continuing. Cancelling happens in the Interface.
+Before a Run ends, the Admin sees every unfinished Task and can cancel it first. The list shows each [cancellation](#cancellation) until Core, the Gateway or the Asset confirms the outcome. The Admin can end the Run with work still unfinished. Ending a Run does not stop a moving Asset. The Core CLI shows the same list and asks before continuing. Cancelling happens in the Interface.
 
 | Carries over | Starts fresh |
 |---|---|
@@ -139,7 +139,7 @@ Before a Run ends, the Admin sees every unfinished Task and can cancel it first.
 
 The completed Run's timestamped text log and uploaded files stay together on Core. Administrators can open the archive locally for inspection or delete it manually. There is no automatic deletion. Tests and agents can compare the archive with each system's diagnostic logs.
 
-Closed Runs never receive late reports. Core does not offer an archive browser, replay an old operation into a new one or restore pending work. Saved Gateway configuration stays on the Gateway. The map cache and setup persist.
+Closed Runs never receive late reports. Core has no archive browser. Pending work from a closed Run never enters a new Run. Saved Gateway configuration stays on the Gateway. The map cache and setup persist.
 
 ## Shared picture
 
@@ -155,18 +155,18 @@ Every Gateway, Interface and Plugin receives the complete picture it can see. Co
 | Observation | Latest sighting per thread and its region |
 | Track | Current estimate and the Observations behind it, once [fusion](#tracks) is built |
 | Map feature or file | Shared shape or file details, including deletion records |
-| Plugin and job | Contact, declared job types, job state, short answer and result count |
+| Plugin and job | Contact, declared job types, [job requests](plugins.md#jobs), cancellation requests, state, short answer and result count |
 | Operating area | Outline and download progress |
 
 Keep the creator on Tasks, jobs, geo features and files. Credit a file from an Asset to its Asset ID. Disconnected systems and finished work remain visible for the Run. Core tracks [Interface sessions](interface.md#login) separately for presence and attribution. File contents, terrain, tiles, detailed job results and earlier events are available from Core on request.
 
 ## Repeat Observations of one thing
 
-Core shows the newest [Observation](../../protocol/README.md#observation) by observed time for each thread, preserving optional classification (`affiliation`, `sidc`), ENU `velocity`, `confidence` and `staleAt` so clients can display track vectors and fade stale sightings without Core deleting them. The Interface can request earlier sightings to draw a trail.
+Core keeps the latest [Observation](../../protocol/README.md#observation) in each thread by observed time, including any classification, velocity, confidence and freshness fields. A stale sighting stays in the picture. The Interface can request earlier sightings to draw a trail.
 
 ## Observation region
 
-Core computes the [region](../../protocol/README.md#observation) from the Observation's form and margins and stores the resulting GeoJSON outline in the record so clients can use it directly and replay needs no terrain.
+Core computes a region from the [Observation](../../protocol/README.md#observation) and its margins. Core stores the GeoJSON outline alongside the original measurement so clients can draw it directly.
 
 | Form | Outline |
 | --- | --- |
@@ -180,7 +180,7 @@ A point or area with an altitude gets a height range of that altitude plus or mi
 
 For camera, thermal, lidar, radar and human sensors, a bearing's wedge stops where it meets terrain, because they can't see through it. Core traces rays across the wedge from the Observation's sensor origin, at most 1° apart, at the sensor origin's altitude when measured (ground height there if not given). Along each ray, Core checks the ground height every 10 meters, fills in between checks, and stops the ray where the ground first rises above that altitude. A fully blocked bearing has zero range. Ground heights and sight lines use the same terrain calculation. For rf, acoustic and other sensors the wedge does not stop.
 
-Core shares the Observation straight away with the full wedge. Once it has the terrain, it trims the wedge and sends the updated record. Without terrain, the full wedge stays.
+Core shares the full wedge immediately so the next Position can pass through. When terrain changes the outline, Core logs the refinement against the original sighting and shares the updated record. Without terrain the full wedge stays. History and restart use the recorded outlines.
 
 ## Tracks
 

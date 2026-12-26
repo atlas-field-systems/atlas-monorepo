@@ -1,6 +1,8 @@
 # Atlas Protocol
 
-The Atlas Protocol defines what Assets can do and what their data means across Atlas. Plain-English rules live here. Normative **JSON Schemas (Draft 2020-12)**, generated TypeScript types and validators, and valid/invalid conformance fixtures live in `protocol/` so the [Atlas API](../core/docs/api.md) and the [Fieldlink SDK](../gateway/docs/fieldlinks.md#fieldlink-sdk) compose the same definitions directly. Each [Fieldlink](../gateway/docs/fieldlinks.md) chooses how to carry that information between a Gateway and its Assets.
+Atlas Protocol defines what Assets can do and what their data means. An Asset declares its capabilities, receives Commands and reports measurements and outcomes.
+
+The [Protocol package](../core/docs/build.md#protocol-review) defines these records once. The [Atlas API](../core/docs/api.md) and [Fieldlink SDK](../gateway/docs/fieldlinks.md#fieldlink-sdk) reuse them. Core owns requests, replies and the shared picture. Each [Fieldlink](../gateway/docs/fieldlinks.md) chooses how to carry the data on its link.
 
 ## Asset description
 
@@ -24,10 +26,10 @@ The Asset also lists which supported Commands it would accept now. It sends this
 
 ## Units and coordinates
 
-- Geographic points use **WGS-84** latitude and longitude in decimal degrees. Scalar points use named latitude and longitude fields. Polygon and area shapes use **GeoJSON (RFC 7946)** `Polygon` geometry (`[longitude, latitude]` coordinate order).
+- Use WGS-84 decimal degrees. A Position uses named latitude and longitude fields. GeoJSON shapes use `[longitude, latitude]` pairs. An area uses a GeoJSON `Polygon` (RFC 7946).
 - Distances are in meters.
-- All altitudes are in meters above sea level (**EGM96**), including terrain heights. External adapters (such as CoT/TAK, Lattice or native Fieldlinks reporting WGS-84 ellipsoid height / HAE) convert to and from EGM96 at the boundary. Never mix vertical datums inside Atlas Protocol.
-- Headings and bearings are in degrees clockwise from true north in `[0, 360)`. (`0` is true north; `360` is invalid.)
+- Altitudes and terrain heights are in meters above sea level (EGM96). Fieldlinks and Plugins convert other height references before forwarding. Keep altitude and vertical margin separate from the horizontal GeoJSON shape.
+- Headings and bearings run clockwise from true north in degrees. Use 0 for north and values below 360°.
 - Timestamps use **RFC 3339 / ISO 8601** UTC strings to the millisecond (for example, `2026-12-25T02:00:00.123Z`). Radio Fieldlinks may encode timestamps more compactly on the link while preserving millisecond UTC precision.
 
 ## Commands
@@ -36,7 +38,7 @@ The Asset also lists which supported Commands it would accept now. It sends this
 | --- | --- |
 | `move-to` | Move to a geographic point. Altitude is optional. Omit it to keep the current altitude. |
 | `takeoff` | Take off with an optional altitude. Omit it to use the Asset's default takeoff altitude. |
-| `return-home` | No inputs. The Asset returns to its home and lands (or holds/loiters for fixed-wing). |
+| `return-home` | Return to the Asset’s home without inputs. For aircraft, the proposed arrival behavior is landing or, for fixed-wing aircraft, loitering. |
 | `land` | Land without inputs. |
 
 ## Settings
@@ -57,12 +59,12 @@ The Asset sets its reporting rate and timestamps each Report at measurement. The
 
 ## Symbology and classification
 
-Atlas uses **MIL-STD-2525D/E (NATO APP-6)** for standard tactical classification and map iconography without forcing simple sensors to construct full codes:
+Assets and Observations can supply two fields for MIL-STD-2525D/E map symbols.
 
-- `affiliation` (optional): `friendly`, `hostile`, `neutral`, `unknown` or `suspect`.
-- `sidc` (optional): a 20-digit MIL-STD-2525D/E Symbol Identification Code.
+- `affiliation` can be `friendly`, `hostile`, `neutral`, `unknown` or `suspect`.
+- `sidc` is a 20-digit Symbol Identification Code.
 
-Simple sensors can omit both fields. When omitted, the Interface derives default MIL-STD-2525D/E symbology from the Asset type (defaulting to `friendly`) or Observation `kind` (defaulting to `unknown`).
+When both are absent, the Interface draws a friendly symbol for an Asset using its type and an unknown affiliation for an Observation using its kind. These display defaults leave the reported data unchanged.
 
 ## Observation
 
@@ -70,11 +72,10 @@ Each Observation identifies its source (Asset or Plugin), thread, observed time,
 
 - Kinds are `person`, `vehicle`, `vessel`, `aircraft`, `animal` and `other`. Adding a shared kind changes the API.
 - Sensors are `camera`, `thermal`, `radar`, `rf`, `acoustic`, `lidar`, `human` and `other`.
-- Optional classification fields: `affiliation` and `sidc` per [Symbology and classification](#symbology-and-classification).
-- Optional track kinematics and freshness fields:
-  - `velocity`: East–North–Up (**ENU**) velocity vector in m/s (`east`, `north`, optional `up`) with an optional margin of error in m/s.
-  - `confidence`: detection confidence in `[0, 1]`.
-  - `staleAt`: RFC 3339 UTC timestamp after which the sighting should be treated as stale if no newer sighting arrives on that thread.
+- A source may report [classification](#symbology-and-classification), motion and freshness for this sighting. These fields do not create a Track.
+  - `velocity` gives east and north components, optionally up, in meters per second (ENU). The optional speed error uses the same units.
+  - `confidence` describes detection confidence from 0 to 1 inclusive.
+  - `staleAt` gives the UTC time at which this sighting becomes stale. It stays in the live picture until a newer sighting replaces it or the Run ends.
 - Add structured details with the first Plugin that needs them. Give values Core or fusion must understand a named API field. Details only people read, such as the call sign UAL123, go in a labelled list without an API change.
 
 Each source groups sightings of the same thing into a thread. Even a one-off sighting has a thread. The source numbers its own threads, including offline, and starts fresh each Run. See [thread IDs](../core/docs/api.md#ids). Core will combine sightings from different sources into [Tracks](../core/docs/core.md#tracks).
@@ -95,9 +96,10 @@ Each location includes a margin of error in meters for distances and degrees for
 
 A Task is one Command for one Asset. The Asset works out the steps and owns execution. Atlas has no multi-step plans.
 
-- Protocol defines the Asset's Task outcome reports (`running`, `done`, `failed` or `cancelled`, with event time; a reason is required for `failed` and optional otherwise) and confirmed queue reports (ordered Task IDs with the time that order took effect). `pending` and `queued` are states Core computes in the [Atlas API](../core/docs/api.md).
+- The Asset reports a Task ID, event time and state (`running`, `done`, `failed` or `cancelled`). A reason is required for failure and optional otherwise.
+- The Asset reports its confirmed queue as ordered Task IDs with the time that order took effect.
 - The wanted queue gives the requested order. A reorder lists every Task in that queue. In both queues the running Task comes first, then waiting Tasks in order.
-- A Task starts pending in Core. Its appearance in the Asset's confirmed queue confirms it was queued.
+- Core marks a new Task `pending`. When the Asset includes a pending Task in its confirmed queue, Core marks it `queued`.
 - If the Asset first receives a Task and its cancellation together, it skips execution and reports cancellation. Once work may have reached the Fieldlink, only the Asset can confirm its outcome.
 
 See [Core's Task rules](../core/docs/core.md#tasks) for requests, replacement, cancellation at each handoff and late reports.

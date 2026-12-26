@@ -16,9 +16,11 @@ The same permissions apply to the snapshot, updates and replies. Every Gateway s
 
 Use the same Atlas client in a browser or on a server. It handles connection and reconnection, checks messages, matches replies to requests and keeps one local picture per connection. It reports connection status and replaces the whole copy on reconnect. A program can watch just the records it uses. These watches run locally and leave the complete picture available.
 
-After losing Core, the client automatically retries an established Gateway or Plugin connection every second. It restores the same identity within the Run and resumes local watches with a fresh picture. Actions attempted offline fail without replay. The Gateway handles [Report catch-up](gateway.md#report-delivery).
+After losing Core, the client marks the picture stale. For requests still awaiting a reply, tell the caller the outcome is unknown. Reject new offline actions. Never replay either on reconnect. [Interfaces](interface.md#losing-the-connection) keep local inspection available. Gateways own [Report catch-up](gateway.md#report-delivery).
 
-Retries continue through a [Core restart](core.md#restarting-core), which resumes the same Run. When a Run ends, Core closes its connections. Programs reconnect, register in the new Run and start fresh. Retries stop when the program closes the connection or Core rejects its key.
+For an established Gateway or Plugin, the client retries every second. If Core still sees the previous connection, keep retrying with the same identity while Core checks contact. Never displace a live connection or create a second registration. Stop when the program closes the connection or Core rejects its key.
+
+Core identifies the active Run on every connection, including the first connection after a program restarts. A [Core restart](core.md#restarting-core) preserves the Run, so the client restores the same identity and resumes watches with a fresh picture. When an Admin ends a Run, Core closes the connections. Gateways and Plugins automatically register in the new Run and leave the old work behind.
 
 For example, a map watches the rover's Position, a Gateway watches the wanted queues for its Assets and a Plugin watches its jobs. Each uses the same client to make requests within its permissions. A reply tells the caller whether Core accepted a request. Only a confirmed update changes the shared picture.
 
@@ -28,7 +30,7 @@ A rover's 10:02 Position reaches Core after its 10:05 Position. Core sends the l
 
 ## Asset data
 
-Core's API schemas compose the Draft 2020-12 JSON Schemas from `protocol/` by `$ref` and use the [Protocol units and coordinates](../../protocol/README.md#units-and-coordinates) throughout. Assets and Plugins supply EGM96 altitudes directly. For native formats or external standards (such as CoT/TAK or Lattice reporting WGS-84 HAE), the Fieldlink or Plugin converts altitude at the boundary. Core and the Interface use reported altitudes as received. The [Task editor](interface.md#sending-work) converts height above ground before sending a Command.
+Core's API schemas reference the [Protocol definitions](../../protocol/README.md#units-and-coordinates) directly. Fieldlinks and Plugins convert native altitudes to EGM96 before sending them to Core. Core and the Interface use reported altitudes as received. The [Task editor](interface.md#sending-work) converts height above ground before sending a Command.
 
 ## Registration
 
@@ -53,7 +55,7 @@ Registration includes a configured `name` for each Asset, Gateway and Plugin, su
 
 Core records and streams each accepted [Report](../../protocol/README.md#reports), retaining measurement and receipt times. The newest measurement stays current. Each Report has an ID solely for [diagnostic logs](systems.md#logs).
 
-Core accepts an Observation without waiting for terrain and refines its [region](core.md#observation-region) afterwards.
+Core accepts an Observation without waiting for terrain. A later [region update](core.md#observation-region) belongs to the same sighting, identified by source, thread number and observed time. It never moves a newer sighting out of the live picture.
 
 During [catch-up](gateway.md#report-delivery), send current Reports first. Each Gateway indicates which Assets still have earlier Reports outstanding. Core fills gaps in the original Run using event time. Closed Runs cannot receive Reports.
 
@@ -73,7 +75,7 @@ An Asset's [work history](core.md#history) includes accepted and refused Command
 
 ## Geo features
 
-Points, lines and areas on the shared map, encoded as **GeoJSON (RFC 7946)** shapes matching `area` Observations and Observation regions. Each holds its shape, a label, an optional note and a colour: red, orange, yellow, green, blue or purple. Core stores the colour.
+Shared map features use GeoJSON (RFC 7946) points, lines and polygons. Each has a label, an optional note and a colour chosen from red, orange, yellow, green, blue or purple. Core stores the colour.
 
 Operators, Admins and Plugins add, edit and delete them. An edit replaces the whole geo feature, and the last edit wins. Core records each change. A deletion leaves a record in the picture and the Run log.
 
@@ -96,15 +98,17 @@ Core shares the name, time, optional location and note for each upload. A client
 Messages for Plugin jobs. How jobs behave is in [plugins.md](plugins.md).
 
 - Plugin registration: a Plugin declares the job types it takes.
-- Job: one job for one Plugin.
+- Each [job](plugins.md#jobs) identifies its Plugin, type, target, options and any cancellation request.
 - Job state report: the Plugin reports running, done, failed or cancelled, with an optional short text answer.
 - Job results: working results attached to a job, in the same shapes as geo features.
 
 ## Run
 
-Core's first start begins a Run. It lasts until an Admin ends it, even if [Core restarts](core.md#restarting-core). Ending a Run starts the next one straight away. Each Run starts with fresh registrations, Tasks, reports and shared state. [Setup and cached maps persist](core.md#between-runs). Data from closed Runs stays in local archives.
+Core's first start begins a Run. It lasts until an Admin ends it, even if [Core restarts](core.md#restarting-core). [Ending a Run](core.md#between-runs) closes its log. Each Run starts with fresh registrations, Tasks, reports and shared state. [Setup and cached maps persist](core.md#between-runs). Data from closed Runs stays in local archives.
 
-An open Run is for testing: no login, no API keys, and every person using the Interface is an Admin. Gateways and Plugins keep their usual limits. It is a start option in the Core CLI, and the Interface shows a banner while a Run is open. Switching between a normal and an open Run ends the active one, so the CLI asks first. Each connection states what it is: Gateway, Plugin or Interface. In a normal Run, people sign in and programs use keys. Open Runs are for local testing: never start one on a Core reachable from the internet.
+Each connection identifies itself as a Gateway, Plugin or Interface. In a normal Run, people sign in and programs use keys.
+
+Use the Core CLI to start an open Run for local tests on loopback only. Open Runs skip login and API keys. Every Interface has Admin access and shows a banner. Gateways and Plugins keep their usual limits. [Changing modes](core.md#between-runs) ends the active Run with confirmation.
 
 ## Version check
 

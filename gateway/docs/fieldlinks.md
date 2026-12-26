@@ -29,6 +29,8 @@ For example, the Gateway hands over the whole wanted Task queue. IP might send i
 
 In the other direction, the Asset sets its reporting rate. Its responsibility for delivery ends when its local Fieldlink accepts a report, even while disconnected. When contact returns, the Fieldlink forwards the newest reports first, fills earlier gaps and signals when it has caught up for each Asset. On receipt, the Gateway [takes over delivery to Core](gateway.md#when-the-connection-to-core-drops). The Asset's own log is separate from delivery storage.
 
+Keep buffered reports with their original Run. A Core restart preserves the Run. Once the Gateway reports a new Run, discard outstanding deliveries from the closed one at both ends of the Fieldlink.
+
 ## Local identity
 
 The Fieldlink recognizes returning Assets and gives each one a stable ID unique on that link. A radio might use a hardware address or an ID assigned by the base station.
@@ -42,7 +44,7 @@ The TypeScript SDK tests both ends of a Fieldlink and defines the information th
 | Direction | Complete information exchanged |
 | --- | --- |
 | Fieldlink to Gateway | Local ID, contact verdict, name, fixed Asset description with limits, available Commands, actual queue and Task updates with their event times, applied settings, reports, Observations and files |
-| Gateway to Fieldlink | Assigned Asset ID and last Observation thread number, wanted queue with Task IDs, Commands and inputs, outstanding cancellations and requested settings |
+| Gateway to Fieldlink | Active Run, assigned Asset ID and last Observation thread number, wanted queue with Task IDs, Commands and inputs, outstanding cancellations and requested settings |
 
 The Fieldlink declares [configuration options](cli.md#configuration) and [diagnostics](gateway.md#health-and-diagnostics) through the SDK. Adding a Fieldlink requires no changes to the Gateway, Core or Interface.
 

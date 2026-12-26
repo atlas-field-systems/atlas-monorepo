@@ -10,7 +10,7 @@ A TypeScript scenario defines the starting world, timed events, operator instruc
 
 ### Who does what
 
-- **Run manager** sets up each run in isolated containers with their own network and storage. Several runs can share one machine at the same time. After export, the manager stops the systems and removes the environment.
+- **Run manager** sets up each run in isolated containers with their own network and storage. Several runs can share one machine at the same time. At scenario end the manager explicitly [ends the Atlas Run](../../core/docs/core.md#between-runs) before export. After export, it stops the systems and removes the environment.
 - **Clock** keeps all participating systems on the same mission time. It runs as fast as they can keep up, up to an optional speed limit.
 - **World** tracks what exists and where, using real geography and terrain. Scripted events happen independently of the operator.
 - **Simulated Assets** own their Task queues and decide how to move, sense and report. Like physical Assets, they declare [Protocol capabilities and limits](../../protocol/README.md#asset-description) once per Run through the same Fieldlink and Gateway. They can change Command availability as the scenario unfolds.
@@ -23,7 +23,7 @@ Start with simple movement rules per Asset type. Simulated cameras report detect
 
 The run manager automatically starts a normal, authenticated Core Run for each scenario. An [open Run](../../core/docs/api.md#run) listens only on loopback, so a Gateway in another container cannot reach it.
 
-The manager configures Core to listen on the run's private network, prepares certificates and accounts, and obtains a separate API key for each Gateway. It gives each Gateway its key, Core's address and the public CA file. The automated operator signs in through the Interface or directly with Core.
+The manager configures Core to listen on the scenario's private network and prepares certificates and accounts. For setup, it signs in as an Admin through the shared client and requests a separate [API key](../../core/docs/core.md#api-keys) for each Gateway. It gives each Gateway its key, Core's address and the public CA file. The automated operator signs in through the Interface or directly with Core.
 
 For the [IP Fieldlink](../../gateway/docs/fieldlinks.md#local-identity), the Simulator supplies a distinct, stable local ID for each Asset on a Gateway.
 

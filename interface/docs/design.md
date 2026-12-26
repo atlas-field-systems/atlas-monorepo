@@ -34,7 +34,7 @@ Local presentation preferences change how values appear while preserving [Protoc
 - Render Assets and Observations with **MIL-STD-2525D/E** symbology, using reported `sidc` and `affiliation` when supplied or deriving defaults from Asset type (`friendly`) and Observation `kind` (`unknown`).
 - For each Asset, independently toggle camera coverage on the terrain and numbered destinations connected in queue order. Planned stops look distinct from the trail of reported Positions.
 - [Tracks](../../core/docs/core.md#tracks) appear alongside Observations once fusion is built. Select a Track to see the Observations behind it and how it changed.
-- Use report age and the latest sighting’s optional `staleAt` to fade or filter older sightings. They stay in the shared picture. Files with locations appear as map pins. The rest appear in a list.
+- Use report age and the latest sighting’s optional `staleAt` to fade or filter older sightings. They stay in the shared picture. Filters also let you hide finished work. Files with locations appear as map pins. The rest appear in a list.
 - Search by coordinates in the first build. Place names need a later Core service.
 
 ### Finding actions
@@ -71,7 +71,7 @@ A Run lasts until an Admin ends it, even if Core restarts. Core can start at boo
 
 ### Presence and permissions
 
-Sign in with a username and password. Core supplies the session and role. The Interface uses a single-use ticket for the live connection and needs no API key. A browser reload keeps the session. The same account can sign in on several devices. Logout, a password or account change, or a Core restart ends the session.
+Sign in with a username and password. Core supplies the session and role. The Interface uses a single-use ticket for the live connection and needs no API key. A browser reload keeps the session. The same account can sign in on several devices. Sign in again after logout, a password or account change, a Core restart or the start of a new normal Run.
 
 Give each Interface a device name. Core tracks each connection separately. Operators can see the user, role, device, connection status and last contact. An Admin can disconnect one Interface while leaving the account enabled.
 
@@ -89,7 +89,7 @@ Admins can turn **May command Assets** on or off for a Plugin. It defaults to of
 
 ### Losing the connection
 
-After five seconds without a heartbeat from Core, mark the last picture visibly stale. Keep navigation, inspection of available data and private map tools usable. Block shared actions. Nothing is queued for later.
+Answer each [Core heartbeat](../../core/docs/api.md#contact). After five seconds without one, mark the last picture visibly stale. Keep navigation, inspection of available data and private map tools usable. Block shared actions. Nothing is queued for later.
 
 The client retries a lost network connection every second. Respect an Admin’s deliberate disconnection. On reconnecting within the same Run, replace the stale picture with Core's fresh one. Keep the map position, layout and open panels. Show the outage duration and missed activity count. Selecting the summary opens those events.
 
@@ -144,7 +144,7 @@ Core alone stores and reconstructs the active Run's history. Opening a trail or 
 - **Activity** is a shared chronological, filterable feed from that history, including events before you joined. It covers operator actions, Task changes, connections and configuration changes. Routine Positions and battery readings stay in history. Select an event to open its context and highlight its location when applicable.
 - **Notifications** appear even when the relevant panel is closed. A compact alert leaves the map and sidebar in place. Open the related item now or from local notification history. Preferences and dismissals affect only this Interface. The shared feed stays intact.
 
-**End Run** ends the Run for everyone. Only an Admin can use it. It first lists unfinished Tasks by Asset, with the option to cancel one or all of them. Each shows **Cancel requested** until its [outcome is confirmed](#confirming-cancellation). The Admin can end the Run at any point. Only the active Run is available in the Interface. The next Run starts with fresh Asset registrations and empty live state, Tasks and reports. Accounts, Gateway credentials and downloaded maps carry over.
+**End Run** ends the Run for everyone. Only an Admin can use it. It first lists unfinished Tasks by Asset, with the option to cancel one or all of them. Each shows **Cancel requested** until its [outcome is confirmed](#confirming-cancellation). The Admin can end the Run at any point, even while an Asset may still be executing work. Only the active Run is available in the Interface. The next Run starts with fresh Asset registrations and empty live state, Tasks and reports. Accounts, Gateway credentials and downloaded maps carry over.
 
 ## Hosting and local administration
 

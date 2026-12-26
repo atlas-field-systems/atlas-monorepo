@@ -53,9 +53,9 @@ The rover decides what to do with work in progress when it loses contact. Core m
 
 ## When an identity changes
 
-Each Gateway instance saves its own Gateway ID and its own mappings from local IDs to Core's Asset IDs in a file. Restarting with the same key during the same Run preserves registrations and Tasks. A returning rover keeps its ID through that Gateway, including when it registers again after a reboot.
+Each Gateway instance saves the Run it joined, its Gateway ID and its mappings from local IDs to Core's Asset IDs in a file. Restarting with the same key during the same Run preserves registrations and Tasks. A returning rover keeps its ID through that Gateway, including when it registers again after a reboot.
 
-A rover uses one Fieldlink and one Gateway at a time. Switching Gateways gives it a new Asset ID and an empty queue. A new key or Run also requires fresh registration. The Gateway asks connected Assets for their current descriptions. If Core rejects a saved Gateway ID, the Gateway registers without it.
+A rover uses one Fieldlink and one Gateway at a time. Switching Gateways gives it a new Asset ID and an empty queue. A new key or Run also requires fresh registration. The Gateway asks connected Assets for their current descriptions. If Core still sees the old connection in the same Run, the [client retries with the same ID](../../core/docs/api.md#client-library).
 
 The rover decides how to recover after a reboot. The Gateway waits for the actual outcome.
 

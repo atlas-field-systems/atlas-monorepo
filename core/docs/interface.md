@@ -46,8 +46,8 @@ Interface pull requests get visual previews on Cloudflare Pages without login or
 
 ## Losing the connection
 
-Core sends a heartbeat every second. After five seconds of silence, the Interface marks the last picture stale. Allow navigation, local inspection and private tools. Disable all shared actions and queue nothing for later.
+The Interface answers each [Core heartbeat](api.md#contact). After five seconds of silence, the Interface marks the last picture stale. Allow navigation, local inspection and private tools. Disable all shared actions and queue nothing for later.
 
-Retry every second after a network loss. On reconnection to the same Run, replace the stale picture with a complete snapshot, retaining map position, panels and layout. Show the duration and number of missed activity events with a link to those events. A Core restart or a new normal Run requires a fresh login.
+Retry every second after a network loss. On reconnection to the same Run, replace the stale picture with a complete snapshot, retaining map position, panels and layout. Show the duration and number of missed activity events with a link to those events. In normal mode a Core restart or a new Run requires a fresh login.
 
 An [API version mismatch](api.md#version-check) blocks the connection. Show both versions and which system needs updating. Retry the connection automatically. Updates themselves are manual.

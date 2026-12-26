@@ -52,7 +52,7 @@ Results come in two kinds:
 - **Shared facts**, such as a ship Observation. These go into the shared picture as ordinary records, credited to the Plugin. A job can also return a short text answer, such as "Yes, on AIS as vessel X". On an ongoing job, a new answer replaces the old one.
 - **Working results**: temporary and mainly for whoever asked, such as every building in an area. These are attached to the job. Each time the Plugin sends working results, they replace the job's whole set. It may send them until the Run ends, also after its final state report.
 
-The shared picture holds only the small job record: its state, its short answer and how many results it has. The Interface fetches the working results when someone opens the job, and draws them on their map.
+The shared job record includes its type, target, options, state, any cancellation request, short answer and result count. A returning Plugin can pick up its work from the record. The Interface fetches the working results when someone opens the job and draws them on the map.
 
 - Everyone sees every job. Anyone who opens a job sees all its results.
 - Whether a job opens automatically for the person who gave it is that person's setting in the Interface.
