@@ -35,7 +35,7 @@ When Core refuses a request, show the reason immediately. For a refused Command,
 
 The Interface runs one of two ways:
 
-- The **hosted Interface** runs on Cloudflare Pages at atlasinterface.com. It connects straight to a Core that is reachable from the internet through a Cloudflare Tunnel, such as an always-on Core on a hosted machine, restarted between operations (see [Run](api.md#run)). The deployment is configured with that Core's address, so the person opens atlasinterface.com and logs in. Cloudflare provides the certificate. The owner sets up and manages the Tunnel outside Atlas.
+- The **hosted Interface** runs on Cloudflare Pages at atlasinterface.com. It connects straight to a Core that is reachable from the internet through a Cloudflare Tunnel, such as an always-on Core on a hosted machine. An Admin [ends the Run](core.md#between-runs) between operations. The deployment is configured with that Core's address, so the person opens atlasinterface.com and logs in. Cloudflare provides the certificate. The owner sets up and manages the Tunnel outside Atlas.
 - **Local**: the Interface CLI runs the Interface in Docker beside Core, such as for a short offline deployment. The Interface CLI finds the Core running on the same machine and points the Interface at it. The person opens the Interface's local address and logs in. The Interface passes Core's traffic through under its own address, so the page and Core share one address. It uses the machine's certificate from the Core CLI, and each device trusts the local CA once in a guided setup step. See [Certificates](systems.md#certificates).
 
 Browsers refuse the live connection without a trusted certificate, so there are no click-through warnings.
@@ -48,6 +48,6 @@ Interface pull requests get visual previews on Cloudflare Pages without login or
 
 Core sends a heartbeat every second. After five seconds of silence, the Interface marks the last picture stale. Allow navigation, local inspection and private tools. Disable all shared actions and queue nothing for later.
 
-Retry every second after a network loss. On reconnection to the same Run, replace the stale picture with a complete snapshot, retaining map position, panels and layout. Show the duration and number of missed activity events with a link to those events. A new normal Run requires a fresh login.
+Retry every second after a network loss. On reconnection to the same Run, replace the stale picture with a complete snapshot, retaining map position, panels and layout. Show the duration and number of missed activity events with a link to those events. A Core restart or a new normal Run requires a fresh login.
 
 An [API version mismatch](api.md#version-check) blocks the connection. Show both versions and which system needs updating. Retry the connection automatically. Updates themselves are manual.

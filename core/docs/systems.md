@@ -1,6 +1,6 @@
 # Atlas blueprint
 
-Atlas connects one Core, any number of Gateways and any number of browser Interfaces over IP. Core can run alone. Each time it starts, a fresh [Run](api.md#run) begins. Stopping Core closes that Run.
+Atlas connects one Core, any number of Gateways and any number of browser Interfaces over IP. Core can run alone. Each operation is a [Run](api.md#run), which lasts until an Admin ends it.
 
 ## How they connect
 
@@ -18,7 +18,7 @@ All shared information goes through Core. A Gateway can serve many Assets. Gatew
 2. Core records each accepted change. Every connected Interface and Gateway sees the rover move.
 3. An operator opens a browser five minutes later. The live picture arrives immediately. Selecting the rover requests its earlier Positions from Core. Inspecting a point on the trail leaves the entire map live.
 4. When the operator sends work, every client sees the Task. Only the Gateway that registered the rover delivers it. The operator can compare what was requested with what the rover confirmed.
-5. Stopping Core closes the log. The next Run starts fresh. Logs and uploaded files remain on Core for debugging.
+5. An Admin ends the Run, which closes the log. The next Run starts fresh. Logs and uploaded files remain on Core for debugging.
 
 Steps 1 through 3 are the first milestone. They need no hardware or Simulator. See the [build plan](build.md) for the earlier Core-only check.
 
@@ -47,7 +47,7 @@ Atlas defines what a supported capability does. Asset software owns execution. F
 
 Device-specific adapters belong in Asset software and are outside this build. Peer discovery by Assets and their requests or subscriptions for wider Atlas data remain open.
 
-[Plugins](plugins.md) can supply Observations and accept jobs. Fusion of sightings across sources into Tracks is future work for a replaceable module inside Core. The [Simulator](../../simulator/README.md) uses the same Fieldlinks for simulated Assets. Its automated operator uses the Interface or the Atlas client library directly.
+[Plugins](plugins.md) can supply Observations and accept jobs. A replaceable fusion module inside Core will turn Observations into [Tracks](core.md#tracks). The [Simulator](../../simulator/README.md) uses the same Fieldlinks for simulated Assets. Its automated operator uses the Interface or the Atlas client library directly.
 
 ## Command-line tools
 
@@ -55,13 +55,13 @@ Each system owns local installation, setup, logs and manual updates. The three C
 
 | Local tool | Responsibilities |
 | --- | --- |
-| Core CLI | Start and stop Core, enable startup at boot, start a local open Run, configure Core and certificates, set up or recover Admin access and manage [Plugin installations](plugins.md#running). |
+| Core CLI | Start and stop Core, enable startup at boot, end a Run, start a local open Run, configure Core and certificates, set up or recover Admin access and manage [Plugin installations](plugins.md#running). |
 | Gateway CLI | Install Fieldlinks, choose one Fieldlink per saved Gateway during setup, configure the connection to Core and start or stop local Gateways. |
 | Interface CLI | Start and stop the local browser app and guide devices through certificate trust. |
 
 Operators and agents use the same Interface for live actions. Agents can read logs during a Run. CLIs have no operator connections or remote management sessions.
 
-Update each system explicitly. There are no background update checks, automatic downloads of releases or automatic restarts for updates. Stop Core explicitly before updating it. Gateways, Interfaces and Plugins must match Core's [API version](api.md#version-check). On a mismatch, identify the component to update.
+Update each system explicitly. There are no background update checks, automatic downloads of releases or automatic restarts for updates. Updating Core ends the active Run, so the Core CLI asks first. Gateways, Interfaces and Plugins must match Core's [API version](api.md#version-check). On a mismatch, identify the component to update.
 
 ## Certificates
 

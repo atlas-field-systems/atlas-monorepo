@@ -32,6 +32,7 @@ Local presentation preferences change how values appear while preserving [Protoc
 
 - Airborne Assets appear at their reported altitude above sea level. Lines to the ground are optional.
 - For each Asset, independently toggle camera coverage on the terrain and numbered destinations connected in queue order. Planned stops look distinct from the trail of reported Positions.
+- [Tracks](../../core/docs/core.md#tracks) appear alongside Observations once fusion is built. Select a Track to see the Observations behind it and how it changed.
 - Filters and fading help you set aside older records and finished work. Files with locations appear as map pins. The rest appear in a list.
 - Search by coordinates in the first build. Place names need a later Core service.
 
@@ -65,7 +66,7 @@ Panels watch the records they use. For example, the map watches the rover's curr
 | While connected | Core sends complete changed records together. The client updates its copy before notifying panels. Late reports can fill gaps in open trails. |
 | On demand | Active Run history, file contents, detailed job results, map tiles and terrain. Core stores and caches map data. |
 
-Starting Core starts a Run. Core can start at boot and continues operating with no Interfaces connected. The Core status panel shows health, uptime, Run duration, connected systems, processing load and storage usage.
+A Run lasts until an Admin ends it, even if Core restarts. Core can start at boot and continues operating with no Interfaces connected. The Core status panel shows health, uptime, Run duration, connected systems, processing load and storage usage.
 
 ### Presence and permissions
 
@@ -77,7 +78,7 @@ Give each Interface a device name. Core tracks each connection separately. Opera
 | --- | --- |
 | Observer | Read everything an Operator can see, including active Run history, files and Plugin results. Use private tools. Cannot start work or change shared state. |
 | Operator | Also send, reorder and cancel Tasks, pause or unpause Assets, run and cancel Plugin jobs, upload files and edit shared Geo Features. |
-| Admin | Also manage accounts, API keys, map providers, the offline operating area, Interface connections and online Gateways. |
+| Admin | Also end the Run and manage accounts, API keys, map providers, the offline operating area, Interface connections and online Gateways. |
 
 Several people can act at once. Core checks permissions and handles requests in arrival order. Nobody claims exclusive control. Operators can see who sent a Task, requested cancellation, changed configuration or edited a shared feature. Core keeps operator identities and administrative information out of Gateway data.
 
@@ -142,14 +143,14 @@ Core alone stores and reconstructs the active Run's history. Opening a trail or 
 - **Activity** is a shared chronological, filterable feed from that history, including events before you joined. It covers operator actions, Task changes, connections and configuration changes. Routine Positions and battery readings stay in history. Select an event to open its context and highlight its location when applicable.
 - **Notifications** appear even when the relevant panel is closed. A compact alert leaves the map and sidebar in place. Open the related item now or from local notification history. Preferences and dismissals affect only this Interface. The shared feed stays intact.
 
-Stopping Core ends the Run for everyone. Only the active Run is available in the Interface. The next Run starts with fresh Asset registrations and empty live state, Tasks and reports. Accounts, Gateway credentials and downloaded maps carry over.
+**End Run** ends the Run for everyone. Only an Admin can use it. It first lists unfinished Tasks by Asset, with the option to cancel one or all of them. Each shows **Cancel requested** until its [outcome is confirmed](#confirming-cancellation). The Admin can end the Run at any point. Only the active Run is available in the Interface. The next Run starts with fresh Asset registrations and empty live state, Tasks and reports. Accounts, Gateway credentials and downloaded maps carry over.
 
 ## Hosting and local administration
 
 - **Hosted.** Open atlasinterface.com on Cloudflare Pages. The site connects to its configured Core through an owner-managed Cloudflare Tunnel. Publishing an Interface release deploys its tag. A merge alone leaves the site unchanged. Pull request previews show the UI without login or Core.
 - **Local.** The Interface CLI runs the app in Docker beside Core and finds that Core automatically. Both share one browser address and the certificate prepared by the Core CLI. The Interface CLI guides each device through trusting the local certificate authority once. This works without internet access.
 
-The Interface CLI installs, starts, stops and manually updates the local app. Each system has its own CLI. There is no central updater, background update check, automatic download or automatic restart. An exact Atlas API version match with Core is required. A mismatch blocks connection and shows both versions and which system to update. Restarting Core requires the local Core CLI. Stop the Run before updating Core.
+The Interface CLI installs, starts, stops and manually updates the local app. Each system has its own CLI. There is no central updater, background update check, automatic download or automatic restart. An exact Atlas API version match with Core is required. A mismatch blocks connection and shows both versions and which system to update. Restarting Core requires the local Core CLI. Updating Core ends the Run.
 
 CLIs provide local administration and logs with human-readable and JSON output. They have no operator session, live or historical state queries or operational controls. Agents test operator behavior in the same browser Interface, using ordinary accounts when login is required.
 

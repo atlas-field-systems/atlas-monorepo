@@ -45,12 +45,13 @@ Write each ticket around behavior the current rehearsal can demonstrate. For exa
 1. Reports, event times, live state and on-demand history in the active Run
 2. Heartbeats, Gateway health, reconnects and per-Asset catch-up
 3. Tasks, queues and cancellation at each handoff
-4. Accounts, roles, session tracking, Gateway management and activity
-5. Observations and regions with terrain lookup
-6. Geo features, file details and file transfers
-7. Plugins and jobs with local installation
-8. Map tiles, the operating area and its offline download
-9. Local CLI setup, Docker, certificates, Admin recovery, startup, logs and manual updates
+4. Core restarts and ending a Run
+5. Accounts, roles, session tracking, Gateway management and activity
+6. Observations and regions with terrain lookup
+7. Geo features, file details and file transfers
+8. Plugins and jobs with local installation
+9. Map tiles, the operating area and its offline download
+10. Local CLI setup, Docker, certificates, Admin recovery, startup, logs and manual updates
 
 ## Changing Asset support
 
@@ -92,6 +93,8 @@ Run the checks below as each participant enters scope. Keep the Node checks inde
 | Reconnect a Gateway with pending reports | The newest measurements arrive first. Older reports fill the correct timeline. Catch-up clears independently for each Asset. |
 | Disconnect one of two Interfaces | The disconnected browser queues nothing. The other still works. Reconnecting restores current data and links to missed activity. |
 | Compare an Observer, Operator and Admin | All can inspect shared data. Only authorized actions succeed. Only an Admin can configure a connected Gateway. |
-| Stop Core and start again | No old Tasks, reports or late deliveries enter the new Run. Inspect the closed Run's log and files locally. Setup and cached maps survive. |
+| Restart Core while a rover is running a Task | The rover returns with the same ID, Task and trail. Positions measured during the gap fill in. The operator can cancel the Task and the rover confirms it. |
+| Start ending a Run while a rover is running a Task | The Task is listed. Cancel it and the rover stops and confirms before the Run ends. |
+| End a Run | Connected programs register in the new Run by themselves. No old Tasks, reports or late deliveries enter it. Inspect the closed Run's log and files locally. Setup and cached maps survive. |
 
 When rehearsing the Interface, exercise operator behavior through the actual browser. Compare [timestamped logs](systems.md#logs) across components when debugging.

@@ -59,7 +59,7 @@ Each Observation identifies its source (Asset or Plugin), thread, observed time,
 - Sensors are camera, thermal, radar, rf, acoustic, lidar, human and other.
 - Add structured details with the first Plugin that needs them. Give values Core or fusion must understand a named API field. Details only people read, such as the call sign UAL123, go in a labelled list without an API change.
 
-Each source groups sightings of the same thing into a thread. Even a one-off sighting has a thread. The source numbers its own threads, including offline, and starts fresh each Run. See [thread IDs](../core/docs/api.md#ids). Cross-source fusion is future work.
+Each source groups sightings of the same thing into a thread. Even a one-off sighting has a thread. The source numbers its own threads, including offline, and starts fresh each Run. See [thread IDs](../core/docs/api.md#ids). Core will combine sightings from different sources into [Tracks](../core/docs/core.md#tracks).
 
 Each location includes a margin of error in meters for distances and degrees for bearings. Directions and ranges start at the point of measurement.
 

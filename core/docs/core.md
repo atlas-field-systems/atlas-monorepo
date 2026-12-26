@@ -1,6 +1,6 @@
 # Core
 
-Core owns the facts for one field operation. It can run with no clients connected. Starting Core begins a [Run](api.md#run) and stopping it ends that Run.
+Core owns the facts for one field operation. It can run with no clients connected. Each operation is a [Run](api.md#run), which lasts until an Admin ends it. Core can stop and start again without ending the Run.
 
 ## What Core does
 
@@ -13,6 +13,12 @@ Core builds the [live picture](#shared-picture), [history](#history) and [activi
 Core writes each accepted change to an append-only text file before applying it to the live picture. It also logs each Command it refuses and the reason it gave the caller. Each entry records the source and when Core accepted the change or refused the Command. Actions identify the signed-in user, the originating Interface in an open Run, a Plugin or a Gateway. Core records its own decisions too, such as declaring a Gateway out of contact after the heartbeat timeout. Keep accounts, credentials and secrets out of the log.
 
 Record the original event time as well as the time Core learned about it. For example, a Position measured at 10:02 and received at 10:07 belongs on the trail at 10:02. The receipt time explains why the operator could only see it after 10:07. The [diagnostic logs](systems.md#logs) show the intervening steps.
+
+## Restarting Core
+
+When Core starts, it rebuilds the active Run from its log and carries on. Assets, Gateways and Plugins keep their IDs. Tasks, queues, trails and shared map edits come back as they were. Systems show out of contact until they reconnect. The log records each start, so history shows the gap.
+
+For example, Core restarts while a rover is driving. The rover keeps going. When its Gateway reconnects, the rover has the same ID and the same running Task, and the operator can still cancel it. Positions measured during the gap fill in the trail.
 
 ## History
 
@@ -85,7 +91,7 @@ An offline Asset's queue and unfinished Tasks appear stale until contact returns
 | --- | --- |
 | Observer | Inspect the operational picture, history, activity, files and Plugin results. No shared edits or work requests. |
 | Operator | Observer access plus Tasks, Plugin jobs, shared map edits and file management. |
-| Admin | Operator access plus accounts, API keys, map providers, operating area, individual Interface disconnection and [online Gateway management](gateway.md#remote-management). |
+| Admin | Operator access plus ending the Run, accounts, API keys, map providers, operating area, individual Interface disconnection and [online Gateway management](gateway.md#remote-management). |
 
 People can change their own passwords. Agents testing the Interface use the same accounts and permissions as people. [Open Runs](api.md#run) skip login for local tests. Plugins need [permission to command Assets](#plugin-permissions). Gateways relay work for their own Assets and report the results. A program key belongs to one kind of client.
 
@@ -119,6 +125,10 @@ Core checks the permission for each request to create or replace Tasks, reorder 
 
 ## Between Runs
 
+An Admin ends a Run in the Interface, or with the Core CLI on the Core machine. Core closes the log and starts the next Run straight away. Updating Core also ends the Run.
+
+Before a Run ends, the Admin sees every unfinished Task and can cancel it first. The list follows each [cancellation](#cancellation) until the Asset confirms it. The Admin decides when to end the Run, even with work still unfinished. The Core CLI shows the same list and asks before continuing. Cancelling happens in the Interface.
+
 | Carries over | Starts fresh |
 |---|---|
 | Accounts and passwords | Login sessions |
@@ -143,6 +153,7 @@ Every Gateway, Interface and Plugin receives the complete picture it can see. Co
 | Asset | Gateway ID, name, fixed description including limits, contact, catch-up state, available Commands, latest reports with times, requested and applied Settings |
 | Task and queues | Requests, current states including finished Tasks, wanted and confirmed order |
 | Observation | Latest sighting per thread and its region |
+| Track | Current estimate and the Observations behind it, once [fusion](#tracks) is built |
 | Map feature or file | Shared shape or file details, including deletion records |
 | Plugin and job | Contact, declared job types, job state, short answer and result count |
 | Operating area | Outline and download progress |
@@ -170,6 +181,16 @@ A point or area with an altitude gets a height range of that altitude plus or mi
 For camera, thermal, lidar, radar and human sensors, a bearing's wedge stops where it meets terrain, because they can't see through it. Core traces rays across the wedge, at most 1° apart, at the sensor's altitude when measured (ground height there if not given). Along each ray, Core checks the ground height every 10 meters, fills in between checks, and stops the ray where the ground first rises above that altitude. A fully blocked bearing has zero range. Ground heights and sight lines use the same terrain calculation. For rf, acoustic and other sensors the wedge does not stop.
 
 Core shares the Observation straight away with the full wedge. Once it has the terrain, it trims the wedge and sends the updated record. Without terrain, the full wedge stays.
+
+## Tracks
+
+An Observation is one sighting from one source. A Track is Atlas's best estimate of one real thing, built from Observations. For example, two cameras each report a car, and Core turns their Observations into a single Track.
+
+- A fusion module inside Core turns Observations into Tracks, using Asset positions and terrain. It can be swapped for another without changing the rest of Atlas. It is not a Plugin.
+- Core records Tracks in the Run log and shares them in the picture. The map shows them alongside Observations.
+- Each Track lists the Observations it was built from. Observations stay as reported and never point to a Track.
+
+Fusion comes after the current [rehearsals](build.md#rehearsals). Its design will settle what a Track contains.
 
 ## How Core judges contact
 

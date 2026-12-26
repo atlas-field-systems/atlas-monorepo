@@ -18,7 +18,7 @@ Use the same Atlas client in a browser or on a server. It handles connection and
 
 After losing Core, the client automatically retries an established Gateway or Plugin connection every second. It restores the same identity within the Run and resumes local watches with a fresh picture. Actions attempted offline fail without replay. The Gateway handles [Report catch-up](gateway.md#report-delivery).
 
-Retries continue through a Core restart. When the client reaches a new Run, the program registers again and starts fresh. Retries stop when the program closes the connection or Core rejects its key.
+Retries continue through a [Core restart](core.md#restarting-core), which resumes the same Run. When a Run ends, Core closes its connections. Programs reconnect, register in the new Run and start fresh. Retries stop when the program closes the connection or Core rejects its key.
 
 For example, a map watches the rover's Position, a Gateway watches the wanted queues for its Assets and a Plugin watches its jobs. Each uses the same client to make requests within its permissions. A reply tells the caller whether Core accepted a request. Only a confirmed update changes the shared picture.
 
@@ -100,9 +100,9 @@ Messages for Plugin jobs. How jobs behave is in [plugins.md](plugins.md).
 
 ## Run
 
-A Run lasts from when Core starts to when it stops. Each Run starts with fresh registrations, Tasks, reports and shared state. [Setup and cached maps persist](core.md#between-runs). Data from closed Runs stays in local archives.
+Core's first start begins a Run. It lasts until an Admin ends it, even if [Core restarts](core.md#restarting-core). Ending a Run starts the next one straight away. Each Run starts with fresh registrations, Tasks, reports and shared state. [Setup and cached maps persist](core.md#between-runs). Data from closed Runs stays in local archives.
 
-An open Run is for testing: no login, no API keys, and every person using the Interface is an Admin. Gateways and Plugins keep their usual limits. It is a start option in the Core CLI, and the Interface shows a banner while a Run is open. Each connection states what it is: Gateway, Plugin or Interface. In a normal Run, people sign in and programs use keys. Open Runs are for local testing: never start one on a Core reachable from the internet.
+An open Run is for testing: no login, no API keys, and every person using the Interface is an Admin. Gateways and Plugins keep their usual limits. It is a start option in the Core CLI, and the Interface shows a banner while a Run is open. Switching between a normal and an open Run ends the active one, so the CLI asks first. Each connection states what it is: Gateway, Plugin or Interface. In a normal Run, people sign in and programs use keys. Open Runs are for local testing: never start one on a Core reachable from the internet.
 
 ## Version check
 
