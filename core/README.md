@@ -13,6 +13,6 @@ Start with the [principles](docs/principles.md) and [build plan](docs/build.md).
 | Shared records, requests, live updates and version checks | [Atlas API and client library](docs/api.md) |
 | Registration, delivery and remote management | [Gateway and Core](docs/gateway.md) |
 | Sessions, operator actions and hosting | [Interface and Core](docs/interface.md) |
-| Background work and jobs | [Plugins](docs/plugins.md) |
+| Background work and Plugin Jobs | [Plugins](docs/plugins.md) |
 
 The [Gateway](../gateway/README.md), [Interface](../interface/README.md) and [Simulator](../simulator/README.md) each have their own blueprint.

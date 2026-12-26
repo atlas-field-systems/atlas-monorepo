@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "affiliation": {
+      "$ref": "#/$defs/Affiliation"
+    },
+    "sidc": {
+      "type": "string",
+      "pattern": "^[0-9]{20}$"
+    }
+  }
+}

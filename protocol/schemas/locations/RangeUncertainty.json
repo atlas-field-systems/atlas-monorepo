@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["distanceError"],
+  "properties": {
+    "distanceError": {
+      "type": "number",
+      "minimum": 0
+    }
+  }
+}

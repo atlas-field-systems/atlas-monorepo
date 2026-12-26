@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["createdBy", "createdAt"],
+  "properties": {
+    "createdBy": {
+      "type": "string",
+      "$ref": "#/$defs/Text",
+      "minLength": 1
+    },
+    "createdAt": {
+      "$ref": "#/$defs/Timestamp"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["description", "value"],
+  "properties": {
+    "description": {
+      "$ref": "#/$defs/Text"
+    },
+    "value": {
+      "$ref": "#/$defs/Value"
+    },
+    "unit": {
+      "$ref": "#/$defs/Text"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "description": "How often the Gateway sends diagnostics to Core",
+  "value": 5,
+  "unit": "s",
+  "requiresRestart": false
+}

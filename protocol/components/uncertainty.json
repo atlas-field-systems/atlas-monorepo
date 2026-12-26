@@ -1,0 +1,7 @@
+[
+  {"latitudeError": 5, "longitudeError": 3, "altitudeError": 2},
+  {"bearingError": 4},
+  {"bearingError": 4, "distanceError": 10},
+  {"distanceError": 10},
+  {"altitudeError": 2, "boundaryError": 5}
+]

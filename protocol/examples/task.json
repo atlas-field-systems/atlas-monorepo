@@ -1,0 +1,15 @@
+{
+  "id": "T1",
+  "assetId": "A7",
+  "attribution": {"createdBy": "P3", "createdAt": "2026-12-25T02:00:01.000Z"},
+  "action": {
+    "command": "move-to",
+    "position": {"latitude": 38.8982, "longitude": -77.0358, "altitude": 95}
+  },
+  "execution": {
+    "state": "running",
+    "eventTime": "2026-12-25T02:00:03.000Z",
+    "reason": "Climbing to the requested altitude.",
+    "cancelRequested": false
+  }
+}

@@ -1,0 +1,9 @@
+[
+  {
+    "command": "move-to",
+    "position": {"latitude": 38.8982, "longitude": -77.0358, "altitude": 95}
+  },
+  {"command": "takeoff", "altitude": 80},
+  {"command": "return-home"},
+  {"command": "land"}
+]

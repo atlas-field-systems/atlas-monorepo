@@ -1,0 +1,19 @@
+{
+  "oneOf": [
+    {
+      "$ref": "#/$defs/PointUncertainty"
+    },
+    {
+      "$ref": "#/$defs/BearingUncertainty"
+    },
+    {
+      "$ref": "#/$defs/BearingRangeUncertainty"
+    },
+    {
+      "$ref": "#/$defs/RangeUncertainty"
+    },
+    {
+      "$ref": "#/$defs/AreaUncertainty"
+    }
+  ]
+}

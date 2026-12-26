@@ -10,9 +10,9 @@ Core owns shared state. On each connection, Core sends the complete picture the 
 
 The shared client connects, reconnects, validates data and sends requests. It caches the picture and notifies the Gateway locally when records change.
 
-Every Gateway sees the full live operation, including all Gateways, their Assets, reports, Tasks, queues, Observations, shared map features, file details and Plugin job status.
+Every Gateway sees the full live operation, including all Gateways, their Assets, reports, Tasks, queues, Observations, shared map features, file details and Plugin Job status.
 
-The Gateway can request any shared operational data from Core. It fetches active Run history, file contents, map tiles, terrain and detailed job results on demand. Core excludes operator identities and administrative data from the initial picture, changes and replies.
+The Gateway can request any shared operational data from Core. It fetches active Run history, file contents, map tiles, terrain and detailed Plugin Job results on demand. Core excludes operator identities and administrative data from the initial picture, changes and replies.
 
 Gateways need no direct connection to one another or to Interfaces. Every Gateway sees a Task for rover `A7`, but only the Gateway that registered the rover acts on it.
 

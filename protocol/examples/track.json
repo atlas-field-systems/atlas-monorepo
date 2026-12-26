@@ -1,0 +1,14 @@
+{
+  "_comment": "Placeholder only. All Track fields and the overall structure are provisional.",
+  "id": "track-1",
+  "estimatedAt": "2026-12-25T02:00:07.000Z",
+  "location": {
+    "form": "point",
+    "position": {"latitude": 38.8986, "longitude": -77.0351, "altitude": 21},
+    "uncertainty": {"latitudeError": 5, "longitudeError": 3, "altitudeError": 2}
+  },
+  "observations": [
+    {"sourceId": "A7", "thread": 12, "observedAt": "2026-12-25T02:00:05.000Z"},
+    {"sourceId": "A7", "thread": 12, "observedAt": "2026-12-25T02:00:07.000Z"}
+  ]
+}

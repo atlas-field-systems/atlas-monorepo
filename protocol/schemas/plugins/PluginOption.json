@@ -1,0 +1,69 @@
+{
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name", "label", "default"],
+      "properties": {
+        "kind": {
+          "const": "text"
+        },
+        "name": {
+          "$ref": "#/$defs/Text"
+        },
+        "label": {
+          "$ref": "#/$defs/Text"
+        },
+        "default": {
+          "$ref": "#/$defs/Text"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name", "label", "default"],
+      "properties": {
+        "kind": {
+          "const": "number"
+        },
+        "name": {
+          "$ref": "#/$defs/Text"
+        },
+        "label": {
+          "$ref": "#/$defs/Text"
+        },
+        "default": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name", "label", "default", "choices"],
+      "properties": {
+        "kind": {
+          "const": "choice"
+        },
+        "name": {
+          "$ref": "#/$defs/Text"
+        },
+        "label": {
+          "$ref": "#/$defs/Text"
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Text"
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "default": {
+          "$ref": "#/$defs/Text"
+        }
+      }
+    }
+  ]
+}

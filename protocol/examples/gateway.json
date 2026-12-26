@@ -1,0 +1,32 @@
+{
+  "id": "G1",
+  "name": "Field Station",
+  "assetIds": ["A7"],
+  "contact": {"status": "yes", "lastContactAt": "2026-12-25T02:00:07.000Z"},
+  "health": "healthy",
+  "fieldlink": {
+    "type": "ip",
+    "diagnostics": {
+      "roundTripTime": {
+        "description": "Average round-trip time to connected Assets",
+        "value": 18,
+        "unit": "ms"
+      }
+    },
+    "settings": {
+      "listenPort": {
+        "description": "Port for incoming Asset connections",
+        "value": 7400,
+        "requiresRestart": true
+      }
+    }
+  },
+  "settings": {
+    "diagnosticInterval": {
+      "description": "How often the Gateway sends diagnostics to Core",
+      "value": 5,
+      "unit": "s",
+      "requiresRestart": false
+    }
+  }
+}

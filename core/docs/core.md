@@ -90,7 +90,7 @@ An offline Asset's queue and unfinished Tasks appear stale until contact returns
 | Role | Permissions |
 | --- | --- |
 | Observer | Inspect the operational picture, history, activity, files and Plugin results. No shared edits or work requests. |
-| Operator | Observer access plus Tasks, Plugin jobs, shared map edits and file management. |
+| Operator | Observer access plus Tasks, Plugin Jobs, shared map edits and file management. |
 | Admin | Operator access plus ending the Run, accounts, API keys, map providers, operating area, individual Interface disconnection and [online Gateway management](gateway.md#remote-management). |
 
 People can change their own passwords. Agents testing the Interface use the same accounts and permissions as people. [Open Runs](api.md#run) skip login for local tests. Plugins need [permission to command Assets](#plugin-permissions). Gateways relay work for their own Assets and report the results. A program key belongs to one kind of client.
@@ -108,13 +108,13 @@ The Core CLI creates the first Admin during installation. The username defaults 
 
 - Only an Admin can create a key. The Interface sends the program kind (Gateway or Plugin) and a label through the shared client. For a Plugin, the Admin pastes the key into the Core CLI when installing it.
 - A key is shown once. Core stores only a hash of it. The key list shows label, kind and creation time, never the key.
-- An Admin can delete a key. Core closes that program's connection straight away. A Gateway's Assets go out of contact. Core then refuses new Tasks for those Assets and new jobs for that Plugin.
+- An Admin can delete a key. Core closes that program's connection straight away. A Gateway's Assets go out of contact. Core then refuses new Tasks for those Assets and new Plugin Jobs for that Plugin.
 
 ## Plugin permissions
 
 Only an Admin can grant **May command Assets** in the Interface. The permission is off by default. In a normal Run, the permission belongs to the Plugin's API key. In an open Run, it belongs to the [registered Plugin](plugins.md#identity) for that Run only.
 
-Core checks the permission for each request to create or replace Tasks, reorder or cancel work, pause or unpause an Asset. Without it, Core refuses the request before making any change. Plugin jobs, Observations, files and geo features keep their existing rules.
+Core checks the permission for each request to create or replace Tasks, reorder or cancel work, pause or unpause an Asset. Without it, Core refuses the request before making any change. Plugin Jobs, Observations, files and geo features keep their existing rules.
 
 ## Settings
 
@@ -153,20 +153,21 @@ Every Gateway, Interface and Plugin receives the complete picture it can see. Co
 
 | Record | What stays live |
 | --- | --- |
-| Gateway | ID, name, contact, last contact, active Fieldlink, health and reported diagnostics |
-| Asset | Gateway ID, name, fixed description including limits, contact, catch-up state, available Commands, latest reports with times, requested and applied Settings |
+| Gateway | ID, name, registered Asset IDs, contact, last contact, active Fieldlink, health and reported diagnostics |
+| Asset | ID, name, fixed description including limits, contact, catch-up state, available Commands, latest reports with times, requested and applied Settings |
 | Task and queues | Requests, current states including finished Tasks, wanted and confirmed order |
 | Observation | Latest sighting per thread and its region |
 | Track | Current estimate and the Observations behind it, once [fusion](#tracks) is built |
 | Map feature or file | Shared shape or file details, including deletion records |
-| Plugin and job | Contact, declared job types, [job requests](plugins.md#jobs), cancellation requests, state, short answer and result count |
+| Plugin | Contact and declared Plugin Job types |
+| [Plugin Job](plugins.md#plugin-jobs) | Target, options, cancellation request, state, short answer and result count |
 | Operating area | Outline and download progress |
 
-Keep the creator on Tasks, jobs, geo features and files. Credit a file from an Asset to its Asset ID. Disconnected systems and finished work remain visible for the Run. Core tracks [Interface sessions](interface.md#login) separately for presence and attribution. File contents, terrain, tiles, detailed job results and earlier events are available from Core on request.
+Keep the creator on Tasks, Plugin Jobs, geo features and files. Credit a file from an Asset to its Asset ID. Disconnected systems and finished work remain visible for the Run. Core tracks [Interface sessions](interface.md#login) separately for presence and attribution. File contents, terrain, tiles, detailed Plugin Job results and earlier events are available from Core on request.
 
 ## Repeat Observations of one thing
 
-Core keeps the latest [Observation](../../protocol/README.md#observation) in each thread by observed time, including any classification, velocity, confidence and freshness fields. A stale sighting stays in the picture. The Interface can request earlier sightings to draw a trail.
+Core keeps the latest [Observation](../../protocol/README.md#observation) in each thread by observed time, including any affiliation, velocity and confidence. It stays in the picture until replaced or the Run ends. The Interface can request earlier sightings to draw a trail.
 
 ## Observation region
 
@@ -174,13 +175,13 @@ Core computes a region from the [Observation](../../protocol/README.md#observati
 
 | Form | Outline |
 | --- | --- |
-| point | A circle with the margin as radius |
+| point | North/south bounds from latitude error and east/west bounds from longitude error |
 | bearing | A wedge from the sensor origin spanning the bearing plus or minus its margin, out to the sensor's maximum range |
 | bearing-range | From the sensor origin, the bearing plus or minus its margin, at the distance plus or minus its margin |
 | range | A ring around the sensor origin at the distance plus or minus its margin |
 | area | Expand the GeoJSON `Polygon` by the margin. Fill any space enclosed when a gap closes to keep one outline. |
 
-A point or area with an altitude gets a height range of that altitude plus or minus its vertical margin. Without an altitude, it is on the ground.
+A point or area with an altitude gets a height range of that altitude plus or minus its altitude error. Without an altitude, it is on the ground.
 
 For camera, thermal, lidar, radar and human sensors, a bearing's wedge stops where it meets terrain, because they can't see through it. Core traces rays across the wedge from the Observation's sensor origin, at most 1° apart, at the sensor origin's altitude when measured (ground height there if not given). Along each ray, Core checks the ground height every 10 meters, fills in between checks, and stops the ray where the ground first rises above that altitude. A fully blocked bearing has zero range. Ground heights and sight lines use the same terrain calculation. For rf, acoustic and other sensors the wedge does not stop.
 
@@ -190,11 +191,11 @@ Core shares the full wedge immediately so the next Position can pass through. Wh
 
 An Observation is one sighting from one source. A Track is Atlas's best estimate of one real thing, built from Observations. For example, two cameras each report a car, and Core turns their Observations into a single Track.
 
-- A fusion module inside Core turns Observations into Tracks, using Asset positions and terrain. It can be swapped for another without changing the rest of Atlas. It is not a Plugin.
+- A fusion module inside Core decides how much weight to give each Observation and builds Tracks using Asset positions and terrain. It can be swapped for another without changing the rest of Atlas. It is not a Plugin.
 - Core records Tracks in the Run log and shares them in the picture. The map shows them alongside Observations.
 - Each Track lists the Observations it was built from. Observations stay as reported and never point to a Track.
 
-Fusion comes after the current [rehearsals](build.md#rehearsals). Its design will settle what a Track contains.
+Fusion comes after the current [rehearsals](build.md#rehearsals). The [draft Track](../../protocol/README.md#tracks) defines the shared estimate and links to its sightings.
 
 ## How Core judges contact
 

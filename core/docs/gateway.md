@@ -20,7 +20,7 @@ The Gateway connects with the [Atlas client library](api.md#client-library). It 
 
 | Direction | Responsibility |
 | --- | --- |
-| Core to every Gateway | The complete [shared picture](core.md#shared-picture) across Gateways, then complete updated records. On request, supply any shared operational data, including active Run history, files, job results and map data. Exclude operator identities and administrative data. |
+| Core to every Gateway | The complete [shared picture](core.md#shared-picture) across Gateways, then complete updated records. On request, supply any shared operational data, including active Run history, files, Plugin Job results and map data. Exclude operator identities and administrative data. |
 | Registering Gateway to Core | Contact, reports, available Commands, confirmed queues, Task updates, applied settings, Observations and files for its own Assets. |
 | Gateway to Core about itself | Health, active Fieldlink, diagnostic descriptions and values, configurable settings and the result of each management request. |
 

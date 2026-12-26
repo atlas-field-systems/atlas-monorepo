@@ -1,0 +1,3 @@
+{
+  "enum": ["move-to", "takeoff", "return-home", "land"]
+}

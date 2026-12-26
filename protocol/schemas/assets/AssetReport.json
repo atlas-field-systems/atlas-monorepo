@@ -1,0 +1,84 @@
+{
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["report", "measuredAt", "position"],
+      "properties": {
+        "report": {
+          "const": "position"
+        },
+        "measuredAt": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        },
+        "heading": {
+          "$ref": "#/$defs/Angle"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["report", "measuredAt", "percentage"],
+      "properties": {
+        "report": {
+          "const": "battery"
+        },
+        "measuredAt": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "percentage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["report", "measuredAt", "orientation", "horizontalFov", "verticalFov"],
+      "properties": {
+        "report": {
+          "const": "camera"
+        },
+        "measuredAt": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "orientation": {
+          "$ref": "#/$defs/Orientation"
+        },
+        "horizontalFov": {
+          "type": "number",
+          "minimum": 0
+        },
+        "verticalFov": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["report", "measuredAt", "setting", "value"],
+      "properties": {
+        "report": {
+          "const": "setting"
+        },
+        "measuredAt": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "setting": {
+          "const": "pause"
+        },
+        "value": {
+          "type": "boolean"
+        }
+      }
+    }
+  ]
+}

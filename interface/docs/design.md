@@ -24,17 +24,17 @@ Use the [Asset description](../../protocol/README.md#asset-description) to selec
 - Show the inputs and operating limits for each supported Command. Use current availability to suggest actions. Operators can still submit a supported Command when it is absent from that list.
 - For `pause`, show the requested and applied values. Show **Awaiting Asset** while they differ or a queue change awaits confirmation.
 
-Local presentation preferences change how values appear while preserving [Protocol units](../../protocol/README.md#units-and-coordinates) in shared data. [Plugin jobs](#plugin-jobs) and [Gateway management](#inspecting-and-managing-gateways) keep their own forms built from descriptions supplied by those systems.
+Local presentation preferences change how values appear while preserving [Protocol units](../../protocol/README.md#units-and-coordinates) in shared data. [Plugin Jobs](#plugin-jobs) and [Gateway management](#inspecting-and-managing-gateways) keep their own forms built from descriptions supplied by those systems.
 
 ### Reading the map
 
 [Ridgeline](https://github.com/the-Drunken-coder/Ridgeline) renders 3D terrain, provides geographic tools and reports map interactions to the workspace. The Interface treats real and simulated Assets alike. Plugins and the Simulator are built separately.
 
 - Airborne Assets appear at their reported altitude above sea level. Lines to the ground are optional.
-- Render Assets and Observations with **MIL-STD-2525D/E** symbology, using reported `sidc` and `affiliation` when supplied or deriving defaults from Asset type (`friendly`) and Observation `kind` (`unknown`).
+- Use **MIL-STD-2525D/E** symbols. Use an Asset’s `sidc` when supplied, otherwise its type. Use Observation `kind` for sightings. Respect reported affiliation, defaulting to friendly for Assets and unknown for Observations.
 - For each Asset, independently toggle camera coverage on the terrain and numbered destinations connected in queue order. Planned stops look distinct from the trail of reported Positions.
 - [Tracks](../../core/docs/core.md#tracks) appear alongside Observations once fusion is built. Select a Track to see the Observations behind it and how it changed.
-- Use report age and the latest sighting’s optional `staleAt` to fade or filter older sightings. They stay in the shared picture. Filters also let you hide finished work. Files with locations appear as map pins. The rest appear in a list.
+- Operators configure how the Interface fades or filters older sightings based on observed time. They stay in the shared picture. Filters also let you hide finished work. Files appear in a list.
 - Search by coordinates in the first build. Place names need a later Core service.
 
 ### Finding actions
@@ -63,9 +63,9 @@ Panels watch the records they use. For example, the map watches the rover's curr
 
 | When | What Core supplies |
 | --- | --- |
-| On connection | The complete current picture across all Gateways, including file details and Plugin job status. |
+| On connection | The complete current picture across all Gateways, including file details and Plugin Job status. |
 | While connected | Core sends complete changed records together. The client updates its copy before notifying panels. Late reports can fill gaps in open trails. |
-| On demand | Active Run history, file contents, detailed job results, map tiles and terrain. Core stores and caches map data. |
+| On demand | Active Run history, file contents, detailed Plugin Job results, map tiles and terrain. Core stores and caches map data. |
 
 A Run lasts until an Admin ends it, even if Core restarts. Core can start at boot and continues operating with no Interfaces connected. The Core status panel shows health, uptime, Run duration, connected systems, processing load and storage usage.
 
@@ -78,7 +78,7 @@ Give each Interface a device name. Core tracks each connection separately. Opera
 | Role | Access |
 | --- | --- |
 | Observer | Read everything an Operator can see, including active Run history, files and Plugin results. Use private tools. Cannot start work or change shared state. |
-| Operator | Also send, reorder and cancel Tasks, pause or unpause Assets, run and cancel Plugin jobs, upload files and edit shared Geo Features. |
+| Operator | Also send, reorder and cancel Tasks, pause or unpause Assets, run and cancel Plugin Jobs, upload files and edit shared Geo Features. |
 | Admin | Also end the Run and manage accounts, API keys, map providers, the offline operating area, Interface connections and online Gateways. |
 
 Several people can act at once. Core checks permissions and handles requests in arrival order. Nobody claims exclusive control. Operators can see who sent a Task, requested cancellation, changed configuration or edited a shared feature. Core keeps operator identities and administrative information out of Gateway data.
@@ -118,11 +118,11 @@ Show **Cancel requested** until there is a confirmed outcome. Pending status alo
 
 The [Gateway blueprint](../../gateway/docs/gateway.md#cancelling-a-task) describes the handoff.
 
-## Plugin jobs
+## Plugin Jobs
 
-Each Plugin describes its jobs, targets and inputs. **Plugin actions** groups matching jobs in context menus. Selecting an area could offer **Monitor aircraft in this area**. The Interface builds forms and result views with standard Atlas controls. A new job type needs no Plugin browser code or custom Interface release.
+Each Plugin describes its Plugin Jobs, targets and inputs. **Plugin actions** groups matching Plugin Jobs in context menus. Selecting an area could offer **Monitor aircraft in this area**. The Interface builds forms and result views with standard Atlas controls. A new Plugin Job type needs no Plugin browser code or custom Interface release.
 
-Shared Observations appear on everyone's map. Opening a job fetches its detailed working results from Core and draws them on your map. Operators and Admins can save a result as a shared Geo Feature. Whether your jobs open automatically is a local preference.
+Shared Observations appear on everyone's map. Opening a Plugin Job fetches its detailed working results from Core and draws them on your map. Operators and Admins can save a result as a shared Geo Feature. Whether your Plugin Jobs open automatically is a local preference.
 
 ## Inspecting and managing Gateways
 
@@ -161,4 +161,4 @@ The Interface writes its own diagnostic log with UTC timestamps to the milliseco
 
 Core keeps each completed Run's read-only timestamped text log and uploaded files for debugging and evaluation. An administrator deletes archives manually. They never expire automatically.
 
-See the [Core connection](../../core/docs/interface.md), [Plugin jobs](../../core/docs/plugins.md#jobs), [Atlas API](../../core/docs/api.md) and [Atlas blueprint](../../core/docs/systems.md) for the agreements between systems.
+See the [Core connection](../../core/docs/interface.md), [Plugin Jobs](../../core/docs/plugins.md#plugin-jobs), [Atlas API](../../core/docs/api.md) and [Atlas blueprint](../../core/docs/systems.md) for the agreements between systems.

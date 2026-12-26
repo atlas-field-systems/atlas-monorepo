@@ -1,0 +1,41 @@
+{
+  "id": "P3",
+  "name": "Map Search",
+  "contact": {"status": "yes", "lastContactAt": "2026-12-25T02:00:07.000Z"},
+  "pluginJobTypes": [
+    {
+      "type": "find-buildings",
+      "label": "Find buildings",
+      "mode": "once",
+      "target": "area",
+      "options": [
+        {
+          "name": "nameFilter",
+          "label": "Name contains",
+          "kind": "text",
+          "default": ""
+        },
+        {
+          "name": "limit",
+          "label": "Maximum results",
+          "kind": "number",
+          "default": 50
+        },
+        {
+          "name": "shape",
+          "label": "Result shape",
+          "kind": "choice",
+          "choices": ["point", "outline"],
+          "default": "outline"
+        }
+      ]
+    },
+    {
+      "type": "watch-entrance",
+      "label": "Watch entrance",
+      "mode": "ongoing",
+      "target": "point",
+      "options": []
+    }
+  ]
+}

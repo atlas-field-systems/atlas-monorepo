@@ -1,0 +1,42 @@
+{
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cancelRequested", "state", "eventTime"],
+      "properties": {
+        "cancelRequested": {
+          "type": "boolean"
+        },
+        "state": {
+          "enum": ["pending", "queued", "running", "done", "cancelled"]
+        },
+        "eventTime": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "reason": {
+          "$ref": "#/$defs/Text"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cancelRequested", "state", "eventTime", "reason"],
+      "properties": {
+        "cancelRequested": {
+          "type": "boolean"
+        },
+        "state": {
+          "const": "failed"
+        },
+        "eventTime": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "reason": {
+          "$ref": "#/$defs/Text"
+        }
+      }
+    }
+  ]
+}

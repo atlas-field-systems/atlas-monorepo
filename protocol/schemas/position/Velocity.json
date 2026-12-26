@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["east", "north"],
+  "properties": {
+    "east": {
+      "type": "number"
+    },
+    "north": {
+      "type": "number"
+    },
+    "up": {
+      "type": "number"
+    },
+    "speedError": {
+      "type": "number",
+      "minimum": 0
+    }
+  }
+}

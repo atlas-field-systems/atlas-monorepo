@@ -10,7 +10,7 @@ Core offers one IP API to Gateways, Interfaces and Plugins through the [shared c
 
 The same permissions apply to the snapshot, updates and replies. Every Gateway sees all operational Tasks, but only the registering Gateway delivers work and reports for an Asset. Gateway views exclude operator identities and administrative data.
 
-[History](core.md#history), earlier activity, file contents, detailed job results, terrain and map tiles are available on demand. Core reconstructs state at a selected time in the active Run.
+[History](core.md#history), earlier activity, file contents, detailed Plugin Job results, terrain and map tiles are available on demand. Core reconstructs state at a selected time in the active Run.
 
 ## Client library
 
@@ -22,7 +22,7 @@ For an established Gateway or Plugin, the client retries every second. If Core s
 
 Core identifies the active Run on every connection, including the first connection after a program restarts. A [Core restart](core.md#restarting-core) preserves the Run, so the client restores the same identity and resumes watches with a fresh picture. When an Admin ends a Run, Core closes the connections. Gateways and Plugins automatically register when the next Run starts and leave the old work behind.
 
-For example, a map watches the rover's Position, a Gateway watches the wanted queues for its Assets and a Plugin watches its jobs. Each uses the same client to make requests within its permissions. A reply tells the caller whether Core accepted a request. Only a confirmed update changes the shared picture.
+For example, a map watches the rover's Position, a Gateway watches the wanted queues for its Assets and a Plugin watches its Plugin Jobs. Each uses the same client to make requests within its permissions. A reply tells the caller whether Core accepted a request. Only a confirmed update changes the shared picture.
 
 ### A late Position
 
@@ -75,13 +75,13 @@ An Asset's [work history](core.md#history) includes accepted and refused Command
 
 ## Geo features
 
-Shared map features use GeoJSON (RFC 7946) points, lines and polygons. Each has a label, an optional note and a colour chosen from red, orange, yellow, green, blue or purple. Core stores the colour.
+[Shared map features](../../protocol/examples/geo-feature.json) use GeoJSON (RFC 7946) points, lines and polygons. Each has a label, an optional note and a colour chosen from red, orange, yellow, green, blue or purple. Core stores the colour.
 
 Operators, Admins and Plugins add, edit and delete them. An edit replaces the whole geo feature, and the last edit wins. Core records each change. A deletion leaves a record in the picture and the Run log.
 
 ## Files
 
-Core shares the name, time, optional location and note for each upload. A client requests the file itself from Core when needed. Anyone who can edit geo features can edit a file's location and note, with the last edit winning, and can delete any file. Each edit replaces the location and note together: a field left out is cleared. The file itself never changes. A deletion leaves a record in the picture and the Run log.
+Core shares [Object metadata](../../protocol/README.md#objects) for each stored file. A client requests the content by Object ID when needed. Anyone who can edit geo features can edit a file's note, with the last edit winning, and can delete any file. The file itself never changes. A deletion leaves a record in the picture and the Run log.
 
 ## Map data
 
@@ -93,14 +93,14 @@ Core shares the name, time, optional location and note for each upload. A client
 - Core serves cached tiles. With internet, it also fetches missing tiles and caches them. The operating area is what is guaranteed to work offline.
 - If Core stops before the operating area finishes downloading, it fetches only the missing tiles and terrain when it starts again.
 
-## Jobs
+## Plugin Jobs
 
-Messages for Plugin jobs. How jobs behave is in [plugins.md](plugins.md).
+See the [Plugin Job example](../../protocol/examples/plugin-job.json) and [execution rules](plugins.md#plugin-jobs).
 
-- Plugin registration: a Plugin declares the job types it takes.
-- Each [job](plugins.md#jobs) identifies its Plugin, type, target, options and any cancellation request.
-- Job state report: the Plugin reports running, done, failed or cancelled, with an optional short text answer.
-- Job results: working results attached to a job, in the same shapes as geo features.
+- Plugin registration: a Plugin declares the Plugin Job types it takes.
+- Each [Plugin Job](plugins.md#plugin-jobs) identifies its Plugin, type, target, options and any cancellation request.
+- Plugin Job state report: the Plugin reports running, done, failed or cancelled, with an optional short text answer.
+- Plugin Job results: working results attached to a Plugin Job, in the same shapes as geo features.
 
 ## Run
 
@@ -126,7 +126,7 @@ A refused request leaves the connection open, so the program can fix it and rese
 
 ## IDs
 
-Core issues short IDs: a letter for the kind of thing plus a number, such as G1 (Gateway), A1 (Asset) or T1 (Task). Plugins use P, jobs J, files F and geo features M.
+Core issues short IDs: a letter for the kind of thing plus a number, such as G1 (Gateway), A1 (Asset) or T1 (Task). Plugins use P, Plugin Jobs J, Objects F and geo features M.
 
 Find an Observation by its thread and observed time. A diagnostic report ID has no role in this lookup.
 

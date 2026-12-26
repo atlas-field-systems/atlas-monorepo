@@ -30,7 +30,7 @@ Steps 1 through 3 are the first milestone. They need no hardware or Simulator. S
 | [Gateway](gateway.md) | Its subnetwork, Asset discovery through its Fieldlink, registration, delivery, health and configuration | Sees the whole operation. Only acts for Assets registered through it. |
 | [Interface](interface.md) | The operator's map, workspace, controls and notifications | Sends requests to Core and displays confirmed changes. |
 | Fieldlink | Communication between a Gateway and its Assets | Chooses the encoding and delivery method for its network or radio. |
-| [Plugin](plugins.md) | Its data feeds, analysis and jobs | Runs beside Core and uses the same API as other clients. |
+| [Plugin](plugins.md) | Its data feeds, analysis and Plugin Jobs | Runs beside Core and uses the same API as other clients. |
 
 ## One API for the IP network
 
@@ -39,7 +39,7 @@ Steps 1 through 3 are the first milestone. They need no hardware or Simulator. S
 - **[Client library](api.md#client-library).** Each program reads its local copy, watches the records it cares about and sends requests. The library handles the connection and keeps the copy current.
 - **Fieldlink.** The Fieldlink preserves those meanings over its own transport. Even over Wi-Fi an Asset only needs to communicate with its Fieldlink.
 
-Core serves history, file contents, terrain, map tiles and detailed job results on demand. A new client can join without first downloading the Run log or every file.
+Core serves history, file contents, terrain, map tiles and detailed Plugin Job results on demand. A new client can join without first downloading the Run log or every file.
 
 ### Scope
 
@@ -47,7 +47,7 @@ Atlas defines what a supported capability does. Asset software owns execution. F
 
 Device-specific adapters belong in Asset software and are outside this build. Peer discovery by Assets and their requests or subscriptions for wider Atlas data remain open.
 
-[Plugins](plugins.md) can supply Observations and accept jobs. A replaceable fusion module inside Core will turn Observations into [Tracks](core.md#tracks). The [Simulator](../../simulator/README.md) uses the same Fieldlinks for simulated Assets. Its automated operator uses the Interface or the Atlas client library directly.
+[Plugins](plugins.md) can supply Observations and accept Plugin Jobs. A replaceable fusion module inside Core will turn Observations into [Tracks](core.md#tracks). The [Simulator](../../simulator/README.md) uses the same Fieldlinks for simulated Assets. Its automated operator uses the Interface or the Atlas client library directly.
 
 ## Command-line tools
 

@@ -1,0 +1,63 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "description",
+    "contact",
+    "catchingUp",
+    "availability",
+    "requestedSettings",
+    "reports",
+    "wantedQueue"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "#/$defs/AssetId"
+    },
+    "name": {
+      "$ref": "#/$defs/Text"
+    },
+    "description": {
+      "$ref": "#/$defs/Description"
+    },
+    "contact": {
+      "$ref": "#/$defs/Contact"
+    },
+    "catchingUp": {
+      "type": "boolean"
+    },
+    "availability": {
+      "$ref": "#/$defs/Availability"
+    },
+    "requestedSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pause": {
+          "type": "boolean"
+        }
+      }
+    },
+    "reports": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AssetReport"
+      }
+    },
+    "wantedQueue": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TaskId"
+      },
+      "uniqueItems": true
+    },
+    "queue": {
+      "$ref": "#/$defs/ConfirmedQueue"
+    },
+    "running": {
+      "$ref": "#/$defs/RunningTask"
+    }
+  }
+}

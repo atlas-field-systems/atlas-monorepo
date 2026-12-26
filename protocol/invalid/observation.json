@@ -1,0 +1,13 @@
+{
+  "report": "observation",
+  "sourceId": "A7",
+  "thread": 12,
+  "observedAt": "2026-12-25T02:00:07.000Z",
+  "classification": {"kind": "vehicle", "sidc": "10011500001400000000"},
+  "sensor": "camera",
+  "location": {
+    "form": "point",
+    "position": {"latitude": 38.8986, "longitude": -77.0351},
+    "uncertainty": {"latitudeError": 5, "longitudeError": 3}
+  }
+}

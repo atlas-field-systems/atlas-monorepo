@@ -1,0 +1,39 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "commands", "reports", "settings", "limits"],
+  "properties": {
+    "type": {
+      "enum": ["quadcopter", "fixed-wing", "rover", "sensor"]
+    },
+    "commands": {
+      "$ref": "#/$defs/Availability"
+    },
+    "reports": {
+      "type": "array",
+      "items": {
+        "enum": ["position", "battery", "camera", "observation", "setting"]
+      },
+      "uniqueItems": true
+    },
+    "settings": {
+      "type": "array",
+      "items": {
+        "const": "pause"
+      },
+      "uniqueItems": true
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxAltitude": {
+          "type": "number"
+        }
+      }
+    },
+    "classification": {
+      "$ref": "#/$defs/AssetClassification"
+    }
+  }
+}

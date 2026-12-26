@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["boundaryError"],
+  "properties": {
+    "boundaryError": {
+      "type": "number",
+      "minimum": 0
+    },
+    "altitudeError": {
+      "type": "number",
+      "minimum": 0
+    }
+  }
+}

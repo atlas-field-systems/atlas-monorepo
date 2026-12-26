@@ -1,0 +1,10 @@
+{
+  "oneOf": [
+    {
+      "$ref": "#/$defs/AssetClassification"
+    },
+    {
+      "$ref": "#/$defs/ObservationClassification"
+    }
+  ]
+}

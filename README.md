@@ -2,7 +2,7 @@
 
 Atlas brings sensor reports, map exploration and control of field devices into one live picture. The first milestone is a software rover following a route. Open the map five minutes late and you can see both where the rover is and the trail it took to get there.
 
-This repository contains the blueprints. Start with the [system overview](core/docs/systems.md) and [principles](core/docs/principles.md). The [build plan](core/docs/build.md#rehearsals) starts with a standalone Atlas Protocol package for owner review, then Core, then Core with a Gateway and rover.
+This repository contains the Atlas Protocol package and system blueprints. Start with the [system overview](core/docs/systems.md) and [principles](core/docs/principles.md). The [build plan](core/docs/build.md#rehearsals) starts with Atlas Protocol JSON examples for owner review, then the standalone package, then Core, then Core with a Gateway and rover.
 
 | Component | Responsibility |
 | --- | --- |

@@ -1,0 +1,47 @@
+[
+  {
+    "id": "M1",
+    "attribution": {"createdBy": "P3", "createdAt": "2026-12-25T02:00:00.000Z"},
+    "label": "North entrance",
+    "note": "Pedestrian access.",
+    "colour": "green",
+    "geometry": {
+      "type": "Point",
+      "coordinates": [-77.0365, 38.8984]
+    }
+  },
+  {
+    "id": "M2",
+    "attribution": {"createdBy": "P3", "createdAt": "2026-12-25T02:00:00.000Z"},
+    "label": "Access path",
+    "note": "Connects the entrance to the road.",
+    "colour": "blue",
+    "geometry": {
+      "type": "LineString",
+      "coordinates": [
+        [-77.0365, 38.8984],
+        [-77.0365, 38.8987],
+        [-77.0361, 38.8987]
+      ]
+    }
+  },
+  {
+    "id": "M3",
+    "attribution": {"createdBy": "P3", "createdAt": "2026-12-25T02:00:00.000Z"},
+    "label": "Field Station",
+    "note": "Main building footprint.",
+    "colour": "orange",
+    "geometry": {
+      "type": "Polygon",
+      "coordinates": [
+        [
+          [-77.0368, 38.898],
+          [-77.0362, 38.898],
+          [-77.0362, 38.8984],
+          [-77.0368, 38.8984],
+          [-77.0368, 38.898]
+        ]
+      ]
+    }
+  }
+]

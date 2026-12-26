@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bearingError", "distanceError"],
+  "properties": {
+    "bearingError": {
+      "type": "number",
+      "minimum": 0
+    },
+    "distanceError": {
+      "type": "number",
+      "minimum": 0
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "attribution", "label", "colour", "geometry"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^M[0-9]+$"
+    },
+    "attribution": {
+      "$ref": "#/$defs/Attribution"
+    },
+    "label": {
+      "$ref": "#/$defs/Text"
+    },
+    "note": {
+      "$ref": "#/$defs/Text"
+    },
+    "colour": {
+      "enum": ["red", "orange", "yellow", "green", "blue", "purple"]
+    },
+    "geometry": {
+      "$ref": "#/$defs/Geometry"
+    }
+  }
+}

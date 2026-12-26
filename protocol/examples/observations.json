@@ -1,0 +1,44 @@
+[
+  {
+    "report": "observation",
+    "sourceId": "A7",
+    "thread": 12,
+    "observedAt": "2026-12-25T02:00:05.000Z",
+    "classification": {"kind": "vehicle", "affiliation": "unknown"},
+    "sensor": "camera",
+    "location": {
+      "form": "point",
+      "position": {"latitude": 38.8985, "longitude": -77.0352, "altitude": 21},
+      "uncertainty": {"latitudeError": 8, "longitudeError": 6, "altitudeError": 3}
+    },
+    "velocity": {
+      "east": 4.1,
+      "north": 1.6,
+      "up": 0,
+      "speedError": 0.8
+    },
+    "confidence": 0.78,
+    "note": "Vehicle moving northeast."
+  },
+  {
+    "report": "observation",
+    "sourceId": "A7",
+    "thread": 12,
+    "observedAt": "2026-12-25T02:00:07.000Z",
+    "classification": {"kind": "vehicle", "affiliation": "unknown"},
+    "sensor": "camera",
+    "location": {
+      "form": "point",
+      "position": {"latitude": 38.8986, "longitude": -77.0351, "altitude": 21},
+      "uncertainty": {"latitudeError": 5, "longitudeError": 3, "altitudeError": 2}
+    },
+    "velocity": {
+      "east": 3.5,
+      "north": 1.2,
+      "up": 0,
+      "speedError": 0.4
+    },
+    "confidence": 0.92,
+    "note": "White utility vehicle moving northeast."
+  }
+]

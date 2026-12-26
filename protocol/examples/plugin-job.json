@@ -1,0 +1,27 @@
+{
+  "id": "J1",
+  "pluginId": "P3",
+  "attribution": {"createdBy": "P2", "createdAt": "2026-12-25T02:00:00.000Z"},
+  "type": "find-buildings",
+  "target": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [-77.038, 38.897],
+        [-77.035, 38.897],
+        [-77.035, 38.899],
+        [-77.038, 38.899],
+        [-77.038, 38.897]
+      ]
+    ]
+  },
+  "options": {"nameFilter": "Station", "limit": 10, "shape": "outline"},
+  "execution": {
+    "state": "running",
+    "eventTime": "2026-12-25T02:00:06.000Z",
+    "reason": "Searching the northern half of the area.",
+    "cancelRequested": false
+  },
+  "answer": "Found one matching building so far.",
+  "resultCount": 1
+}

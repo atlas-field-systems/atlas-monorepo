@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "coordinates"],
+  "properties": {
+    "type": {
+      "const": "Polygon"
+    },
+    "coordinates": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Coordinate"
+        },
+        "minItems": 4
+      },
+      "minItems": 1
+    }
+  }
+}

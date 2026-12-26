@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status"],
+  "properties": {
+    "status": {
+      "enum": ["unknown", "yes", "no"]
+    },
+    "lastContactAt": {
+      "$ref": "#/$defs/Timestamp"
+    }
+  }
+}

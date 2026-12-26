@@ -4,34 +4,36 @@ The [Atlas overview](systems.md) describes the whole system. Give the building a
 
 ## Rehearsals
 
-1. **Atlas Protocol.** Build and [review the standalone package](#protocol-review). Pin the owner-approved revision before building Core.
-2. **Core.** Build the full Core plan below against the pinned `protocol/` package. Use the [shared client](../../packages/atlas-client/README.md) in Node to stand in for connected programs. Exercise the real API, including registration, live updates, Tasks, permissions and history. The build and its checks must run without Gateway, Interface or Simulator source.
+1. **Atlas Protocol.** [Review the JSON examples](#protocol-review) first. Build the standalone package after the owner approves the shapes. Keep Protocol unpinned throughout rehearsals.
+2. **Core.** Build the full Core plan below against the current `protocol/` package in the repository. Use the [shared client](../../packages/atlas-client/README.md) in Node to stand in for connected programs. Exercise the real API, including registration, live updates, Tasks, permissions and history. The build and its checks must run without Gateway, Interface or Simulator source.
 3. **Core and Gateway.** Repeat the Core checks. Add the real Gateway, both IP Fieldlink ends and the software rover. Verify discovery, movement, offline work and reconnection through the shared client. A clean Gateway restart must let the same Asset receive queued work.
 
-For each fresh build after Protocol review, give the builder the current blueprints and the pinned Protocol package. Leave out previous implementations, Core API schemas and test suites. Reviewers can run earlier tests separately after the build.
+For each fresh build after Protocol review, give the builder the current blueprints and the current Protocol package. Leave out previous implementations, Core API schemas and test suites. Reviewers can run earlier tests separately after the build.
 
 Stop after each rehearsal. Review the results and any new design decisions with the owner before expanding scope. Update the blueprints when the design caused a problem. Leave coding mistakes to the build. The [first visible Atlas milestone](systems.md#a-rovers-first-run) follows when the Interface is in scope.
 
 ## Protocol review
 
-Build [Atlas Protocol](../../protocol/README.md) in `protocol/`. Define Asset descriptions, Commands, Reports, Settings, Observations, Task outcomes and confirmed queues in JSON Schema (Draft 2020-12). Generate TypeScript types and validators from those schemas.
+Start with [examples of the final JSON](../../protocol/README.md#review-the-draft). During design review, iterate only on these examples. Defer schemas, code generation, validators and tests until the owner requests implementation.
 
-Show the owner the schemas and examples that pass and fail validation. A reader should be able to follow one rover declaration, Position, Command and outcome without running Core or a Gateway. Include a minimal sighting and one with the optional fields.
+After review, build the standalone package from the approved examples using JSON Schema (Draft 2020-12). Generate TypeScript types and validators and check passing and failing examples.
 
-Pin the reviewed package at `v0.x`. Keep it read-only during rehearsals. If a schema blocks the build, capture the failing example and bring it to the owner. Task and queue reports stay provisional through Core’s cancellation and late-report exercises. Review for `v1.0` once Core and the first Fieldlink have exercised every schema end to end.
+During the Core rehearsal, capture examples that expose problems in Protocol, including cancellation and late Task or queue reports. Review them with the owner after the rehearsal. Fix confirmed Protocol issues in the schemas, examples and tests together, then rerun the affected checks.
+
+Reserve the first version pin for the first real release at `0.0.1`.
 
 ## Stack
 
 - Core uses TypeScript on Node. The shared TypeScript client library runs in browsers and Node. Keep it in [packages/atlas-client](../../packages/atlas-client/README.md).
 - Define API messages in JSON Schema (Draft 2020-12). Use `$ref` to reuse Protocol definitions in requests, replies, live records, history and Run logs. Generate TypeScript checks for Core and the client. Core computes shared state.
 - Exact message shapes live only in the JSON Schemas. Keep the [API](api.md) and [Protocol](../../protocol/README.md) in plain words. A ticket that adds a message gets its shape approved in review.
-- Check JSON WebSocket messages and HTTPS replies against the API schemas, including [Run history](core.md#history) and job results. Core checks each change against its log schema before writing it. Clients receive the resulting records through the [Atlas API](api.md#shared-state).
+- Check JSON WebSocket messages and HTTPS replies against the API schemas, including [Run history](core.md#history) and Plugin Job results. Core checks each change against its log schema before writing it. Clients receive the resulting records through the [Atlas API](api.md#shared-state).
 - Build Gateway views from explicitly shared fields across the whole operation. Include every Gateway's Assets and Tasks. Omit operator identities and administrative information from snapshots, updates and replies.
 - Each [Run log](core.md#run-log) is one append-only file in Core's data folder, named by its start time, with one entry per line (JSON Lines).
 - Accounts, API keys and ID counters live in SQLite.
 - Gateways, Plugins and the Interface connect over HTTPS plus one secure WebSocket.
   - The WebSocket carries connect (kind, API version, ID, name), registration, reports, requests, replies, the heartbeat and the picture stream.
-  - HTTPS carries login, the live-connection ticket, file upload and download, [Run history](core.md#history), job working results, tiles and terrain.
+  - HTTPS carries login, the live-connection ticket, file upload and download, [Run history](core.md#history), Plugin Job working results, tiles and terrain.
 
 ## Publishing
 
@@ -60,7 +62,7 @@ Write each ticket around behavior the current rehearsal can demonstrate. For exa
 5. Accounts, roles, session tracking, Gateway management and activity
 6. Observations and regions with terrain lookup
 7. Geo features, file details and file transfers
-8. Plugins and jobs with local installation
+8. Plugins and Plugin Jobs with local installation
 9. Map tiles, the operating area and its offline download
 10. Local CLI setup, Docker, certificates, Admin recovery, startup, logs and manual updates
 
@@ -90,18 +92,18 @@ Run the checks below as each participant enters scope. Keep the Node checks inde
 | Register two rovers with different Reports and Settings | Each shows only its own capabilities. Core refuses pause for the rover without it. |
 | Remove a supported Command from availability, disconnect the Asset and submit that Command | Core accepts a valid Task. On reconnect, availability refreshes and support and limits stay fixed. |
 | Register an Asset with an unknown type, capability or limit | Core names the unknown entry and creates no Asset. |
-| Send a sighting with just the required fields, then one with classification, velocity, confidence and freshness | The live picture and history preserve the supplied fields. |
+| Send a sighting with just the required fields, then one with affiliation, velocity and confidence | The live picture and history preserve the supplied fields. |
 | Send an area as a GeoJSON polygon and a camera bearing with a sensor origin | Core shares both immediately. A later terrain update refines the same sighting. |
 | Submit a Command with invalid inputs or outside the declared limits | Core gives a reason and leaves both queues unchanged. |
 | Refuse a **Do it now** replacement for an unsupported Command | Existing Tasks and both queues stay unchanged. No cancellation reaches the Gateway. |
 | Accept a replacement with work already at the Asset | One update includes the pending replacement and cancellation requests. Only the Asset confirms the outcome of work already handed off. |
 | Deliver done before an earlier running report and queue | History shows both states in event order. The Task stays done and absent from both live queues. |
-| Restart an installed Plugin in a local open Run | It reconnects on loopback with the same ID, jobs and thread numbering. A second installation with the same name has its own ID. |
+| Restart an installed Plugin in a local open Run | It reconnects on loopback with the same ID, Plugin Jobs and thread numbering. A second installation with the same name has its own ID. |
 | Try Asset control with a new Plugin, then grant and remove permission | Core allows control only while granted. Observations still work throughout. In an open Run the grant expires at Run end. |
 | Install twice with a blank Admin password | Each installation shows a different password once. Neither password appears in logs. |
 | Confirm a queue containing two pending Tasks | Both Tasks and the queue change together. The browser and Gateway see the same result as a fresh connection. |
 | Connect a rover using a native device format | The Gateway registers it without an Atlas version. A mismatched Gateway API version still blocks the Gateway. |
-| Run a Plugin job with no Assets present | The Plugin sees its job through the same client as the browser. The browser can fetch and display the results. |
+| Run a Plugin Job with no Assets present | The Plugin sees its Plugin Job through the same client as the browser. The browser can fetch and display the results. |
 | Open the browser after a software rover has moved | The latest Position appears immediately. Requesting its trail returns earlier Positions. The map stays live during inspection. |
 | Connect two Gateways and send one Task | Both see the Task without the operator's identity. Only the registering Gateway delivers it. Test cancellation on each side of both handoffs. |
 | Interrupt a connection in each Run mode. Let the program notice first, then repeat with Core noticing first. | The client marks the picture stale and reports unanswered requests without replay. Gateway and Plugin recover their identities and watches. The Gateway sees each waiting Task once. |

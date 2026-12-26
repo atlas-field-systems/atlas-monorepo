@@ -1,0 +1,25 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "label", "mode", "target", "options"],
+  "properties": {
+    "type": {
+      "$ref": "#/$defs/Text"
+    },
+    "label": {
+      "$ref": "#/$defs/Text"
+    },
+    "mode": {
+      "enum": ["once", "ongoing"]
+    },
+    "target": {
+      "enum": ["area", "point", "asset", "observation-thread", "geo-feature"]
+    },
+    "options": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PluginOption"
+      }
+    }
+  }
+}

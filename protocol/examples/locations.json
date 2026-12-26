@@ -1,0 +1,44 @@
+[
+  {
+    "form": "point",
+    "position": {"latitude": 38.8986, "longitude": -77.0351, "altitude": 21},
+    "uncertainty": {"latitudeError": 5, "longitudeError": 3, "altitudeError": 2}
+  },
+  {
+    "form": "bearing",
+    "origin": {"latitude": 38.8977, "longitude": -77.0365, "altitude": 80},
+    "bearing": 51,
+    "maxRange": 500,
+    "uncertainty": {"bearingError": 4}
+  },
+  {
+    "form": "bearing-range",
+    "origin": {"latitude": 38.8977, "longitude": -77.0365, "altitude": 80},
+    "bearing": 51,
+    "distance": 157,
+    "uncertainty": {"bearingError": 4, "distanceError": 10}
+  },
+  {
+    "form": "range",
+    "origin": {"latitude": 38.8977, "longitude": -77.0365, "altitude": 80},
+    "distance": 157,
+    "uncertainty": {"distanceError": 10}
+  },
+  {
+    "form": "area",
+    "geometry": {
+      "type": "Polygon",
+      "coordinates": [
+        [
+          [-77.0353, 38.8984],
+          [-77.0349, 38.8984],
+          [-77.0349, 38.8988],
+          [-77.0353, 38.8988],
+          [-77.0353, 38.8984]
+        ]
+      ]
+    },
+    "altitude": 21,
+    "uncertainty": {"altitudeError": 2, "boundaryError": 5}
+  }
+]

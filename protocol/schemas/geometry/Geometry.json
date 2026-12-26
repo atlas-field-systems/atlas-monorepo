@@ -1,0 +1,13 @@
+{
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Point"
+    },
+    {
+      "$ref": "#/$defs/LineString"
+    },
+    {
+      "$ref": "#/$defs/Polygon"
+    }
+  ]
+}

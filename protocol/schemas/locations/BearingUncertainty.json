@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bearingError"],
+  "properties": {
+    "bearingError": {
+      "type": "number",
+      "minimum": 0
+    }
+  }
+}

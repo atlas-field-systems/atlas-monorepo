@@ -1,0 +1,13 @@
+{
+  "type": "array",
+  "prefixItems": [
+    {
+      "$ref": "#/$defs/Longitude"
+    },
+    {
+      "$ref": "#/$defs/Latitude"
+    }
+  ],
+  "minItems": 2,
+  "maxItems": 2
+}

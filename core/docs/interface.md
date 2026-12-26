@@ -13,8 +13,8 @@ Core tracks each connected Interface by device name, signed-in user, role, conta
 ## What flows each way
 
 - The [Atlas client library](api.md#client-library) keeps one [shared picture](core.md#shared-picture) per workspace. Core supplies the initial records and their replacements. All roles see the same operational information. Core also supplies presence and status, including Core health, uptime, Run duration, connected systems, processing load and storage use.
-- Each Interface requests history, activity, map data, files and job results as needed. The [activity feed](core.md#activity-feed) identifies who requested work, cancelled it, changed settings or edited a shared feature.
-- Core accepts authorized actions from multiple Interfaces in arrival order. No operator holds exclusive control. Unrelated Assets can progress independently. The Interface can submit Tasks, queue changes, settings, Plugin jobs, shared features, uploads and Admin requests. It does not supply Observations.
+- Each Interface requests history, activity, map data, files and Plugin Job results as needed. The [activity feed](core.md#activity-feed) identifies who requested work, cancelled it, changed settings or edited a shared feature.
+- Core accepts authorized actions from multiple Interfaces in arrival order. No operator holds exclusive control. Unrelated Assets can progress independently. The Interface can submit Tasks, queue changes, settings, Plugin Jobs, shared features, uploads and Admin requests. It does not supply Observations.
 - Admins can [manage online Gateways](gateway.md#remote-management) through Core. Operators can see which Assets share a disconnected Gateway. One notification links to all affected Assets.
 
 Private drawings, panels, map preferences and notification choices stay on the device. Dismissals leave other Interfaces and the shared feed unchanged.

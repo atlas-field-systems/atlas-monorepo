@@ -1,0 +1,105 @@
+{
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["form", "position", "uncertainty"],
+      "properties": {
+        "form": {
+          "const": "point"
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        },
+        "uncertainty": {
+          "$ref": "#/$defs/PointUncertainty"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["form", "origin", "bearing", "maxRange", "uncertainty"],
+      "properties": {
+        "form": {
+          "const": "bearing"
+        },
+        "origin": {
+          "$ref": "#/$defs/Position"
+        },
+        "bearing": {
+          "$ref": "#/$defs/Angle"
+        },
+        "maxRange": {
+          "type": "number",
+          "minimum": 0
+        },
+        "uncertainty": {
+          "$ref": "#/$defs/BearingUncertainty"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["form", "origin", "bearing", "distance", "uncertainty"],
+      "properties": {
+        "form": {
+          "const": "bearing-range"
+        },
+        "origin": {
+          "$ref": "#/$defs/Position"
+        },
+        "bearing": {
+          "$ref": "#/$defs/Angle"
+        },
+        "distance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "uncertainty": {
+          "$ref": "#/$defs/BearingRangeUncertainty"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["form", "origin", "distance", "uncertainty"],
+      "properties": {
+        "form": {
+          "const": "range"
+        },
+        "origin": {
+          "$ref": "#/$defs/Position"
+        },
+        "distance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "uncertainty": {
+          "$ref": "#/$defs/RangeUncertainty"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["form", "geometry", "uncertainty"],
+      "properties": {
+        "form": {
+          "const": "area"
+        },
+        "geometry": {
+          "$ref": "#/$defs/Polygon"
+        },
+        "altitude": {
+          "type": "number"
+        },
+        "uncertainty": {
+          "$ref": "#/$defs/AreaUncertainty"
+        }
+      }
+    }
+  ]
+}

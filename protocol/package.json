@@ -1,0 +1,32 @@
+{
+  "name": "@atlas-field-systems/protocol",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./protocol.json": "./dist/protocol.json"
+  },
+  "files": [
+    "dist",
+    "schemas",
+    "examples",
+    "components",
+    "invalid"
+  ],
+  "scripts": {
+    "build": "node build.js",
+    "test": "npm run build && tsc --strict --noEmit --module nodenext test/types.ts && node --test test/*.test.js",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "esbuild": "^0.28.2",
+    "json-schema-to-typescript": "^17.0.1",
+    "typescript": "^7.1.2"
+  },
+  "version": "0.0.0-dev"
+}

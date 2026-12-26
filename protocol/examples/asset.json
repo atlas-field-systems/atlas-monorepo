@@ -1,0 +1,44 @@
+{
+  "id": "A7",
+  "name": "Scout-2",
+  "description": {
+    "type": "quadcopter",
+    "commands": ["move-to", "takeoff", "return-home", "land"],
+    "reports": ["position", "battery", "camera", "observation", "setting"],
+    "settings": ["pause"],
+    "limits": {"maxAltitude": 500},
+    "classification": {"affiliation": "friendly", "sidc": "10030100001101000000"}
+  },
+  "contact": {"status": "yes"},
+  "catchingUp": false,
+  "availability": ["move-to", "return-home", "land"],
+  "requestedSettings": {"pause": false},
+  "reports": [
+    {
+      "report": "position",
+      "measuredAt": "2026-12-25T02:00:07.000Z",
+      "position": {"latitude": 38.8977, "longitude": -77.0365, "altitude": 80},
+      "heading": 83.2
+    },
+    {"report": "battery", "measuredAt": "2026-12-25T02:00:06.000Z", "percentage": 78},
+    {
+      "report": "camera",
+      "measuredAt": "2026-12-25T02:00:07.000Z",
+      "orientation": {"bearing": 54, "elevation": -20},
+      "horizontalFov": 90,
+      "verticalFov": 60
+    },
+    {
+      "report": "setting",
+      "measuredAt": "2026-12-25T02:00:01.000Z",
+      "setting": "pause",
+      "value": false
+    }
+  ],
+  "wantedQueue": ["T1"],
+  "queue": {
+    "effectiveAt": "2026-12-25T02:00:02.000Z",
+    "taskIds": ["T1"]
+  },
+  "running": {"taskId": "T1", "state": "running", "eventTime": "2026-12-25T02:00:03.000Z"}
+}
