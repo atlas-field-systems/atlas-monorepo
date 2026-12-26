@@ -125,7 +125,11 @@ Core checks the permission for each request to create or replace Tasks, reorder 
 
 ## Between Runs
 
-An Admin ends a Run in the Interface or with the Core CLI on the Core machine. Core closes the log and starts the next Run immediately. For a Core update or a switch between open and normal modes, the CLI asks for confirmation before ending the Run. The next Run starts when Core comes back.
+An Admin selects **End Run** in the Interface or the local Core CLI. Core closes the log and normally starts the next Run immediately.
+
+For maintenance, choose **End Run and stop** in the Core CLI. This closes the log and leaves Core stopped. The Admin can then update Core or switch between open and authenticated modes. The next start begins a fresh Run.
+
+The CLI refuses either change while a Run is active, even if Core is stopped. Stopping Core alone preserves the Run for [restart](#restarting-core).
 
 Before a Run ends, the Admin sees every unfinished Task and can cancel it first. The list shows each [cancellation](#cancellation) until Core, the Gateway or the Asset confirms the outcome. The Admin can end the Run with work still unfinished. Ending a Run does not stop a moving Asset. The Core CLI shows the same list and asks before continuing. Cancelling happens in the Interface.
 

@@ -38,7 +38,7 @@ The Asset also lists which supported Commands it would accept now. It sends this
 | --- | --- |
 | `move-to` | Move to a geographic point. Altitude is optional. Omit it to keep the current altitude. |
 | `takeoff` | Take off with an optional altitude. Omit it to use the Asset's default takeoff altitude. |
-| `return-home` | Return to the Asset’s home without inputs. For aircraft, the proposed arrival behavior is landing or, for fixed-wing aircraft, loitering. |
+| `return-home` | Return home without inputs. The Asset decides what to do on arrival. |
 | `land` | Land without inputs. |
 
 ## Settings

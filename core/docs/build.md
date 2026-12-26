@@ -5,8 +5,10 @@ The [Atlas overview](systems.md) describes the whole system. Give the building a
 ## Rehearsals
 
 1. **Atlas Protocol.** Build and [review the standalone package](#protocol-review). Pin the owner-approved revision before building Core.
-2. **Core.** Build the full Core plan below against the pinned `protocol/` package. Use the [shared client](../../packages/atlas-client/README.md) in Node to stand in for connected programs. Exercise the real API, including registration, live updates, Tasks, permissions and history. The build and its checks must run without Gateway, Interface or Simulator source. Keep reviewed API schemas and tests of public behavior for reuse in later Core rehearsals.
+2. **Core.** Build the full Core plan below against the pinned `protocol/` package. Use the [shared client](../../packages/atlas-client/README.md) in Node to stand in for connected programs. Exercise the real API, including registration, live updates, Tasks, permissions and history. The build and its checks must run without Gateway, Interface or Simulator source.
 3. **Core and Gateway.** Repeat the Core checks. Add the real Gateway, both IP Fieldlink ends and the software rover. Verify discovery, movement, offline work and reconnection through the shared client. A clean Gateway restart must let the same Asset receive queued work.
+
+For each fresh build after Protocol review, give the builder the current blueprints and the pinned Protocol package. Leave out previous implementations, Core API schemas and test suites. Reviewers can run earlier tests separately after the build.
 
 Stop after each rehearsal. Review the results and any new design decisions with the owner before expanding scope. Update the blueprints when the design caused a problem. Leave coding mistakes to the build. The [first visible Atlas milestone](systems.md#a-rovers-first-run) follows when the Interface is in scope.
 
@@ -107,6 +109,8 @@ Run the checks below as each participant enters scope. Keep the Node checks inde
 | Disconnect one of two Interfaces | The disconnected browser queues nothing. The other still works. Reconnecting restores current data and links to missed activity. |
 | Compare an Observer, Operator and Admin | All can inspect shared data. Only authorized actions succeed. Only an Admin can configure a connected Gateway. |
 | Restart Core while a rover is running a Task | The rover returns with the same ID, Task and trail. Positions measured during the gap fill in. The operator can cancel the Task and the rover confirms it. |
+| Stop Core with a Run in progress, then try to update Core or change modes | The CLI refuses both changes. The Run and its work stay intact. |
+| Choose End Run and stop, then update Core or change modes | The change succeeds. A fresh Run begins on the next start. |
 | Select End Run while a rover is running a Task | The Task is listed. Request cancellation and follow it through confirmation. Ending the Run remains a separate Admin decision. |
 | End a Run with reports buffered at both Fieldlink and Gateway | Gateways and Plugins register automatically in the next Run. No old Tasks or reports cross over. The closed log and files remain available locally. Setup and cached maps survive. |
 

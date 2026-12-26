@@ -20,7 +20,7 @@ After losing Core, the client marks the picture stale. For requests still awaiti
 
 For an established Gateway or Plugin, the client retries every second. If Core still sees the previous connection, keep retrying with the same identity while Core checks contact. Never displace a live connection or create a second registration. Stop when the program closes the connection or Core rejects its key.
 
-Core identifies the active Run on every connection, including the first connection after a program restarts. A [Core restart](core.md#restarting-core) preserves the Run, so the client restores the same identity and resumes watches with a fresh picture. When an Admin ends a Run, Core closes the connections. Gateways and Plugins automatically register in the new Run and leave the old work behind.
+Core identifies the active Run on every connection, including the first connection after a program restarts. A [Core restart](core.md#restarting-core) preserves the Run, so the client restores the same identity and resumes watches with a fresh picture. When an Admin ends a Run, Core closes the connections. Gateways and Plugins automatically register when the next Run starts and leave the old work behind.
 
 For example, a map watches the rover's Position, a Gateway watches the wanted queues for its Assets and a Plugin watches its jobs. Each uses the same client to make requests within its permissions. A reply tells the caller whether Core accepted a request. Only a confirmed update changes the shared picture.
 
@@ -104,11 +104,11 @@ Messages for Plugin jobs. How jobs behave is in [plugins.md](plugins.md).
 
 ## Run
 
-Core's first start begins a Run. It lasts until an Admin ends it, even if [Core restarts](core.md#restarting-core). [Ending a Run](core.md#between-runs) closes its log. Each Run starts with fresh registrations, Tasks, reports and shared state. [Setup and cached maps persist](core.md#between-runs). Data from closed Runs stays in local archives.
+Starting Core without an active Run begins a new one. It lasts until an Admin ends it, even if [Core restarts](core.md#restarting-core). [Ending a Run](core.md#between-runs) closes its log. Each Run starts with fresh registrations, Tasks, reports and shared state. [Setup and cached maps persist](core.md#between-runs). Data from closed Runs stays in local archives.
 
 Each connection identifies itself as a Gateway, Plugin or Interface. In a normal Run, people sign in and programs use keys.
 
-Use the Core CLI to start an open Run for local tests on loopback only. Open Runs skip login and API keys. Every Interface has Admin access and shows a banner. Gateways and Plugins keep their usual limits. [Changing modes](core.md#between-runs) ends the active Run with confirmation.
+Use the Core CLI to start an open Run for local tests on loopback only. Open Runs skip login and API keys. Every Interface has Admin access and shows a banner. Gateways and Plugins keep their usual limits. An Admin must [end the active Run](core.md#between-runs) before switching modes.
 
 ## Version check
 

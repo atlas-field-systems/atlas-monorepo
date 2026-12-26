@@ -69,7 +69,7 @@ On reconnect, the client refreshes its cache from Core. The Gateway [sends curre
 
 Report IDs are for tracing only. A repeated delivery can still appear twice.
 
-A Core restart [resumes the same Run](../../core/docs/core.md#restarting-core), so the Gateway keeps its undelivered reports and sends them when Core returns. When the Run ends, discard any that remain. The Gateway then joins the new Run by itself and [registers its connected Assets](#when-an-identity-changes). Core owns the lasting history.
+A Core restart [resumes the same Run](../../core/docs/core.md#restarting-core), so the Gateway keeps its undelivered reports and sends them when Core returns. When the Run ends, discard any that remain. When the next Run starts, the Gateway joins it automatically and [registers its connected Assets](#when-an-identity-changes). Core owns the lasting history.
 
 ## Health and diagnostics
 

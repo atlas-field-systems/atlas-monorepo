@@ -61,7 +61,7 @@ Each system owns local installation, setup, logs and manual updates. The three C
 
 Operators and agents use the same Interface for live actions. Agents can read logs during a Run. CLIs have no operator connections or remote management sessions.
 
-Update each system explicitly. There are no background update checks, automatic downloads of releases or automatic restarts for updates. Updating Core ends the active Run, so the Core CLI asks first. Gateways, Interfaces and Plugins must match Core's [API version](api.md#version-check). On a mismatch, identify the component to update.
+Update each system explicitly. There are no background update checks, automatic downloads of releases or automatic restarts for updates. Before updating Core or switching between open and authenticated modes, an Admin selects [End Run and stop](core.md#between-runs) in the Core CLI. Gateways, Interfaces and Plugins must match Core's [API version](api.md#version-check). On a mismatch, identify the component to update.
 
 ## Certificates
 
