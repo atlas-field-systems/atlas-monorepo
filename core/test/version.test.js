@@ -102,9 +102,11 @@ test("Invalid values under escaped Gateway names get matched refusals", async (t
     }
   }
   const update = await exchange({
-    type: "register", requestId: "next",
+    type: "register",
+    requestId: "next",
     asset: {
-      name: "Scout", availableCommands: [],
+      name: "Scout",
+      availableCommands: [],
       description: { type: "rover", commands: [], reports: [], settings: [], limits: {} },
     },
   });

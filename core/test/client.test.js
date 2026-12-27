@@ -5,7 +5,10 @@ import { once } from "node:events";
 import { WebSocketServer } from "ws";
 import {
   connect,
-  login, logout, resume, AuthenticationError,
+  login,
+  logout,
+  resume,
+  AuthenticationError,
   TransportError,
   ValidationError,
   VersionError,
@@ -669,7 +672,8 @@ test("Unreachable Core reports transport loss across sign-in and HTTPS reads", a
     () => desk.heightAt({ latitude: 0, longitude: 0 }),
     () => desk.vectorTile(0, 0, 0),
     () => desk.terrainTile(0, 0, 0),
-  ]) await assert.rejects(read(), TransportError);
+  ])
+    await assert.rejects(read(), TransportError);
 });
 
 test("Attributed reads need the live history token after disconnection", async (t) => {
@@ -684,35 +688,49 @@ test("Attributed reads need the live history token after disconnection", async (
       () => client.workHistory("A1"),
       () => client.stateAt("A1", client.run),
       () => client.featureHistory("M1"),
-    ]) await assert.rejects(read(), (e) => e instanceof TransportError && /Disconnected/.test(e.message));
+    ])
+      await assert.rejects(
+        read(),
+        (e) => e instanceof TransportError && /Disconnected/.test(e.message),
+      );
   }
 });
 
 test("Core rejecting a live ticket asks the Interface to sign in", async (t) => {
-  const url = await controlled(t, (socket) => socket.close(4001, "Invalid live ticket"),
-    (_, res) => res.end(JSON.stringify({ ticket: crypto.randomUUID() })));
+  const url = await controlled(
+    t,
+    (socket) => socket.close(4001, "Invalid live ticket"),
+    (_, res) => res.end(JSON.stringify({ ticket: crypto.randomUUID() })),
+  );
   await assert.rejects(resume(url, "Desk", "token"), AuthenticationError);
 });
 
 test("Resume validates before obtaining a ticket and exposes cancellable version retries", async (t) => {
   let tickets = 0;
-  const url = await controlled(t, (socket) => {
-    socket.send(JSON.stringify({ type: "versionMismatch", version: 2 }));
-  }, (_, res) => {
-    tickets++;
-    res.end(JSON.stringify({ ticket: crypto.randomUUID() }));
-  });
+  const url = await controlled(
+    t,
+    (socket) => {
+      socket.send(JSON.stringify({ type: "versionMismatch", version: 2 }));
+    },
+    (_, res) => {
+      tickets++;
+      res.end(JSON.stringify({ ticket: crypto.randomUUID() }));
+    },
+  );
   await assert.rejects(resume(url, "", "token"), ValidationError);
   assert.equal(tickets, 0);
   const controller = new AbortController();
   const seen = [];
-  await assert.rejects(resume(url, "Desk", "token", {
-    signal: controller.signal,
-    onVersionMismatch(error) {
-      seen.push(error);
-      controller.abort(Error("Stopped"));
-    },
-  }), /Stopped/);
+  await assert.rejects(
+    resume(url, "Desk", "token", {
+      signal: controller.signal,
+      onVersionMismatch(error) {
+        seen.push(error);
+        controller.abort(Error("Stopped"));
+      },
+    }),
+    /Stopped/,
+  );
   assert.equal(tickets, 1);
   assert.ok(seen[0] instanceof VersionError);
   assert.equal(seen[0].coreVersion, 2);

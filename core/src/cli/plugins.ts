@@ -34,8 +34,11 @@ export function inspect(image: string) {
 
 function validSetting(field: PluginOption, value: string | number) {
   if (field.kind === "number") return Number.isFinite(value);
-  return isText(value) && (field.name !== "name" || !!value.trim()) &&
-    (field.kind !== "choice" || field.choices.includes(value));
+  return (
+    isText(value) &&
+    (field.name !== "name" || !!value.trim()) &&
+    (field.kind !== "choice" || field.choices.includes(value))
+  );
 }
 
 export async function configure(
@@ -65,8 +68,7 @@ export async function configure(
           : field.kind === "number"
             ? Number(answer.value)
             : answer.value;
-      if (!validSetting(field, value))
-        throw Error("Invalid setting: " + field.label);
+      if (!validSetting(field, value)) throw Error("Invalid setting: " + field.label);
       settings[field.name] = value;
     }
     return settings;

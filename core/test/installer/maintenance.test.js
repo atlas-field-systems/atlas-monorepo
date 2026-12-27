@@ -181,7 +181,10 @@ test("Installed Core permits maintenance only between Runs", async (t) => {
     for (let i = 0; i < 80 && !statuses.every((changes) => changes.length >= 2); i++)
       await delay(100);
     const normal = interfaceClient === desk;
-    assert.deepEqual(statuses, [["stale", normal ? "closed" : "live"], ["stale", "live"]]);
+    assert.deepEqual(statuses, [
+      ["stale", normal ? "closed" : "live"],
+      ["stale", "live"],
+    ]);
     const reader = normal ? await admin() : interfaceClient;
     assert.equal(reader.run, originalRun);
     assert.equal(relay.run, originalRun);
@@ -235,7 +238,9 @@ test("Installed Core permits maintenance only between Runs", async (t) => {
   });
   const cache = join(config.data, "maps/openfreemap/0/0");
   mkdirSync(cache, { recursive: true });
-  const vector = Uint8Array.from([26, 17, 10, 4, 114, 111, 97, 100, 18, 7, 24, 1, 34, 3, 9, 2, 2, 120, 2]);
+  const vector = Uint8Array.from([
+    26, 17, 10, 4, 114, 111, 97, 100, 18, 7, 24, 1, 34, 3, 9, 2, 2, 120, 2,
+  ]);
   writeFileSync(join(cache, "0.pbf"), vector);
   assert.deepEqual(await resumed.vectorTile(0, 0, 0), vector);
   const { objectId } = await resumed.upload(

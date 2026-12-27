@@ -58,10 +58,17 @@ type Archive = {
 function validIndex(bytes: Buffer) {
   try {
     const { items } = JSON.parse(bytes.toString());
-    return Array.isArray(items) && items.every((a: Archive) =>
-      Number.isFinite(a.min_lon) && Number.isFinite(a.max_lon) &&
-      Number.isFinite(a.min_lat) && Number.isFinite(a.max_lat) &&
-      Number.isInteger(a.max_zoom));
+    return (
+      Array.isArray(items) &&
+      items.every(
+        (a: Archive) =>
+          Number.isFinite(a.min_lon) &&
+          Number.isFinite(a.max_lon) &&
+          Number.isFinite(a.min_lat) &&
+          Number.isFinite(a.max_lat) &&
+          Number.isInteger(a.max_zoom),
+      )
+    );
   } catch {
     return false;
   }
@@ -71,11 +78,15 @@ function detail(get: MapFetch, cached: Cache) {
   let archives: Archive[] | undefined;
   async function index() {
     if (!archives) {
-      const bytes = await cached("mapterhorn/download_urls.json", async () => {
-        const response = await get("https://download.mapterhorn.com/download_urls.json");
-        if (!response.ok) throw Error("Detail index unavailable");
-        return Buffer.from(await response.arrayBuffer());
-      }, validIndex);
+      const bytes = await cached(
+        "mapterhorn/download_urls.json",
+        async () => {
+          const response = await get("https://download.mapterhorn.com/download_urls.json");
+          if (!response.ok) throw Error("Detail index unavailable");
+          return Buffer.from(await response.arrayBuffer());
+        },
+        validIndex,
+      );
       archives = JSON.parse(bytes.toString()).items as Archive[];
     }
     return archives;
@@ -145,8 +156,7 @@ export function mapterhorn(get: MapFetch, cached: Cache, root: string) {
   const path = (z: number, x: number, y: number) =>
     terrain.provider + "/" + z + "/" + x + "/" + y + ".png";
   const stored = (z: number, x: number, y: number) => readFile(join(root, path(z, x, y)));
-  const load = (z: number, x: number, y: number) =>
-    cached(path(z, x, y), () => elevation(z, x, y));
+  const load = (z: number, x: number, y: number) => cached(path(z, x, y), () => elevation(z, x, y));
   return {
     info: terrain,
     plan: terrainPlan,

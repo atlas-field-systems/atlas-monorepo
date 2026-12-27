@@ -181,7 +181,7 @@ Open Gateway retries include the last Run and Gateway ID. In open mode a new Gat
 
 ## Sign in to a normal Run
 
-Use one login per device. The browser keeps the bearer token in tab session storage under the Core origin. It survives reload. In Node, keep the token returned by `login` and pass it as the last argument to `resume` and `logout`.
+Use one login per device. The browser keeps the bearer token in tab session storage under the Core origin. It survives reload. In Node, keep the token returned by `login` and pass it as the third argument to `resume` and the second to `logout`. The optional fourth argument to `resume` accepts the same `onVersionMismatch` and `signal` options as `connect`.
 
 ```ts
 import { login, resume, logout } from "@atlas-field-systems/client"

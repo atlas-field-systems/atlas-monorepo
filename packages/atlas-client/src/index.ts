@@ -119,7 +119,10 @@ export async function logout(url: string, token = savedSession(url)) {
 }
 type ConnectOptions = { onVersionMismatch?: (error: VersionError) => void; signal?: AbortSignal };
 export async function resume(
-  url: string, name: string, token = savedSession(url), options?: ConnectOptions,
+  url: string,
+  name: string,
+  token = savedSession(url),
+  options?: ConnectOptions,
 ) {
   if (!token) throw new AuthenticationError("Sign in required");
   return connect(url, { kind: "interface", name, token }, options);
@@ -135,11 +138,7 @@ type Identity =
   | Omit<Api["PluginConnect"], "version" | "type">
   | Omit<Api["GatewayConnect"], "version" | "type">
   | { kind: "interface"; name: string; token: string };
-export async function connect(
-  url: string,
-  identity: Identity,
-  options: ConnectOptions = {},
-) {
+export async function connect(url: string, identity: Identity, options: ConnectOptions = {}) {
   for (;;) {
     options.signal?.throwIfAborted();
     try {
@@ -373,7 +372,9 @@ async function open(
             ? new AuthenticationError(
                 identity.kind === "interface"
                   ? event.reason || "Sign in required"
-                  : identity.kind === "plugin" ? "Invalid Plugin key" : "Invalid Gateway key",
+                  : identity.kind === "plugin"
+                    ? "Invalid Plugin key"
+                    : "Invalid Gateway key",
               )
             : event.code === 4009
               ? new ProgramBusy(event.reason)

@@ -61,6 +61,10 @@ export function openFreeMap(get: MapFetch, cached: Cache) {
     info: tiles,
     plan: tilePlan,
     tile: (z: number, x: number, y: number) =>
-      cached(tiles.provider + "/" + z + "/" + x + "/" + y + ".pbf", () => vector(z, x, y), validTile),
+      cached(
+        tiles.provider + "/" + z + "/" + x + "/" + y + ".pbf",
+        () => vector(z, x, y),
+        validTile,
+      ),
   };
 }

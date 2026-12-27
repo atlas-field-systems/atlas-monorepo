@@ -996,7 +996,10 @@ test("Ongoing Jobs can fail at any time but only stop on request", async (t) => 
     for (const stop of [false, true]) {
       const { jobId } = await accept(admin, "startJob", monitor);
       if (running) await accept(worker, "reportJob", report(jobId, "running"));
-      assert.equal((await request(worker, "reportJob", report(jobId, "cancelled"))).type, "refused");
+      assert.equal(
+        (await request(worker, "reportJob", report(jobId, "cancelled"))).type,
+        "refused",
+      );
       assert.equal((await request(worker, "reportJob", report(jobId, "done"))).type, "refused");
       if (stop) {
         await accept(admin, "cancelJob", { jobId });

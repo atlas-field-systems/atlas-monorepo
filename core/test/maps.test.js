@@ -77,7 +77,9 @@ test("Map credits are public to connections, provider keys and setup stay privat
   );
 });
 
-const vector = Uint8Array.from([26, 17, 10, 4, 114, 111, 97, 100, 18, 7, 24, 1, 34, 3, 9, 2, 2, 120, 2]);
+const vector = Uint8Array.from([
+  26, 17, 10, 4, 114, 111, 97, 100, 18, 7, 24, 1, 34, 3, 9, 2, 2, 120, 2,
+]);
 test("OpenFreeMap follows TileJSON on a miss and shares cached vector bytes offline after Run turnover", async (t) => {
   const f = fixture(t);
   const requests = [];
@@ -678,10 +680,12 @@ test("Reselection clears failure and an older download cannot change the new out
 
 test("Blank map coordinates never request terrain at zero", async (t) => {
   const asked = [];
-  const core = await fixture(t).start(true, { heightAt: async (point) => {
-    asked.push(point);
-    return 0;
-  } });
+  const core = await fixture(t).start(true, {
+    heightAt: async (point) => {
+      asked.push(point);
+      return 0;
+    },
+  });
   const url = core.url + "/runs/" + core.inspectRun().run + "/maps/height?";
   for (const query of ["latitude=%20&longitude=0", "latitude=0&longitude=%09"])
     assert.equal((await fetch(url + query)).status, 400);
@@ -723,8 +727,8 @@ test("A successful HTML response cannot populate vector cache or finish an area"
   const f = fixture(t);
   const serve = await provider();
   let invalid = true;
-  const mapFetch = (url) => invalid && url.endsWith(".pbf")
-    ? new Response("<html>unavailable</html>") : serve(url);
+  const mapFetch = (url) =>
+    invalid && url.endsWith(".pbf") ? new Response("<html>unavailable</html>") : serve(url);
   const { url } = await f.start(true, { mapFetch });
   const admin = await connect(url, desk);
   t.after(admin.close);
