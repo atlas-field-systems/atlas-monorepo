@@ -183,7 +183,10 @@ test("Core records refusals alongside accepted work without spending IDs or chan
     entries()
       .filter((e) => e.type === "commandRefused" && e.assetId === "A1")
       .map(({ action, reason, decidedAt, actor }) => ({
-        type: "refused", action, reason, decidedAt,
+        type: "refused",
+        action,
+        reason,
+        decidedAt,
         ...(actor.kind === "interface" && { requestedBy: deskId.deviceId }),
       })),
   );
@@ -1454,7 +1457,11 @@ test("A running rover fills the maintenance gap and confirms cancellation under 
 });
 
 test("Newest-first catch-up keeps the confirmed queue while T1 awaits its outcome", async (t) => {
-  const reports = [confirm(["T3"], 14), execution("T2", "done", 13), execution("T1", "running", 10)];
+  const reports = [
+    confirm(["T3"], 14),
+    execution("T2", "done", 13),
+    execution("T1", "running", 10),
+  ];
   for (const count of [1, 2, 3]) {
     await t.test("after " + count + " reports", async (t) => {
       const { desk, north, advance, open, restart } = await setup(t);
@@ -1479,8 +1486,30 @@ test("Newest-first catch-up keeps the confirmed queue while T1 awaits its outcom
       const resumed = await restart();
       check(resumed);
       assert.deepEqual(await resumed.stateAt("A1", atSecond(14)), past);
-      if (count === 3)
+      if (count === 3) {
         assert.equal((await resumed.request(reorder(["T3", "T1"]))).type, "accepted");
+        const reordered = await restart();
+        assert.deepEqual(reordered.asset("A1").wantedQueue, ["T3", "T1"]);
+        check(reordered);
+      }
     });
   }
+});
+
+test("A replacement receives the latest cancellation credit and keeps the earlier request", async (t) => {
+  const { desk, open, restart } = await setup(t);
+  const bob = await open({ ...deskId, deviceId: "bob" });
+  await desk.request(command({ command: "land" }));
+  await desk.request(cancel("T1"));
+  const first = desk.task("T1").cancellation;
+  assert.equal(first.requestedBy, deskId.deviceId);
+  await bob.request(replace({ command: "land" }));
+  const resumed = await restart();
+  const [, earlier, replacement] = await resumed.workHistory("A1");
+  assert.equal(earlier.requestedBy, first.requestedBy);
+  assert.equal(earlier.decidedAt, first.requestedAt);
+  assert.deepEqual(resumed.task("T1").cancellation, {
+    requestedBy: "bob",
+    requestedAt: replacement.decidedAt,
+  });
 });
