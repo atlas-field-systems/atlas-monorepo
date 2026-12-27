@@ -58,6 +58,9 @@
         },
         {
           "$ref": "#/$defs/KeyConnect"
+        },
+        {
+          "$ref": "#/$defs/PluginConnect"
         }
       ]
     },
@@ -86,6 +89,9 @@
         },
         {
           "$ref": "#/$defs/InterfaceSession"
+        },
+        {
+          "$ref": "#/$defs/PluginSession"
         }
       ]
     },
@@ -206,6 +212,18 @@
           "items": {
             "$ref": "#/$defs/Sighting"
           }
+        },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Plugin"
+          }
+        },
+        "pluginControls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PluginControl"
+          }
         }
       }
     },
@@ -240,6 +258,10 @@
         "historyToken": {
           "type": "string",
           "format": "uuid"
+        },
+        "lastThread": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
@@ -277,6 +299,25 @@
             },
             "receivedAt": {
               "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["pluginId", "measurement", "region", "receivedAt"],
+          "properties": {
+            "pluginId": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/PluginId"
+            },
+            "measurement": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Observation"
+            },
+            "region": {
+              "$ref": "#/$defs/Region"
+            },
+            "receivedAt": {
+              "$ref": "#/$defs/Instant"
             }
           }
         }
@@ -435,7 +476,9 @@
         {
           "$ref": "#/$defs/ReplaceFileNoteRequest"
         },
-        { "$ref": "#/$defs/DeleteFileRequest" },
+        {
+          "$ref": "#/$defs/DeleteFileRequest"
+        },
         {
           "$ref": "#/$defs/CreateFeatureRequest"
         },
@@ -444,6 +487,12 @@
         },
         {
           "$ref": "#/$defs/DeleteFeatureRequest"
+        },
+        {
+          "$ref": "#/$defs/ObserveRequest"
+        },
+        {
+          "$ref": "#/$defs/SetPluginControlRequest"
         }
       ]
     },
@@ -734,7 +783,12 @@
         {
           "$ref": "#/$defs/FeatureEvent"
         },
-        { "$ref": "#/$defs/FileEvent" }
+        {
+          "$ref": "#/$defs/FileEvent"
+        },
+        {
+          "$ref": "#/$defs/PluginControlEvent"
+        }
       ]
     },
     "InterfaceConnect": {
@@ -1131,7 +1185,7 @@
           "const": "core"
         },
         "actor": {
-          "$ref": "#/$defs/InterfaceSession"
+          "$ref": "#/$defs/Contributor"
         },
         "decidedAt": {
           "$ref": "#/$defs/Instant"
@@ -1505,7 +1559,7 @@
           "const": "core"
         },
         "actor": {
-          "$ref": "#/$defs/InterfaceSession"
+          "$ref": "#/$defs/Contributor"
         },
         "decidedAt": {
           "$ref": "#/$defs/Instant"
@@ -1549,7 +1603,7 @@
           "const": "core"
         },
         "actor": {
-          "$ref": "#/$defs/InterfaceSession"
+          "$ref": "#/$defs/Contributor"
         },
         "assetId": {
           "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
@@ -1700,7 +1754,7 @@
           "const": "core"
         },
         "actor": {
-          "$ref": "#/$defs/InterfaceSession"
+          "$ref": "#/$defs/Contributor"
         },
         "assetId": {
           "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
@@ -2331,7 +2385,7 @@
           "$ref": "#/$defs/Version"
         },
         "kind": {
-          "const": "gateway"
+          "enum": ["gateway", "plugin"]
         },
         "name": {
           "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
@@ -2417,7 +2471,12 @@
         {
           "$ref": "#/$defs/FeatureEvent"
         },
-        { "$ref": "#/$defs/FileEvent" }
+        {
+          "$ref": "#/$defs/FileEvent"
+        },
+        {
+          "$ref": "#/$defs/PluginControlEvent"
+        }
       ]
     },
     "Activity": {
@@ -2468,15 +2527,7 @@
     "ServiceStatus": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "health",
-        "uptimeMs",
-        "runDurationMs",
-        "connected",
-        "load",
-        "usedBytes",
-        "totalBytes"
-      ],
+      "required": ["health", "uptimeMs", "runDurationMs", "connected", "load", "usedBytes", "totalBytes"],
       "properties": {
         "health": {
           "enum": ["ok", "storageFull"]
@@ -2492,7 +2543,7 @@
         "connected": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["interfaces", "gateways", "assets"],
+          "required": ["interfaces", "gateways", "assets", "plugins"],
           "properties": {
             "interfaces": {
               "type": "integer",
@@ -2503,6 +2554,10 @@
               "minimum": 0
             },
             "assets": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "plugins": {
               "type": "integer",
               "minimum": 0
             }
@@ -2936,10 +2991,17 @@
           "const": "observed"
         },
         "source": {
-          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Observation/properties/sourceId"
         },
         "actor": {
-          "$ref": "#/$defs/GatewaySession"
+          "oneOf": [
+            {
+              "$ref": "#/$defs/GatewaySession"
+            },
+            {
+              "$ref": "#/$defs/PluginSession"
+            }
+          ]
         },
         "measurement": {
           "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Observation"
@@ -3152,7 +3214,7 @@
               "const": "core"
             },
             "actor": {
-              "$ref": "#/$defs/InterfaceSession"
+              "$ref": "#/$defs/Contributor"
             },
             "decidedAt": {
               "$ref": "#/$defs/Instant"
@@ -3180,7 +3242,7 @@
               "const": "core"
             },
             "actor": {
-              "$ref": "#/$defs/InterfaceSession"
+              "$ref": "#/$defs/Contributor"
             },
             "decidedAt": {
               "$ref": "#/$defs/Instant"
@@ -3508,7 +3570,7 @@
               "const": "core"
             },
             "actor": {
-              "$ref": "#/$defs/InterfaceSession"
+              "$ref": "#/$defs/Contributor"
             },
             "decidedAt": {
               "$ref": "#/$defs/Instant"
@@ -3564,7 +3626,7 @@
               "const": "core"
             },
             "actor": {
-              "$ref": "#/$defs/InterfaceSession"
+              "$ref": "#/$defs/Contributor"
             },
             "decidedAt": {
               "$ref": "#/$defs/Instant"
@@ -3578,6 +3640,136 @@
     },
     "ObjectId": {
       "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ObjectMetadata/properties/id"
+    },
+    "PluginConnect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "version", "kind", "name", "installationId"],
+      "properties": {
+        "type": {
+          "const": "connect"
+        },
+        "version": {
+          "$ref": "#/$defs/Version"
+        },
+        "kind": {
+          "const": "plugin"
+        },
+        "name": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1
+        },
+        "installationId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "PluginSession": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name"],
+      "properties": {
+        "kind": {
+          "const": "plugin"
+        },
+        "id": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/PluginId"
+        },
+        "name": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ObserveRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "reportId", "measurement"],
+      "properties": {
+        "type": {
+          "const": "observe"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "reportId": {
+          "$ref": "#/$defs/ReportRequest/properties/reportId"
+        },
+        "measurement": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Observation"
+        }
+      }
+    },
+    "Contributor": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/InterfaceSession"
+        },
+        {
+          "$ref": "#/$defs/PluginSession"
+        }
+      ]
+    },
+    "PluginControl": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pluginId", "mayCommandAssets"],
+      "properties": {
+        "pluginId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/PluginId"
+        },
+        "mayCommandAssets": {
+          "type": "boolean"
+        }
+      }
+    },
+    "SetPluginControlRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "pluginId", "mayCommandAssets"],
+      "properties": {
+        "type": {
+          "const": "setPluginControl"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "pluginId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/PluginId"
+        },
+        "mayCommandAssets": {
+          "type": "boolean"
+        }
+      }
+    },
+    "PluginControlEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "decidedAt", "pluginId", "mayCommandAssets"],
+      "properties": {
+        "type": {
+          "const": "pluginControl"
+        },
+        "source": {
+          "const": "core"
+        },
+        "actor": {
+          "$ref": "#/$defs/InterfaceSession"
+        },
+        "decidedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "pluginId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/PluginId"
+        },
+        "mayCommandAssets": {
+          "type": "boolean"
+        }
+      }
     }
   }
 }

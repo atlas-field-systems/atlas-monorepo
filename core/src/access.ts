@@ -34,7 +34,17 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
   }
   db.exec(`CREATE TABLE IF NOT EXISTS programKeys(
     id TEXT PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL, createdAt TEXT NOT NULL,
-    hash BLOB UNIQUE NOT NULL, run TEXT, gatewayId TEXT UNIQUE
+    hash BLOB UNIQUE NOT NULL, run TEXT, registrationId TEXT UNIQUE
+  )`);
+  if (
+    db
+      .prepare("PRAGMA table_info(programKeys)")
+      .all()
+      .some((column) => column.name === "gatewayId")
+  )
+    db.exec("ALTER TABLE programKeys RENAME COLUMN gatewayId TO registrationId");
+  db.exec(`CREATE TABLE IF NOT EXISTS pluginGrants(
+    keyId TEXT PRIMARY KEY REFERENCES programKeys(id) ON DELETE CASCADE
   )`);
   const digest = (key: string) => createHash("sha256").update(key).digest();
   const lookup = db.prepare("SELECT * FROM accounts WHERE username = ?");
@@ -49,19 +59,35 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
   }
   const tickets = new Map<string, { authorization: string; expires: number }>();
   return {
-    gateway(key: string) {
+    program(kind: Api["KeyConnect"]["kind"], key: string) {
       return db
-        .prepare("SELECT id,run,gatewayId FROM programKeys WHERE kind='gateway' AND hash=?")
-        .get(digest(key)) as
-        { id: string; run: string | null; gatewayId: string | null } | undefined;
+        .prepare("SELECT id,run,registrationId FROM programKeys WHERE kind=? AND hash=?")
+        .get(kind, digest(key)) as
+        { id: string; run: string | null; registrationId: string | null } | undefined;
     },
-    hasGateway(gatewayId: string) {
-      return !!db.prepare("SELECT 1 FROM programKeys WHERE gatewayId=?").get(gatewayId);
+    mayCommandAssets(pluginId: string) {
+      return !!db
+        .prepare("SELECT 1 FROM pluginGrants JOIN programKeys ON keyId=id WHERE registrationId=?")
+        .get(pluginId);
     },
-    bind(keyId: string, run: string, gatewayId: string) {
-      db.prepare("UPDATE programKeys SET run=?,gatewayId=? WHERE id=?").run(run, gatewayId, keyId);
+    setPluginControl(pluginId: string, enabled: boolean) {
+      db.prepare(
+        enabled
+          ? "INSERT OR IGNORE INTO pluginGrants SELECT id FROM programKeys WHERE registrationId=?"
+          : "DELETE FROM pluginGrants WHERE keyId IN (SELECT id FROM programKeys WHERE registrationId=?)",
+      ).run(pluginId);
     },
-    keys(input: Api["KeyRequest"]): Api["Reply"] {
+    hasRegistration(registrationId: string) {
+      return !!db.prepare("SELECT 1 FROM programKeys WHERE registrationId=?").get(registrationId);
+    },
+    bind(keyId: string, run: string, registrationId: string) {
+      db.prepare("UPDATE programKeys SET run=?,registrationId=? WHERE id=?").run(
+        run,
+        registrationId,
+        keyId,
+      );
+    },
+    keys(input: Api["KeyRequest"], revoked: (id: string) => void): Api["Reply"] {
       const { requestId } = input;
       if (input.type === "listKeys") {
         const keys = db
@@ -70,8 +96,11 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
         return { type: "accepted", requestId, keys };
       }
       if (input.type === "revokeKey") {
-        if (!db.prepare("DELETE FROM programKeys WHERE id=?").run(input.keyId).changes)
-          return { type: "refused", requestId, reason: "Unknown key" };
+        const removed = db
+          .prepare("DELETE FROM programKeys WHERE id=? RETURNING registrationId")
+          .get(input.keyId);
+        if (!removed) return { type: "refused", requestId, reason: "Unknown key" };
+        if (typeof removed.registrationId === "string") revoked(removed.registrationId);
         return { type: "accepted", requestId };
       }
       const { kind, label } = input;

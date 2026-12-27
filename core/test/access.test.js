@@ -272,7 +272,7 @@ test("Observers inspect, Operators manage work, only Admins govern. Historical c
   assert.equal((await ask(viewer, "devices")).type, "refused");
   for (const device of [admin, op, viewer]) {
     const result = await accept(device, "service");
-    assert.deepEqual(result.status.connected, { interfaces: 3, gateways: 1, assets: 0 });
+    assert.deepEqual(result.status.connected, { interfaces: 3, gateways: 1, plugins: 0, assets: 0 });
   }
   assert.equal((await accept(op, "devices")).devices.length, 3);
   assert.equal((await accept(op, "command", { assetId, action })).taskId, "T1");

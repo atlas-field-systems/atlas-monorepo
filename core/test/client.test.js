@@ -58,6 +58,17 @@ test("Client checks Core frames and HTTPS history and changes its picture only o
       error instanceof VersionError &&
       /Core API 2, client API 1. Update the client/.test(error.message),
   );
+  await assert.rejects(
+    connect("https://127.0.0.1:" + server.address().port, {
+      kind: "plugin",
+      name: "Feed",
+      installationId: "local",
+    }),
+    (error) =>
+      error instanceof VersionError &&
+      error.update === "plugin" &&
+      /Core API 2, client API 1.*Plugin/.test(error.message),
+  );
   welcome = {
     type: "snapshot",
     version: 1,

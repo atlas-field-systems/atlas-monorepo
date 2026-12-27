@@ -24,7 +24,7 @@ test("Service clocks follow Core restart and Run rollover independently", async 
   assert.equal(status.health, "ok");
   assert.ok(status.load >= 0 && status.load <= 1);
   assert.ok(status.usedBytes > 0 && status.usedBytes < status.totalBytes);
-  assert.deepEqual(status.connected, { interfaces: 1, gateways: 0, assets: 0 });
+  assert.deepEqual(status.connected, { interfaces: 1, gateways: 0, plugins: 0, assets: 0 });
   await first.request({ type: "endRun", requestId: "end", run: first.run });
   first.close();
   time += 5000;

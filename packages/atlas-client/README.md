@@ -314,7 +314,7 @@ Terrain can shorten a bearing after the full wedge arrives. Replace the outline 
 
 ## Shared map features
 
-Operators and Admins use `request` with a complete drawing. For example, after checking that the creation reply was accepted, use its ID to watch and replace the drawing.
+Operators, Admins and Plugins use `request` with a complete drawing. For example, after checking that the creation reply was accepted, use its ID to watch and replace the drawing.
 
 ```js
 const feature = {
@@ -337,7 +337,7 @@ if (reply.type === "accepted" && "featureId" in reply) {
 }
 ```
 
-Read `picture().features ?? []` for all current records. A record with `deletedAt` marks a deletion. Watches run after the local picture changes. History includes every accepted revision in order. Interfaces see creator attribution and the actor for each change. Gateways see drawing details and times only.
+Read `picture().features ?? []` for all current records. A record with `deletedAt` marks a deletion. Watches run after the local picture changes. History includes every accepted revision in order. Interfaces and Plugins see creator attribution and the actor for each change. Gateways see drawing details and times only.
 
 ## Files
 
@@ -356,6 +356,31 @@ if (reply.type === "accepted") {
 }
 ```
 
-Operators and Admins can upload, replace any note or delete any file. Omit the replacement note to clear it. Deletion leaves a record with `deletedAt` and ends download access. Interface activity includes each change and its actor.
+Operators, Admins and Plugins can upload, replace any note or delete any file. Omit the replacement note to clear it. Deletion leaves a record with `deletedAt` and ends download access. Interface activity includes each change and its actor.
 
 A Gateway uploads with an additional `assetId` for an Asset registered through that Gateway. Every Gateway sees the upload time and any Asset credit without operator identities. The client handles the connection's upload credential and never retries an upload automatically.
+
+## Connect a Plugin
+
+Use a Plugin key in a normal Run. For an open Run replace `key` with the stable `installationId` saved locally. The name is display text. The client retries a busy registration, resumes watches and joins a new Run automatically. Read the current ID and highest registered thread again after each reconnect.
+
+```js
+const feed = await connect(url, { kind: "plugin", name: "Search", key });
+const sourceId = feed.session.id;
+await feed.request({
+  type: "observe", requestId: "first", reportId: "sensor-42",
+  measurement: { ...observation, sourceId, thread: feed.lastThread + 1 },
+});
+```
+
+Use a complete [Protocol Observation](../../protocol/examples/observations.json). Allocate subsequent thread numbers locally. `lastThread` describes the latest registration snapshot. Use `watchObservation`, `watchLateReport` and `sightings` with the P ID. File and feature requests work without Asset control.
+
+Read contact with `client.plugin(id)` or subscribe with `client.watchPlugin(id, callback)`. An Admin can grant or withdraw control for a registered Plugin.
+
+```js
+await admin.request({
+  type: "setPluginControl", requestId: "grant", pluginId: sourceId, mayCommandAssets: true,
+});
+```
+
+Set the value to `false` to withdraw it. Admins and the affected Plugin can read `mayCommandAssets(id)` and subscribe with `watchPluginControl(id, callback)`. The watch receives the Plugin ID and current boolean together. Core checks the permission on every control request.

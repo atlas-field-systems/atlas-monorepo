@@ -5,7 +5,7 @@ import { statfsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:https";
 import { once } from "node:events";
-import { openRun } from "./run.js";
+import { controlDenied, openRun } from "./run.js";
 import { WebSocketServer, WebSocket } from "ws";
 import {
   version,
@@ -146,7 +146,13 @@ function operationalDecision(decision: Api["WorkDecision"]): Api["WorkDecision"]
     }
     case "refused": {
       const { type, decidedAt, action, reason, doItNow } = decision;
-      return { type, decidedAt, action, reason, doItNow };
+      return {
+        type,
+        decidedAt,
+        action,
+        reason: reason === controlDenied ? "Permission denied" : reason,
+        doItNow,
+      };
     }
     case "accepted": {
       const { type, decidedAt, targets, task } = decision;
@@ -167,9 +173,18 @@ function view(
     const { type, diagnostics } = gateway.fieldlink;
     return { ...shared, health: gateway.health, fieldlink: { type, diagnostics } };
   });
-  if (session.kind === "interface") return { ...records, gateways };
+  if (session.kind !== "gateway")
+    return {
+      ...records,
+      gateways,
+      pluginControls:
+        session.kind === "plugin"
+          ? records.pluginControls?.filter((p) => p.pluginId === session.id)
+          : undefined,
+    };
   return {
     gateways,
+    plugins: records.plugins,
     observations: records.observations,
     objects: records.objects?.map((file) => {
       const { id } = file;
@@ -211,7 +226,7 @@ export async function startCore(options: Options) {
       allowed(req.headers.origin),
   });
   const uploadTokens = new Map<string, WebSocket>();
-  const interfaceTokens = new Map<string, WebSocket>();
+  const historyTokens = new Map<string, WebSocket>();
   const ready = new Map<WebSocket, Api["Session"]>();
   function detach(peer: WebSocket, actor?: Api["InterfaceSession"]) {
     const session = ready.get(peer);
@@ -244,6 +259,7 @@ export async function startCore(options: Options) {
           !lateReport &&
           !records.assets.length &&
           !records.gateways.length &&
+          !records.plugins?.length &&
           !records.observations?.length &&
           !records.objects?.length &&
           !records.features?.length &&
@@ -277,7 +293,7 @@ export async function startCore(options: Options) {
   function endRun(actor: Api["Ended"]["actor"], stop: boolean, acknowledge?: () => void) {
     state.archive(actor, stop);
     uploadTokens.clear();
-    interfaceTokens.clear();
+    historyTokens.clear();
     if (stop) {
       ready.clear();
       return (closing = shutdown(true));
@@ -285,7 +301,7 @@ export async function startCore(options: Options) {
     state = openRun(options.data, mode, clock, broadcast, options.heightAt);
     acknowledge?.();
     for (const peer of sockets.clients)
-      peer.close(state.auth && ready.get(peer)?.kind !== "gateway" ? 4001 : 4000, "Run ended");
+      peer.close(state.auth && ready.get(peer)?.kind === "interface" ? 4001 : 4000, "Run ended");
     ready.clear();
   }
   server.on("request", async (req, res) => {
@@ -349,13 +365,16 @@ export async function startCore(options: Options) {
       return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(reply));
     }
     const signedIn = state.auth?.authenticated(authorization);
+    const peer = historyTokens.get(authorization);
+    const reader = peer?.readyState === WebSocket.OPEN ? ready.get(peer) : undefined;
     if (
       state.auth &&
       !signedIn &&
       !(
         req.method === "GET" &&
-        authorization.startsWith("Bearer ") &&
-        state.auth.gateway(authorization.slice(7))
+        (reader?.kind === "plugin" ||
+          (authorization.startsWith("Bearer ") &&
+            state.auth.program("gateway", authorization.slice(7))))
       )
     )
       return res.writeHead(401).end();
@@ -369,9 +388,9 @@ export async function startCore(options: Options) {
       if (!isLiveTicket(result)) return res.writeHead(500).end();
       return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
     }
-    const full = signedIn || interfaceTokens.get(authorization)?.readyState === WebSocket.OPEN;
+    const full = signedIn || reader;
     if (req.method === "GET" && path === "/runs/" + state.run + "/activity") {
-      if (!full) return res.writeHead(403).end();
+      if (!signedIn && reader?.kind !== "interface") return res.writeHead(403).end();
       const range = new URLSearchParams(query);
       const after = Number(range.get("after") ?? 0);
       const through = Number(range.get("through") ?? state.activityCount);
@@ -423,7 +442,7 @@ export async function startCore(options: Options) {
         .writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
         .end(JSON.stringify(body));
     }
-    const threadPath = /^\/runs\/([^/]+)\/observations\/(A[0-9]+)\/([1-9][0-9]*)$/.exec(path);
+    const threadPath = /^\/runs\/([^/]+)\/observations\/([AP][0-9]+)\/([1-9][0-9]*)$/.exec(path);
     if (req.method === "GET" && threadPath?.[1] === state.run) {
       const sourceId = threadPath[2];
       const thread = Number(threadPath[3]);
@@ -480,7 +499,7 @@ export async function startCore(options: Options) {
     const silence = setTimeout(() => socket.terminate(), 5000);
     socket.on("close", () => {
       uploadTokens.delete("Bearer " + uploadToken);
-      if (historyToken) interfaceTokens.delete("Bearer " + historyToken);
+      if (historyToken) historyTokens.delete("Bearer " + historyToken);
       clearInterval(pulse);
       clearTimeout(silence);
       detach(socket);
@@ -501,19 +520,24 @@ export async function startCore(options: Options) {
           return socket.close(1008);
         }
         if (!isConnect(input)) return socket.close(1008);
-        let identity: Api["GatewayConnect"] | Api["InterfaceSession"];
+        let identity: Parameters<typeof state.identify>[0];
         let keyId: string | undefined;
         if ("key" in input) {
-          const key = state.auth?.gateway(input.key);
-          if (!key) return socket.close(4001, "Invalid Gateway key");
+          const key = state.auth?.program(input.kind, input.key);
+          if (!key) return socket.close(4001, "Invalid program key");
           keyId = key.id;
-          identity = {
-            type: "connect",
-            version,
-            kind: "gateway",
-            name: input.name,
-            gatewayId: key.run === state.run ? (key.gatewayId ?? undefined) : undefined,
-          };
+          const registrationId =
+            key.run === state.run ? (key.registrationId ?? undefined) : undefined;
+          identity =
+            input.kind === "plugin"
+              ? { kind: "plugin", name: input.name, pluginId: registrationId, keyId }
+              : {
+                  type: "connect",
+                  version,
+                  kind: "gateway",
+                  name: input.name,
+                  gatewayId: registrationId,
+                };
         } else if (state.auth) {
           if (!("ticket" in input)) return socket.close(4001, "Sign in required");
           const user = state.auth.consume(input.ticket);
@@ -522,18 +546,18 @@ export async function startCore(options: Options) {
         } else {
           if ("ticket" in input) return socket.close(4001, "Open Run");
           identity =
-            input.kind === "gateway"
+            input.kind !== "interface"
               ? input
               : { kind: "interface", name: input.name, id: input.deviceId, role: "admin" };
         }
         const result = state.identify(identity);
-        if (result === "busy") return socket.close(4009, "Gateway still connected");
+        if (result === "busy") return socket.close(4009, "Program still connected");
         if (result === "unknown") return socket.close(4004, "Unknown Gateway");
         session = result;
-        if (keyId) state.auth!.bind(keyId, state.run, session.id);
-        if (!state.auth && session.kind === "interface") {
+        if (keyId && session.kind === "gateway") state.auth!.bind(keyId, state.run, session.id);
+        if (session.kind === "plugin" || (!state.auth && session.kind === "interface")) {
           historyToken = randomUUID();
-          interfaceTokens.set("Bearer " + historyToken, socket);
+          historyTokens.set("Bearer " + historyToken, socket);
         }
         uploadTokens.set("Bearer " + uploadToken, socket);
         const records = state.records();
@@ -541,6 +565,7 @@ export async function startCore(options: Options) {
         send(socket, {
           type: "snapshot",
           activityCount: session.kind === "interface" ? state.activityCount : undefined,
+          lastThread: session.kind === "plugin" ? state.lastThread(session.id) : undefined,
           uploadToken,
           historyToken,
           version,
@@ -615,10 +640,10 @@ export async function startCore(options: Options) {
               requestId: input.requestId,
               reason: "Signed-in Admin required",
             });
-          const reply = state.auth.keys(input);
+          const reply = state.auth.keys(input, state.revoked);
           if (input.type === "revokeKey" && reply.type === "accepted") {
             for (const [peer, user] of ready) {
-              if (user.kind === "gateway" && !state.auth.hasGateway(user.id)) {
+              if (user.kind !== "interface" && !state.auth.hasRegistration(user.id)) {
                 detach(peer, session);
                 peer.close(4001, "Key revoked");
               }

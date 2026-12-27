@@ -41,7 +41,7 @@ export class TransportError extends Error {
     super(message);
   }
 }
-class GatewayBusy extends TransportError {}
+class ProgramBusy extends TransportError {}
 export class VersionError extends Error {
   readonly clientVersion = version;
   readonly update: "core" | Api["Connect"]["kind"];
@@ -50,7 +50,12 @@ export class VersionError extends Error {
     kind: Api["Connect"]["kind"],
   ) {
     const update = coreVersion < version ? "core" : kind;
-    const component = { core: "Core", interface: "Interface", gateway: "the client (Gateway)" };
+    const component = {
+      plugin: "the client (Plugin)",
+      core: "Core",
+      interface: "Interface",
+      gateway: "the client (Gateway)",
+    };
     super(`Core API ${coreVersion}, client API ${version}. Update ${component[update]}.`);
     this.update = update;
   }
@@ -106,6 +111,7 @@ export type Status = "live" | "stale" | "closed";
 type Identity =
   | Omit<Api["InterfaceConnect"], "version" | "type">
   | Omit<Api["KeyConnect"], "version" | "type">
+  | Omit<Api["PluginConnect"], "version" | "type">
   | Omit<Api["GatewayConnect"], "version" | "type">
   | { kind: "interface"; name: string; token: string };
 export async function connect(
@@ -121,9 +127,9 @@ export async function connect(
       if (error instanceof VersionError && identity.kind === "interface")
         options.onVersionMismatch?.(error);
       else if (!(
-        error instanceof GatewayBusy &&
-        identity.kind === "gateway" &&
-        ("key" in identity || identity.gatewayId)
+        error instanceof ProgramBusy &&
+        (identity.kind === "plugin" ||
+          (identity.kind === "gateway" && ("key" in identity || identity.gatewayId)))
       ))
         throw error;
       options.signal?.throwIfAborted();
@@ -184,7 +190,7 @@ async function open(
     for (const listener of listeners) listener(next);
   }
   function allowedFeature(feature: Api["FeatureRecord"]) {
-    return "attribution" in feature === (identity.kind === "interface");
+    return "attribution" in feature === (identity.kind !== "gateway");
   }
   function allowedTask(task: Api["TaskRecord"]) {
     return identity.kind === "gateway" ? isOperationalTask(task) : "attribution" in task;
@@ -198,6 +204,11 @@ async function open(
   const tasks = new Map<string, Api["TaskRecord"]>();
   const tasksChanged = watches<Api["TaskRecord"]>();
   const assets = new Map<string, Asset>();
+  type Plugin = NonNullable<Records["plugins"]>[number];
+  const controls = new Map<string, Api["PluginControl"]>();
+  const controlsChanged = watches<Api["PluginControl"]>();
+  const plugins = new Map<string, Plugin>();
+  const pluginsChanged = watches<Plugin>();
   const gateways = new Map<string, GatewayRecord>();
   const assetsChanged = watches<Asset>();
   const gatewaysChanged = watches<GatewayRecord>();
@@ -217,6 +228,8 @@ async function open(
     for (const feature of records.features ?? []) features.set(feature.id, feature);
     for (const task of records.tasks ?? []) tasks.set(task.id, task);
     for (const asset of records.assets) assets.set(asset.id, asset);
+    for (const control of records.pluginControls ?? []) controls.set(control.pluginId, control);
+    for (const plugin of records.plugins ?? []) plugins.set(plugin.id, plugin);
     for (const gateway of records.gateways) gateways.set(gateway.id, gateway);
     for (const sighting of records.observations ?? []) {
       const { sourceId, thread } = sighting.measurement;
@@ -225,6 +238,9 @@ async function open(
     for (const file of records.objects ?? []) objectsChanged.notify(file.id, file);
     for (const feature of records.features ?? []) featuresChanged.notify(feature.id, feature);
     for (const task of records.tasks ?? []) tasksChanged.notify(task.id, task);
+    for (const control of records.pluginControls ?? [])
+      controlsChanged.notify(control.pluginId, control);
+    for (const plugin of records.plugins ?? []) pluginsChanged.notify(plugin.id, plugin);
     for (const gateway of records.gateways) gatewaysChanged.notify(gateway.id, gateway);
     for (const asset of records.assets) assetsChanged.notify(asset.id, asset);
   }
@@ -311,9 +327,11 @@ async function open(
         if (token && event.code === 4001) forget(url, token);
         fail(
           event.code === 4001 && "key" in identity
-            ? new AuthenticationError("Invalid Gateway key")
+            ? new AuthenticationError(
+                identity.kind === "plugin" ? "Invalid Plugin key" : "Invalid Gateway key",
+              )
             : event.code === 4009
-              ? new GatewayBusy(event.reason)
+              ? new ProgramBusy(event.reason)
               : new TransportError(event.reason || "Connection lost."),
           event.code === 4004 || event.code === 4001,
         );
@@ -338,10 +356,20 @@ async function open(
           return fail(new ValidationError("Unexpected session"));
         if (
           (message.type === "snapshot" || message.type === "update") &&
-          identity.kind === "gateway" &&
+          identity.kind !== "interface" &&
           message.activityCount !== undefined
         )
           return fail(new ValidationError("Unexpected activity"));
+        if (
+          (message.type === "snapshot" || message.type === "update") &&
+          message.records.pluginControls?.some((control) => {
+            const session = message.type === "snapshot" ? message.session : snapshot.session;
+            return session.kind === "plugin"
+              ? session.id !== control.pluginId
+              : session.kind !== "interface" || session.role !== "admin";
+          })
+        )
+          return fail(new ValidationError("Unexpected Plugin permission"));
         if (
           (message.type === "snapshot" || message.type === "update") &&
           message.records.gateways.some((g) => {
@@ -361,7 +389,7 @@ async function open(
         if (
           (message.type === "snapshot" || message.type === "update") &&
           message.records.objects?.some(
-            (file) => "attribution" in file !== (identity.kind === "interface"),
+            (file) => "attribution" in file !== (identity.kind !== "gateway"),
           )
         )
           return fail(new ValidationError("Unexpected Object view"));
@@ -438,6 +466,8 @@ async function open(
             tasks.clear();
             assets.clear();
             gateways.clear();
+            plugins.clear();
+            controls.clear();
             status = "live";
             apply(message.records);
             if (status === "live") change("live");
@@ -446,7 +476,12 @@ async function open(
             activityCount = message.activityCount;
             apply(message.records);
             if (message.lateReport)
-              lateReports.notify(message.lateReport.assetId, message.lateReport);
+              lateReports.notify(
+                "pluginId" in message.lateReport
+                  ? message.lateReport.pluginId
+                  : message.lateReport.assetId,
+                message.lateReport,
+              );
             return;
           default:
             pending.get(message.requestId)?.resolve(message);
@@ -463,6 +498,8 @@ async function open(
     const path = "/runs/" + snapshot.run + "/" + resource;
     const headers = new Headers();
     if (token) headers.set("Authorization", "Bearer " + token);
+    else if (identity.kind === "plugin" && snapshot.historyToken)
+      headers.set("Authorization", "Bearer " + snapshot.historyToken);
     else if ("key" in identity) headers.set("Authorization", "Bearer " + identity.key);
     else if (!resource.endsWith("/trail") && snapshot.historyToken)
       headers.set("Authorization", "Bearer " + snapshot.historyToken);
@@ -486,7 +523,7 @@ async function open(
       body.assetId !== assetId ||
       body.decisions.some((d) =>
         d.type === "reordered" || d.type === "cancelRequested"
-          ? "requestedBy" in d !== (identity.kind === "interface")
+          ? "requestedBy" in d !== (identity.kind !== "gateway")
           : d.type === "refused"
             ? identity.kind === "gateway" && "requestedBy" in d
             : d.type === "accepted" && (d.task.assetId !== assetId || !allowedTask(d.task)),
@@ -573,6 +610,8 @@ async function open(
       ...(objects.size && { objects: [...objects.values()] }),
       ...(features.size && { features: [...features.values()] }),
       ...(observations.size && { observations: [...observations.values()] }),
+      ...(controls.size && { pluginControls: [...controls.values()] }),
+      ...(plugins.size && { plugins: [...plugins.values()] }),
       gateways: [...gateways.values()],
       assets: [...assets.values()],
       tasks: [...tasks.values()],
@@ -645,6 +684,13 @@ async function open(
     task: (id: string) => tasks.get(id),
     watchTask: tasksChanged.watch,
     watchAsset: assetsChanged.watch,
+    get lastThread() {
+      return snapshot.lastThread;
+    },
+    plugin: (id: string) => plugins.get(id),
+    mayCommandAssets: (id: string) => controls.get(id)?.mayCommandAssets,
+    watchPluginControl: controlsChanged.watch,
+    watchPlugin: pluginsChanged.watch,
     watchGateway: gatewaysChanged.watch,
     watchManagement(callback: (message: Api["Management"]) => void) {
       management.add(callback);

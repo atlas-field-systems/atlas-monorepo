@@ -1,5 +1,5 @@
 import { regionFor, terrainRegion, validGeometry, type HeightAt } from "./regions.js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { access } from "./access.js";
 import {
   writeFileSync,
@@ -24,6 +24,12 @@ import {
   type Records,
   type Reply,
 } from "@atlas-field-systems/api";
+
+export const controlDenied = "May command Assets required";
+
+function credit(actor: Api["Contributor"]) {
+  return actor.kind === "interface" ? (actor.username ?? actor.id) : actor.id;
+}
 
 function unsupported(available: Availability, declared: Availability) {
   return available.find((command) => !declared.includes(command));
@@ -60,7 +66,7 @@ function applyCancellation(
     const updated: Task = {
       ...task,
       cancellation: {
-        requestedBy: actor.username ?? actor.id,
+        requestedBy: credit(actor),
         requestedAt: decidedAt,
         ...(confirmedBy && { confirmedBy, confirmedAt: decidedAt }),
       },
@@ -251,7 +257,7 @@ export function openRun(
   const next = db.prepare(
     "INSERT INTO counters VALUES (?,1) ON CONFLICT(kind) DO UPDATE SET last=last+1 RETURNING last",
   );
-  function id(kind: "G" | "A" | "T" | "M" | "F") {
+  function id(kind: "P" | "G" | "A" | "T" | "M" | "F") {
     return kind + String(next.get(kind)!.last);
   }
 
@@ -270,6 +276,15 @@ export function openRun(
   const activity: Api["ActivityEvent"][] = [];
   const devices = new Map<string, Api["Device"]>();
   const pendingManagement = new Map<string, Api["ManagementEvent"]>();
+  const openGrants = new Set<string>();
+  const control = (pluginId: string) => ({
+    pluginId,
+    mayCommandAssets: auth ? auth.mayCommandAssets(pluginId) : openGrants.has(pluginId),
+  });
+  const plugins = new Map<string, NonNullable<Records["plugins"]>[number]>();
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS installations(hash BLOB PRIMARY KEY, run TEXT NOT NULL, pluginId TEXT NOT NULL)",
+  );
   const gateways = new Map<string, GatewayRecord>();
   const history = new Map<
     string,
@@ -327,7 +342,12 @@ export function openRun(
       timeline.push(entry);
       features.set(entry.feature.id, timeline);
     }
+    if (entry.type === "pluginControl" && mode === "open") {
+      if (entry.mayCommandAssets) openGrants.add(entry.pluginId);
+      else openGrants.delete(entry.pluginId);
+    }
     if (entry.type === "started") {
+      for (const plugin of plugins.values()) plugin.contact.status = "no";
       for (const gateway of gateways.values()) gateway.contact.status = "no";
       for (const device of devices.values()) device.contact.status = "no";
       for (const timeline of history.values()) timeline.connections.push(entry);
@@ -341,6 +361,17 @@ export function openRun(
             contact: { status: "yes", lastContactAt: entry.decidedAt },
           });
         else devices.get(session.id)!.contact.status = "no";
+        return;
+      }
+      if (session.kind === "plugin") {
+        if (entry.type === "connected")
+          plugins.set(session.id, {
+            id: session.id,
+            name: session.name,
+            pluginJobTypes: [],
+            contact: { status: "yes", lastContactAt: entry.decidedAt },
+          });
+        else plugins.get(session.id)!.contact.status = "no";
         return;
       }
       const gateway = gateways.get(session.id) ?? {
@@ -412,7 +443,7 @@ export function openRun(
         type: entry.type,
         decidedAt: entry.decidedAt,
         targets: entry.targets,
-        requestedBy: entry.actor.username ?? entry.actor.id,
+        requestedBy: credit(entry.actor),
       });
     }
     if (entry.type === "reordered") {
@@ -422,7 +453,7 @@ export function openRun(
         type: entry.type,
         decidedAt: entry.decidedAt,
         wantedQueue: entry.wantedQueue,
-        requestedBy: entry.actor.username ?? entry.actor.id,
+        requestedBy: credit(entry.actor),
       });
     }
     if (entry.type === "taskRequested") {
@@ -445,7 +476,12 @@ export function openRun(
         reason,
         decidedAt,
         doItNow,
-        requestedBy: entry.actor.kind === "interface" ? entry.actor.username : undefined,
+        requestedBy:
+          entry.actor.kind === "plugin"
+            ? entry.actor.id
+            : entry.actor.kind === "interface"
+              ? entry.actor.username
+              : undefined,
       });
     }
     if (entry.type === "registered") {
@@ -517,16 +553,48 @@ export function openRun(
     if (session.kind === "gateway") connection(session.id, entry);
     else {
       append(entry);
-      publish({ gateways: [], assets: [] });
+      publish({
+        gateways: [],
+        assets: [],
+        plugins: session.kind === "plugin" ? [plugins.get(session.id)!] : undefined,
+      });
     }
   }
   function identify(
-    input: Api["GatewayConnect"] | Api["InterfaceSession"],
+    input:
+      | Api["GatewayConnect"]
+      | Api["InterfaceSession"]
+      | Api["PluginConnect"]
+      | { kind: "plugin"; name: string; pluginId?: string; keyId: string },
   ): Api["Session"] | "busy" | "unknown" {
     if (input.kind === "interface") {
       const actor = input;
       append({ type: "connected", actor, source: "core", decidedAt: now() });
       publish({ gateways: [], assets: [] });
+      return actor;
+    }
+    if (input.kind === "plugin") {
+      const hash =
+        "installationId" in input
+          ? createHash("sha256").update(input.installationId).digest()
+          : undefined;
+      const resume =
+        "installationId" in input
+          ? (db.prepare("SELECT pluginId FROM installations WHERE hash=? AND run=?").get(hash!, run)
+              ?.pluginId as string | undefined)
+          : input.pluginId;
+      if (resume && plugins.get(resume)?.contact.status === "yes") return "busy";
+      const actor = { kind: input.kind, name: input.name, id: resume ?? id("P") };
+      append({ type: "connected", actor, source: "core", decidedAt: now() });
+      if ("keyId" in input) auth!.bind(input.keyId, run, actor.id);
+      if (hash && !resume)
+        db.prepare("INSERT OR REPLACE INTO installations VALUES(?,?,?)").run(hash, run, actor.id);
+      publish({
+        gateways: [],
+        assets: [],
+        plugins: [plugins.get(actor.id)!],
+        pluginControls: [control(actor.id)],
+      });
       return actor;
     }
     const resume = input.previousRun && input.previousRun !== run ? undefined : input.gatewayId;
@@ -604,6 +672,59 @@ export function openRun(
       : { type: "accepted", requestId, managementId };
   }
 
+  function observe(
+    actor: Api["Observed"]["actor"],
+    measurement: Api["Observed"]["measurement"],
+    receivedAt: string,
+  ) {
+    const region = regionFor(measurement.location);
+    if (!region) return false;
+    append({
+      type: "observed",
+      source: measurement.sourceId,
+      actor,
+      measurement,
+      region,
+      receivedAt,
+    });
+    const { sourceId, thread, observedAt, sensor, location } = measurement;
+    const timeline = threads.get(sourceId + "." + thread)!;
+    const sighting = timeline.sightings.get(observedAt)!;
+    const share = () => {
+      if (timeline.latest === sighting)
+        publish({ gateways: [], assets: [], observations: [sighting] });
+      else
+        publish(
+          { gateways: [], assets: [] },
+          actor.kind === "plugin"
+            ? { pluginId: sourceId, ...sighting }
+            : { assetId: sourceId, ...sighting },
+        );
+    };
+    share();
+    if (
+      heightAt &&
+      location.form === "bearing" &&
+      ["camera", "thermal", "lidar", "radar", "human"].includes(sensor)
+    ) {
+      void terrainRegion(location, heightAt, terrain.signal).then((region) => {
+        if (!region || terrain.signal.aborted || timeline.sightings.get(observedAt) !== sighting)
+          return;
+        append({
+          type: "refined",
+          source: "core",
+          actor: "core",
+          sourceId,
+          thread,
+          observedAt,
+          region,
+          decidedAt: now(),
+        });
+        share();
+      });
+    }
+    return true;
+  }
   function request(
     actor: Api["Session"],
     message: Exclude<
@@ -618,6 +739,40 @@ export function openRun(
   ): Reply {
     const { requestId } = message;
     const refuse = (reason: string): Reply => ({ type: "refused", requestId, reason });
+    if (message.type === "observe") {
+      const { measurement, reportId } = message;
+      if (actor.kind !== "plugin" || measurement.sourceId !== actor.id)
+        return refuse("Observation source must match Plugin");
+      const receivedAt = now();
+      if (!observe(actor, measurement, receivedAt)) return refuse("Invalid Observation polygon");
+      const trace = {
+        run,
+        pluginId: actor.id,
+        reportId,
+        report: measurement.report,
+        measuredAt: measurement.observedAt,
+        receivedAt,
+      };
+      appendFileSync(join(data, "diagnostics.log"), JSON.stringify(trace) + "\n");
+      return { type: "accepted", requestId };
+    }
+    if (message.type === "setPluginControl") {
+      if (actor.kind !== "interface" || actor.role !== "admin") return refuse("Admin required");
+      const { pluginId, mayCommandAssets } = message;
+      if (!plugins.has(pluginId) || (auth && !auth.hasRegistration(pluginId)))
+        return refuse("Unknown or revoked Plugin");
+      append({
+        type: "pluginControl",
+        source: "core",
+        actor,
+        decidedAt: now(),
+        pluginId,
+        mayCommandAssets,
+      });
+      auth?.setPluginControl(pluginId, mayCommandAssets);
+      publish({ gateways: [], assets: [], pluginControls: [control(pluginId)] });
+      return { type: "accepted", requestId };
+    }
     if (message.type === "devices") {
       if (actor.kind !== "interface" || actor.role === "observer")
         return refuse("Operator required");
@@ -634,7 +789,7 @@ export function openRun(
       return refuse(reason);
     }
     if (message.type === "replaceFileNote" || message.type === "deleteFile") {
-      if (actor.kind !== "interface") return refuse("Interface required");
+      if (actor.kind === "gateway") return refuse("Interface or Plugin required");
       const { objectId } = message;
       const previous = objects.get(objectId);
       if (!previous || "deletedAt" in previous) return refuse("Unknown or deleted file");
@@ -654,7 +809,7 @@ export function openRun(
       message.type === "replaceFeature" ||
       message.type === "deleteFeature"
     ) {
-      if (actor.kind !== "interface") return refuse("Interface required");
+      if (actor.kind === "gateway") return refuse("Interface or Plugin required");
       if ("feature" in message && !validGeometry(message.feature.geometry))
         return refuse("Invalid feature geometry");
       const previous =
@@ -665,7 +820,7 @@ export function openRun(
       const identity = {
         id: previous?.id ?? id("M"),
         attribution: previous?.attribution ?? {
-          createdBy: actor.username ?? actor.id,
+          createdBy: credit(actor),
           createdAt: decidedAt,
         },
       };
@@ -682,8 +837,21 @@ export function openRun(
       publish({ gateways: [], assets: [], features: [entry.feature] });
       return { type: "accepted", requestId, featureId: identity.id };
     }
+    if (
+      actor.kind === "plugin" &&
+      !control(actor.id).mayCommandAssets &&
+      (message.type === "command" ||
+        message.type === "cancel" ||
+        message.type === "setting" ||
+        message.type === "reorder")
+    ) {
+      const reason = controlDenied;
+      if (message.type === "command")
+        refusedCommand(actor, message.assetId, message.action, reason, message.doItNow);
+      return refuse(reason);
+    }
     if (message.type === "cancel") {
-      if (actor.kind !== "interface") return refuse("Interface required");
+      if (actor.kind === "gateway") return refuse("Interface required");
       const task = tasks.get(message.taskId);
       if (!task || !unfinished(task)) return refuse("Unfinished Task required");
       if (task.execution.cancelRequested) return refuse("Cancellation already requested");
@@ -701,7 +869,7 @@ export function openRun(
       return { type: "accepted", requestId };
     }
     if (message.type === "reorder") {
-      if (actor.kind !== "interface") return refuse("Interface required");
+      if (actor.kind === "gateway") return refuse("Interface required");
       const { assetId, wantedQueue } = message;
       const asset = assets.get(assetId);
       if (!asset) return refuse("Unknown Asset");
@@ -716,7 +884,7 @@ export function openRun(
       return { type: "accepted", requestId };
     }
     if (message.type === "setting") {
-      if (actor.kind !== "interface") return refuse("Interface required");
+      if (actor.kind === "gateway") return refuse("Interface required");
       const { assetId, setting } = message;
       const asset = assets.get(assetId);
       if (!asset) return refuse("Unknown Asset");
@@ -740,10 +908,10 @@ export function openRun(
         refusedCommand(actor, assetId, action, reason, message.doItNow);
         return refuse(reason);
       };
-      if (actor.kind !== "interface") return reject("Interface required");
+      if (actor.kind === "gateway") return reject("Interface required");
       const asset = assets.get(assetId);
       if (!asset) return reject("Unknown Asset");
-      if (auth && !auth.hasGateway(history.get(assetId)!.registration.source))
+      if (auth && !auth.hasRegistration(history.get(assetId)!.registration.source))
         return reject("Gateway registration cannot accept new Tasks");
       if (!asset.description.commands.includes(action.command))
         return reject(`Command ${action.command} not declared`);
@@ -761,7 +929,7 @@ export function openRun(
         id: id("T"),
         assetId,
         action,
-        attribution: { createdBy: actor.username ?? actor.id, createdAt: decidedAt },
+        attribution: { createdBy: credit(actor), createdAt: decidedAt },
         execution: { state: "pending", eventTime: decidedAt, cancelRequested: false },
       };
       const targets = message.doItNow
@@ -938,43 +1106,7 @@ export function openRun(
       const receivedAt = now();
       if (measurement.report === "observation") {
         if (measurement.sourceId !== assetId) return refuse("Observation source must match Asset");
-        const region = regionFor(measurement.location);
-        if (!region) return refuse("Invalid Observation polygon");
-        append({ type: "observed", source: assetId, actor, measurement, region, receivedAt });
-        const { sourceId, thread, observedAt, sensor, location } = measurement;
-        const timeline = threads.get(sourceId + "." + thread)!;
-        const sighting = timeline.sightings.get(observedAt)!;
-        const share = () => {
-          if (timeline.latest === sighting)
-            publish({ gateways: [], assets: [], observations: [sighting] });
-          else publish({ gateways: [], assets: [] }, { assetId, ...sighting });
-        };
-        share();
-        if (
-          heightAt &&
-          location.form === "bearing" &&
-          ["camera", "thermal", "lidar", "radar", "human"].includes(sensor)
-        ) {
-          void terrainRegion(location, heightAt, terrain.signal).then((region) => {
-            if (
-              !region ||
-              terrain.signal.aborted ||
-              timeline.sightings.get(observedAt) !== sighting
-            )
-              return;
-            append({
-              type: "refined",
-              source: "core",
-              actor: "core",
-              sourceId,
-              thread,
-              observedAt,
-              region,
-              decidedAt: now(),
-            });
-            share();
-          });
-        }
+        if (!observe(actor, measurement, receivedAt)) return refuse("Invalid Observation polygon");
       } else {
         append({ type: "measured", source: assetId, actor, measurement, receivedAt });
         if (applyReport(asset, measurement)) publish({ gateways: [], assets: [asset] });
@@ -1052,6 +1184,7 @@ export function openRun(
     startedAt,
     connected: () => ({
       interfaces: [...devices.values()].filter((d) => d.contact.status === "yes").length,
+      plugins: [...plugins.values()].filter((p) => p.contact.status === "yes").length,
       gateways: [...gateways.values()].filter((g) => g.contact.status === "yes").length,
       assets: [...assets.values()].filter((a) => a.contact.status === "yes").length,
     }),
@@ -1083,10 +1216,20 @@ export function openRun(
         });
       }
     },
+    revoked(id: string) {
+      if (plugins.has(id)) publish({ gateways: [], assets: [], pluginControls: [control(id)] });
+    },
+    lastThread: (id: string) => lastThread.get(id) ?? 0,
     disconnect,
     heartbeat(session: Api["Session"]) {
       if (session.kind === "interface") {
         devices.get(session.id)!.contact.lastContactAt = now();
+        return;
+      }
+      if (session.kind === "plugin") {
+        const plugin = plugins.get(session.id)!;
+        plugin.contact.lastContactAt = now();
+        publish({ gateways: [], assets: [], plugins: [plugin] });
         return;
       }
       const gateway = gateways.get(session.id)!;
@@ -1120,12 +1263,12 @@ export function openRun(
         origin = { source: input.assetId, actor };
         createdBy = input.assetId;
       } else {
-        if (actor.role === "observer")
+        if (actor.kind === "interface" && actor.role === "observer")
           return { type: "refused", requestId, reason: "Operator required" };
         if (input.assetId)
           return { type: "refused", requestId, reason: "Registering Gateway required" };
         origin = { source: "core" as const, actor };
-        createdBy = actor.username ?? actor.id;
+        createdBy = credit(actor);
       }
       const decidedAt = now();
       const object = { id: id("F"), name, note, attribution: { createdAt: decidedAt, createdBy } };
@@ -1145,6 +1288,10 @@ export function openRun(
         features: Array.from(features.values(), (events) => events.at(-1)!.feature),
       }),
       ...(threads.size && { observations: Array.from(threads.values(), (t) => t.latest) }),
+      ...(plugins.size && {
+        plugins: [...plugins.values()],
+        pluginControls: [...plugins.keys()].map(control),
+      }),
       gateways: [...gateways.values()],
       assets: [...assets.values()],
       tasks: [...tasks.values()],

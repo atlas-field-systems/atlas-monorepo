@@ -308,7 +308,7 @@ test("A sandboxed tab reloads the same session, reconnects with a new ticket, an
   const tablet = await resume(url, "Tablet", await login(url, "admin", "browser secret"));
   t.after(tablet.close);
   const service = { type: "service", requestId: "service" };
-  const counts = { interfaces: 2, gateways: 1, assets: 0 };
+  const counts = { interfaces: 2, gateways: 1, plugins: 0, assets: 0 };
   assert.deepEqual((await tablet.request(service)).status.connected, counts);
   assert.deepEqual((await page.evaluate(() => desk.activity())).at(-1).actor, tablet.session);
   assert.equal(await page.evaluate(() => desk.outage), undefined);

@@ -5,23 +5,26 @@ import { fixture } from "./fixture.js";
 test("Core identifies incompatible versions and closes before registering a device", async (t) => {
   const { url } = await fixture(t).start();
   assert.match(url, /^https:\/\/127\.0\.0\.1:/);
-  for (const version of [0, 2, 1.5, "1"]) {
-    const socket = new WebSocket(url.replace("https", "wss"));
-    await once(socket, "open");
-    const closed = once(socket, "close");
-    socket.send(
-      JSON.stringify({
-        type: "connect",
-        kind: "interface",
-        deviceId: "desk",
-        name: "Desk",
-        version,
-      }),
-    );
-    const [event] = await once(socket, "message");
-    assert.deepEqual(JSON.parse(event.data), { type: "versionMismatch", version: 1 });
-    await closed;
-  }
+  for (const identity of [
+    { kind: "interface", deviceId: "desk" },
+    { kind: "plugin", installationId: "local" },
+  ])
+    for (const version of [0, 2, 1.5, "1"]) {
+      const socket = new WebSocket(url.replace("https", "wss"));
+      await once(socket, "open");
+      const closed = once(socket, "close");
+      socket.send(
+        JSON.stringify({
+          type: "connect",
+          ...identity,
+          name: "Desk",
+          version,
+        }),
+      );
+      const [event] = await once(socket, "message");
+      assert.deepEqual(JSON.parse(event.data), { type: "versionMismatch", version: 1 });
+      await closed;
+    }
 });
 
 test("A malformed measurement gets a matched refusal on a usable connection", async (t) => {

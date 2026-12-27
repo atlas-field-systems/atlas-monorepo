@@ -4,9 +4,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setDefaultCACertificates } from "node:tls";
 import { connect, login } from "@atlas-field-systems/client";
+import examples from "../../protocol/examples/observations.json" with { type: "json" };
 import { fixture } from "./fixture.js";
 
-test("Core and client each detect silence first for both roles in open and normal Runs", async (t) => {
+test("Core and client each detect silence first for all roles in open and normal Runs", async (t) => {
   const Original = globalThis.WebSocket;
   let wire;
   globalThis.WebSocket = class extends Original {
@@ -83,10 +84,41 @@ test("Core and client each detect silence first for both roles in open and norma
           availableCommands: [],
         },
       });
+      const plugin = await attach({
+        kind: "plugin",
+        name: "Search",
+        ...(mode === "open"
+          ? { installationId: direction }
+          : {
+              key: (
+                await admin.request({
+                  type: "createKey",
+                  kind: "plugin",
+                  label: name,
+                  requestId: name,
+                })
+              ).key,
+            }),
+      });
+      const pluginSocket = wire;
+      const sourceId = plugin.session.id;
+      const measurement = { ...examples[0], sourceId };
+      assert.equal(
+        (
+          await plugin.request({
+            type: "observe",
+            measurement,
+            requestId: "track",
+            reportId: "track",
+          })
+        ).type,
+        "accepted",
+      );
       const user = await desk(name);
       const outages = [];
       for (const [client, peer] of [
         [gateway, socket],
+        [plugin, pluginSocket],
         [user, wire],
       ]) {
         const session = client.session;
@@ -124,14 +156,22 @@ test("Core and client each detect silence first for both roles in open and norma
             });
             assert.equal(result.type, "accepted");
           }
+          if (client === plugin) {
+            assert.equal(client.observation(sourceId, 12).measurement.sourceId, sourceId);
+          }
           await live.promise;
+          if (client === plugin) {
+            assert.equal(client.lastThread, 12);
+            assert.equal(client.plugin(sourceId).contact.status, "yes");
+            assert.equal(client.picture().plugins.length, 2);
+          }
           assert.deepEqual(transitions, ["stale", "live"]);
           assert.deepEqual(client.session, session);
           if (client === user) {
             const missed = await client.activity(client.outage);
             assert.equal(client.outage.count, missed.length);
             assert.ok(client.outage.durationMs >= 990);
-            assert.ok(missed.some(e => e.type === "connected" && e.actor.id === session.id));
+            assert.ok(missed.some((e) => e.type === "connected" && e.actor.id === session.id));
           } else assert.equal(client.outage, undefined);
           const queue = client.asset(assetId).wantedQueue;
           assert.equal(queue.length, 1);
