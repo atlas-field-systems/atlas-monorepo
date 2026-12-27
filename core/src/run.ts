@@ -167,6 +167,7 @@ type TimedChange = Api["ActivityEvent"] | Api["WorkDecision"];
 
 function eventTime(change: TimedChange) {
   if (change.type === "measured") return change.measurement.measuredAt;
+  if (change.type === "jobReported") return change.job.execution.eventTime;
   if (change.type === "task") return change.update.eventTime;
   if (change.type === "queue") return change.queue.effectiveAt;
   return "decidedAt" in change ? change.decidedAt : change.receivedAt;
