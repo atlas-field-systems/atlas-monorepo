@@ -72,6 +72,18 @@ assert.equal(
   }),
   false,
 );
+// Derive diagnostic dispatch from the same branches used to validate requests.
+function requestChecks({ $ref }) {
+  const name = $ref.split("/").at(-1);
+  const schema = api.$defs[name];
+  const type = schema.properties?.type?.const ?? schema.oneOf?.[0].properties?.type?.const;
+  if (type) return [[type, "is" + name]];
+  return schema.oneOf.flatMap(requestChecks);
+}
+await writeFile(
+  "dist/request-checks.js",
+  "export default " + JSON.stringify(requestChecks({ $ref: "#/$defs/Request" })),
+);
 const names = Object.keys(api.$defs);
 const checks = Object.fromEntries(names.map((n) => ["is" + n, api.$id + "#/$defs/" + n]));
 await mkdir("dist", { recursive: true });

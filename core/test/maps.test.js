@@ -393,6 +393,13 @@ test("Only an Admin selects an area and everyone sees the same outline", async (
     assert.equal((await selectArea(reader)).type, "refused");
     readers.push(reader);
   }
+  await assert.rejects(
+    selectArea(admin, { ...outline, east: "private-value" }),
+    (error) =>
+      error instanceof ValidationError &&
+      /outline.east/.test(error.message) &&
+      !error.message.includes("private-value"),
+  );
   assert.equal((await selectArea(admin, { ...outline, east: outline.west })).type, "refused");
   assert.equal(admin.picture().area, undefined);
   const seen = readers.map((reader) => new Promise((resolve) => reader.watchArea(resolve)));
