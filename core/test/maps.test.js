@@ -77,7 +77,7 @@ test("Map credits are public to connections, provider keys and setup stay privat
   );
 });
 
-const vector = Uint8Array.from([26, 10, 10, 4, 114, 111, 97, 100, 18, 0, 120, 2]);
+const vector = Uint8Array.from([26, 17, 10, 4, 114, 111, 97, 100, 18, 7, 24, 1, 34, 3, 9, 2, 2, 120, 2]);
 test("OpenFreeMap follows TileJSON on a miss and shares cached vector bytes offline after Run turnover", async (t) => {
   const f = fixture(t);
   const requests = [];
@@ -717,4 +717,27 @@ test("Terrain retries invalid indexes and replaces a broken cached copy", async 
   assert.equal(await next.heightAt(point), 100.5);
   assert.equal(calls, 3);
   assert.deepEqual(JSON.parse(readFileSync(file)), { items: [] });
+});
+
+test("A successful HTML response cannot populate vector cache or finish an area", async (t) => {
+  const f = fixture(t);
+  const serve = await provider();
+  let invalid = true;
+  const mapFetch = (url) => invalid && url.endsWith(".pbf")
+    ? new Response("<html>unavailable</html>") : serve(url);
+  const { url } = await f.start(true, { mapFetch });
+  const admin = await connect(url, desk);
+  t.after(admin.close);
+  await assert.rejects(admin.vectorTile(0, 0, 0), /503/);
+  const folder = join(f.data, "maps/openfreemap/0/0");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "0.pbf"), "<html>unavailable</html>");
+  await selectArea(admin);
+  assert.equal((await untilArea(admin, "failed")).percent, 0);
+  assert.equal(existsSync(join(folder, "0.pbf")), false);
+  invalid = false;
+  await selectArea(admin);
+  assert.equal((await untilArea(admin, "ready")).percent, 100);
+  invalid = true;
+  assert.deepEqual(await admin.vectorTile(0, 0, 0), vector);
 });

@@ -200,7 +200,7 @@ test("Installed Core permits maintenance only between Runs", async (t) => {
   });
   const cache = join(config.data, "maps/openfreemap/0/0");
   mkdirSync(cache, { recursive: true });
-  const vector = Uint8Array.from([26, 10, 10, 4, 114, 111, 97, 100, 18, 0, 120, 2]);
+  const vector = Uint8Array.from([26, 17, 10, 4, 114, 111, 97, 100, 18, 7, 24, 1, 34, 3, 9, 2, 2, 120, 2]);
   writeFileSync(join(cache, "0.pbf"), vector);
   assert.deepEqual(await resumed.vectorTile(0, 0, 0), vector);
   const { objectId } = await resumed.upload(

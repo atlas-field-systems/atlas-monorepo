@@ -1,3 +1,5 @@
+import { VectorTile } from "@mapbox/vector-tile";
+import { PbfReader } from "pbf";
 import { plan, pyramid, type Outline } from "../area.js";
 import type { Cache, MapFetch } from "../cache.js";
 
@@ -10,6 +12,20 @@ export const tiles = {
     { name: "OpenStreetMap", url: "https://www.openstreetmap.org/copyright" },
   ],
 } as const;
+
+function validTile(bytes: Buffer) {
+  try {
+    const reader = new PbfReader(bytes);
+    const layers = Object.values(new VectorTile(reader).layers);
+    if (reader.pos !== bytes.length || !layers.length) return false;
+    // The decoder reads feature geometry lazily.
+    for (const layer of layers)
+      for (let i = 0; i < layer.length; i++) layer.feature(i).loadGeometry();
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function vectorSource(get: MapFetch) {
   const planet = "https://tiles.openfreemap.org/planet";
@@ -45,6 +61,6 @@ export function openFreeMap(get: MapFetch, cached: Cache) {
     info: tiles,
     plan: tilePlan,
     tile: (z: number, x: number, y: number) =>
-      cached(tiles.provider + "/" + z + "/" + x + "/" + y + ".pbf", () => vector(z, x, y)),
+      cached(tiles.provider + "/" + z + "/" + x + "/" + y + ".pbf", () => vector(z, x, y), validTile),
   };
 }
