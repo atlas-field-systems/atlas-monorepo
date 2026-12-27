@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { WebSocketServer } from "ws";
 import {
   connect,
+  login, logout, resume, AuthenticationError,
   TransportError,
   ValidationError,
   VersionError,
@@ -645,4 +646,50 @@ test("Losing live contact settles HTTPS writes even with stalled fetch or respon
   await back.promise;
   late.resolve(Response.json({ type: "accepted", requestId: "file", objectId: "F1" }));
   assert.equal(requests.length, 3);
+});
+
+test("Unreachable Core reports transport loss across sign-in and HTTPS reads", async (t) => {
+  const core = await fixture(t).start(false);
+  const desk = await connect(core.url, { kind: "interface", deviceId: "d", name: "Desk" });
+  t.after(desk.close);
+  await core.close();
+  for (const read of [
+    () => login(core.url, "admin", "password"),
+    () => logout(core.url, "token"),
+    () => desk.trail("A1"),
+    () => desk.workHistory("A1"),
+    () => desk.stateAt("A1", desk.run),
+    () => desk.featureHistory("M1"),
+    () => desk.sightings("A1", 1),
+    () => desk.activity(),
+    () => desk.download("F1"),
+    () => desk.jobResults("J1"),
+    () => desk.mapInfo(),
+    () => desk.mapProviders(),
+    () => desk.heightAt({ latitude: 0, longitude: 0 }),
+    () => desk.vectorTile(0, 0, 0),
+    () => desk.terrainTile(0, 0, 0),
+  ]) await assert.rejects(read(), TransportError);
+});
+
+test("Attributed reads need the live history token after disconnection", async (t) => {
+  const { url } = await fixture(t).start();
+  for (const identity of [
+    { kind: "interface", deviceId: "d", name: "Desk" },
+    { kind: "plugin", installationId: "p", name: "Worker" },
+  ]) {
+    const client = await connect(url, identity);
+    client.close();
+    for (const read of [
+      () => client.workHistory("A1"),
+      () => client.stateAt("A1", client.run),
+      () => client.featureHistory("M1"),
+    ]) await assert.rejects(read(), (e) => e instanceof TransportError && /Disconnected/.test(e.message));
+  }
+});
+
+test("Core rejecting a live ticket asks the Interface to sign in", async (t) => {
+  const url = await controlled(t, (socket) => socket.close(4001, "Invalid live ticket"),
+    (_, res) => res.end(JSON.stringify({ ticket: crypto.randomUUID() })));
+  await assert.rejects(resume(url, "Desk", "token"), AuthenticationError);
 });

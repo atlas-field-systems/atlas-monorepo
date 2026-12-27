@@ -76,8 +76,15 @@ function endpoint(url: string, path: string) {
   if (target.protocol !== "https:") throw new ValidationError("HTTPS required");
   return target;
 }
+async function fetchCore(url: URL, options: RequestInit) {
+  try {
+    return await fetch(url, options);
+  } catch {
+    throw new TransportError("Connection failed.");
+  }
+}
 async function post(url: string, path: string, token?: string, body?: Api["Login"]) {
-  const response = await fetch(endpoint(url, path), {
+  const response = await fetchCore(endpoint(url, path), {
     method: "POST",
     redirect: "error",
     headers: token ? { Authorization: "Bearer " + token } : { "Content-Type": "application/json" },
@@ -357,9 +364,11 @@ async function open(
           return fail(new ValidationError(event.reason || "Invalid Plugin registration"));
         if (token && event.code === 4001) forget(url, token);
         fail(
-          event.code === 4001 && "key" in identity
+          event.code === 4001
             ? new AuthenticationError(
-                identity.kind === "plugin" ? "Invalid Plugin key" : "Invalid Gateway key",
+                identity.kind === "interface"
+                  ? event.reason || "Sign in required"
+                  : identity.kind === "plugin" ? "Invalid Plugin key" : "Invalid Gateway key",
               )
             : event.code === 4009
               ? new ProgramBusy(event.reason)
@@ -532,7 +541,7 @@ async function open(
     attempt();
   });
   async function history(assetId: string, resource: string): Promise<unknown> {
-    return readRun("assets/" + encodeURIComponent(assetId) + "/" + resource);
+    return readRun("assets/" + encodeURIComponent(assetId) + "/" + resource, resource !== "trail");
   }
   async function postRun(
     resource: string,
@@ -584,14 +593,16 @@ async function open(
     else if ("key" in identity) headers.set("Authorization", "Bearer " + identity.key);
     else if (!resource.endsWith("/trail") && snapshot.historyToken)
       headers.set("Authorization", "Bearer " + snapshot.historyToken);
-    const response = await fetch(new URL(path, url), { headers });
+    const response = await fetchCore(new URL(path, url), { headers });
     if (!response.ok)
       throw new TransportError(
         (resource.startsWith("maps") ? "Map" : "History") + " HTTP " + response.status,
       );
     return response;
   }
-  async function readRun(resource: string): Promise<unknown> {
+  async function readRun(resource: string, attributed = false): Promise<unknown> {
+    if (attributed && snapshot.historyToken && status !== "live")
+      throw new TransportError("Disconnected");
     const response = await getRun(resource);
     try {
       return await response.json();
@@ -751,7 +762,7 @@ async function open(
       return reply;
     },
     async featureHistory(featureId: string) {
-      const body = await readRun("features/" + encodeURIComponent(featureId));
+      const body = await readRun("features/" + encodeURIComponent(featureId), true);
       if (
         !isFeatureHistory(body) ||
         body.run !== snapshot.run ||
