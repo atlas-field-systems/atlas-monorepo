@@ -298,9 +298,11 @@ test("Every Gateway sees operational work on both transports, only its owner rec
   };
   const fresh = await open({ kind: "gateway", name: "East" });
   const history = await desk.workHistory("A1");
+  const { requestedBy, ...refusal } = history[1];
+  assert.equal(requestedBy, deskId.deviceId);
   const expected = [
     { type: "accepted", task: operational, decidedAt: operational.createdAt },
-    history[1],
+    refusal,
   ];
   for (const gateway of [north, south, fresh]) {
     assert.deepEqual(gateway.picture().tasks, [operational]);
