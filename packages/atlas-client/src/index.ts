@@ -12,6 +12,7 @@ import {
   isConnect,
   isRequest,
   isRunInspected,
+  isManagementAccepted,
   isDevices,
   isServiceReply,
   isKeyCreated,
@@ -186,6 +187,7 @@ async function open(
   const gateways = new Map<string, GatewayRecord>();
   const assetsChanged = watches<Asset>();
   const gatewaysChanged = watches<GatewayRecord>();
+  const management = new Set<(message: Api["Management"]) => void>();
   const lateReports = watches<Api["LateReport"]>();
   function outstandingCancellations(assetId: string) {
     return [...tasks.values()]
@@ -316,6 +318,17 @@ async function open(
           return fail(new ValidationError("Unexpected activity"));
         if (
           (message.type === "snapshot" || message.type === "update") &&
+          message.records.gateways.some((g) => {
+            const session = message.type === "snapshot" ? message.session : snapshot.session;
+            return (
+              "fieldlink" in g &&
+              "settings" in g !== (session.kind === "interface" && session.role === "admin")
+            );
+          })
+        )
+          return fail(new ValidationError("Unexpected Gateway view"));
+        if (
+          (message.type === "snapshot" || message.type === "update") &&
           message.records.tasks?.some((task) => !allowedTask(task))
         )
           return fail(new ValidationError("Unexpected Task view"));
@@ -326,6 +339,11 @@ async function open(
             snapshot.mode !== "normal")
         )
           return fail(new ValidationError("Unexpected program key reply"));
+        if (
+          isManagementAccepted(message) &&
+          (snapshot.session.kind !== "interface" || snapshot.session.role !== "admin")
+        )
+          return fail(new ValidationError("Unexpected management acceptance"));
         if (isServiceReply(message) && identity.kind !== "interface")
           return fail(new ValidationError("Unexpected service status"));
         if (
@@ -341,6 +359,11 @@ async function open(
         )
           return fail(new ValidationError("Unexpected Run inspection"));
         switch (message.type) {
+          case "management":
+            if (identity.kind !== "gateway")
+              return fail(new ValidationError("Unexpected management"));
+            for (const listener of management) listener(message);
+            return;
           case "heartbeat":
             reset();
             peer.send(JSON.stringify({ type: "heartbeat" }));
@@ -468,7 +491,13 @@ async function open(
       if (range && range.run !== snapshot.run) throw new ValidationError("Different Run");
       const query = range ? "?after=" + range.after + "&through=" + range.through : "";
       const body = await readRun("activity" + query);
-      if (identity.kind !== "interface" || !isActivity(body) || body.run !== snapshot.run)
+      const { session } = snapshot;
+      if (
+        session.kind !== "interface" ||
+        !isActivity(body) ||
+        body.run !== snapshot.run ||
+        (session.role !== "admin" && body.events.some((event) => event.type === "management"))
+      )
         throw new ValidationError("Invalid activity");
       return body.events;
     },
@@ -502,6 +531,10 @@ async function open(
     watchTask: tasksChanged.watch,
     watchAsset: assetsChanged.watch,
     watchGateway: gatewaysChanged.watch,
+    watchManagement(callback: (message: Api["Management"]) => void) {
+      management.add(callback);
+      return () => management.delete(callback);
+    },
     watchLateReport: lateReports.watch,
     get session() {
       return snapshot.session;

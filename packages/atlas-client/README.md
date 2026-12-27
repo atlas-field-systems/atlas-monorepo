@@ -254,3 +254,44 @@ if ("status" in reply) console.log(reply.status)
 ```
 
 Save the summary to retrieve that exact interval while new work arrives. `desk.activity()` requests the whole active feed. `desk.activityCount` gives the latest count seen on the live connection. See [Core's range and metric definitions](../../core/README.md#review-activity-and-service-status).
+
+## Manage an online Gateway
+
+On the Gateway, register a listener for this connection's management instructions. Supply `applyLocally` in the Gateway. It returns the confirmed value for an edit, success alone for a restart or a failure with a reason. Only advertise nonsecret, remotely editable settings.
+
+```js
+const stop = gateway.watchManagement(async ({ managementId, action }) => {
+  const outcome = await applyLocally(action)
+  await gateway.request({ type: "managementResult", requestId: managementId, managementId, outcome })
+})
+await gateway.request({
+  type: "gatewayDetails", requestId: "details",
+  details: {
+    health: "healthy",
+    settings: {
+      diagnosticInterval: { description: "Diagnostic interval", value: 5, unit: "s", requiresRestart: false }
+    },
+    fieldlink: {
+      type: "ip",
+      diagnostics: { roundTripTime: { description: "Round trip", value: 18, unit: "ms" } },
+      settings: { listenPort: { description: "Incoming port", value: 7400, requiresRestart: true } }
+    }
+  }
+})
+```
+
+An Admin can request an edit or use `{ type: "restart", target: "fieldlink" }` as the action. Either action can target `gateway` or `fieldlink`. Read confirmed values through `gateway(id)` or `watchGateway`. Acceptance means Core relayed the request. Check activity again when its count advances for the final outcome.
+
+```js
+const reply = await admin.request({
+  type: "manageGateway", requestId: "interval", gatewayId: "G1",
+  action: { type: "edit", target: "gateway", setting: "diagnosticInterval", value: 10 }
+})
+if (reply.type === "accepted") {
+  const events = (await admin.activity()).filter(e =>
+    e.type === "management" && e.managementId === reply.managementId)
+  console.log(events.at(-1).outcome)
+}
+```
+
+Example outcomes are `{ status: "succeeded", value: 10 }`, `{ status: "succeeded" }` and `{ status: "failed", reason: "Port occupied" }`. A restart flag describes the setting. Restart requires its own request. Call `stop()` to remove the listener.

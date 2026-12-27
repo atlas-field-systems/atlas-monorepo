@@ -89,7 +89,7 @@
         }
       ]
     },
-    "GatewayRecord": {
+    "ConnectingGateway": {
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "name", "assetIds", "contact"],
@@ -387,6 +387,15 @@
         },
         {
           "$ref": "#/$defs/KeyRequest"
+        },
+        {
+          "$ref": "#/$defs/GatewayDetailsRequest"
+        },
+        {
+          "$ref": "#/$defs/ManageGatewayRequest"
+        },
+        {
+          "$ref": "#/$defs/ManagementResultRequest"
         }
       ]
     },
@@ -456,6 +465,9 @@
         },
         {
           "$ref": "#/$defs/KeyList"
+        },
+        {
+          "$ref": "#/$defs/ManagementAccepted"
         }
       ]
     },
@@ -475,6 +487,9 @@
         },
         {
           "$ref": "#/$defs/Heartbeat"
+        },
+        {
+          "$ref": "#/$defs/Management"
         }
       ]
     },
@@ -649,6 +664,12 @@
         },
         {
           "$ref": "#/$defs/HandedOff"
+        },
+        {
+          "$ref": "#/$defs/GatewayDetailsReceived"
+        },
+        {
+          "$ref": "#/$defs/ManagementEvent"
         }
       ]
     },
@@ -2322,6 +2343,12 @@
         },
         {
           "$ref": "#/$defs/HandedOff"
+        },
+        {
+          "$ref": "#/$defs/ManagementEvent"
+        },
+        {
+          "$ref": "#/$defs/ManagementSummary"
         }
       ]
     },
@@ -2425,6 +2452,348 @@
         "totalBytes": {
           "type": "integer",
           "minimum": 0
+        }
+      }
+    },
+    "GatewayRecord": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ConnectingGateway"
+        },
+        {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway"
+        },
+        {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GatewayAdmin"
+        }
+      ]
+    },
+    "GatewayDetails": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["health", "fieldlink", "settings"],
+      "properties": {
+        "health": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/health"
+        },
+        "fieldlink": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GatewayAdmin/properties/fieldlink"
+        },
+        "settings": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GatewayAdmin/properties/settings"
+        }
+      }
+    },
+    "GatewayDetailsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "details"],
+      "properties": {
+        "type": {
+          "const": "gatewayDetails"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "details": {
+          "$ref": "#/$defs/GatewayDetails"
+        }
+      }
+    },
+    "GatewayDetailsReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "receivedAt", "details"],
+      "properties": {
+        "type": {
+          "const": "gatewayDetails"
+        },
+        "source": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/id"
+        },
+        "actor": {
+          "$ref": "#/$defs/GatewaySession"
+        },
+        "receivedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "details": {
+          "$ref": "#/$defs/GatewayDetails"
+        }
+      }
+    },
+    "ManagementId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "ManagementAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "target", "setting", "value"],
+          "properties": {
+            "type": {
+              "const": "edit"
+            },
+            "target": {
+              "enum": ["gateway", "fieldlink"]
+            },
+            "setting": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text"
+            },
+            "value": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Value"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "target"],
+          "properties": {
+            "type": {
+              "const": "restart"
+            },
+            "target": {
+              "enum": ["gateway", "fieldlink"]
+            }
+          }
+        }
+      ]
+    },
+    "ManageGatewayRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "gatewayId", "action"],
+      "properties": {
+        "type": {
+          "const": "manageGateway"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "gatewayId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/id"
+        },
+        "action": {
+          "$ref": "#/$defs/ManagementAction"
+        }
+      }
+    },
+    "ManagementAccepted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "managementId"],
+      "properties": {
+        "type": {
+          "const": "accepted"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "managementId": {
+          "$ref": "#/$defs/ManagementId"
+        }
+      }
+    },
+    "Management": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "managementId", "action"],
+      "properties": {
+        "type": {
+          "const": "management"
+        },
+        "managementId": {
+          "$ref": "#/$defs/ManagementId"
+        },
+        "action": {
+          "$ref": "#/$defs/ManagementAction"
+        }
+      }
+    },
+    "ManagementResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "value"],
+          "properties": {
+            "status": {
+              "const": "succeeded"
+            },
+            "value": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Value"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status"],
+          "properties": {
+            "status": {
+              "const": "succeeded"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "reason"],
+          "properties": {
+            "status": {
+              "const": "failed"
+            },
+            "reason": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+              "type": "string",
+              "pattern": "\\S"
+            }
+          }
+        }
+      ]
+    },
+    "ManagementResultRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "managementId", "outcome"],
+      "properties": {
+        "type": {
+          "const": "managementResult"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "managementId": {
+          "$ref": "#/$defs/ManagementId"
+        },
+        "outcome": {
+          "$ref": "#/$defs/ManagementResult"
+        }
+      }
+    },
+    "ManagementEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "source",
+        "actor",
+        "decidedAt",
+        "gatewayId",
+        "managementId",
+        "action",
+        "outcome"
+      ],
+      "properties": {
+        "type": {
+          "const": "management"
+        },
+        "source": {
+          "oneOf": [
+            {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/id"
+            },
+            {
+              "const": "core"
+            }
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Session"
+        },
+        "decidedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "gatewayId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/id"
+        },
+        "managementId": {
+          "$ref": "#/$defs/ManagementId"
+        },
+        "action": {
+          "$ref": "#/$defs/ManagementAction"
+        },
+        "outcome": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ManagementResult"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["status"],
+              "properties": {
+                "status": {
+                  "const": "relayed"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["status", "reason"],
+              "properties": {
+                "status": {
+                  "enum": ["refused", "unknown"]
+                },
+                "reason": {
+                  "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+                  "type": "string",
+                  "pattern": "\\S"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "ManagementSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "source",
+        "actor",
+        "decidedAt",
+        "gatewayId",
+        "operation",
+        "target",
+        "status"
+      ],
+      "properties": {
+        "type": {
+          "const": "managementSummary"
+        },
+        "source": {
+          "oneOf": [
+            {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/id"
+            },
+            {
+              "const": "core"
+            }
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Session"
+        },
+        "decidedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "gatewayId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/id"
+        },
+        "operation": {
+          "enum": ["edit", "restart"]
+        },
+        "target": {
+          "enum": ["gateway", "fieldlink"]
+        },
+        "status": {
+          "enum": ["relayed", "refused", "failed", "succeeded", "unknown"]
         }
       }
     }

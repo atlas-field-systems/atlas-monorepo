@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { access } from "./access.js";
 import { appendFileSync, mkdirSync, renameSync, readdirSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
@@ -250,6 +251,7 @@ export function openRun(
   const handedOff = new Set<string>();
   const activity: Api["ActivityEvent"][] = [];
   const devices = new Map<string, Api["Device"]>();
+  const pendingManagement = new Map<string, Api["ManagementEvent"]>();
   const gateways = new Map<string, GatewayRecord>();
   const history = new Map<
     string,
@@ -312,6 +314,20 @@ export function openRun(
       gateways.set(session.id, gateway);
       for (const id of gateway.assetIds) history.get(id)!.connections.push(entry);
     }
+    if (entry.type === "management") {
+      const { action, outcome, managementId, gatewayId } = entry;
+      if (outcome.status === "relayed") pendingManagement.set(managementId, entry);
+      else pendingManagement.delete(managementId);
+      if (action.type === "edit" && "value" in outcome) {
+        const setting = editable(gatewayId, action)!;
+        setting.value = outcome.value;
+      }
+    }
+    if (entry.type === "gatewayDetails")
+      gateways.set(entry.source, {
+        ...gateways.get(entry.source)!,
+        ...structuredClone(entry.details),
+      });
     if (entry.type === "health") gateways.get(entry.source)!.health = entry.health;
     if (entry.type === "contact") history.get(entry.source)!.verdict = { status: entry.status };
     if (entry.type === "settingRequested") history.get(entry.assetId)!.changes.push(entry);
@@ -421,6 +437,7 @@ export function openRun(
   }
   const auth = mode === "normal" ? access(db, clock, initialAdmin) : undefined;
   append({ type: "started", mode, source: "core", actor: "core", decidedAt: startedAt });
+  interruptManagement("Core restarted");
   for (const id of history.keys()) {
     const restored = assetAt(id)!;
     assets.set(id, restored.asset);
@@ -439,7 +456,14 @@ export function openRun(
     });
     publish({ gateways: [gateway], assets: affected });
   }
+  function interruptManagement(reason: string, gatewayId?: string) {
+    for (const pending of pendingManagement.values()) {
+      if (gatewayId && pending.gatewayId !== gatewayId) continue;
+      append({ ...pending, decidedAt: now(), outcome: { status: "unknown", reason } });
+    }
+  }
   function disconnect(session: Api["Session"], actor: Api["Disconnected"]["actor"] = "core") {
+    if (session.kind === "gateway") interruptManagement("Gateway disconnected", session.id);
     const entry: Api["Disconnected"] = {
       type: "disconnected",
       source: "core",
@@ -499,10 +523,49 @@ export function openRun(
       unfinished: structuredClone([...tasks.values()].filter(unfinished)),
     };
   }
+  function editable(id: string, action: Api["ManagementAction"]) {
+    const gateway = gateways.get(id);
+    if (!gateway || !("settings" in gateway) || action.type !== "edit") return;
+    const settings = action.target === "gateway" ? gateway.settings : gateway.fieldlink.settings;
+    if (Object.hasOwn(settings, action.setting)) return settings[action.setting];
+  }
+
+  function manage(
+    actor: Api["Session"],
+    message: Api["ManageGatewayRequest"],
+    online: boolean,
+  ): Api["ManagementAccepted"] | Api["Refused"] {
+    const { gatewayId, action, requestId } = message;
+    let reason;
+    if (actor.kind !== "interface" || actor.role !== "admin") reason = "Admin required";
+    else if (!online) reason = "Gateway offline";
+    else if (action.type === "edit") {
+      const setting = editable(gatewayId, action);
+      if (!setting) reason = "Unknown setting";
+      else if (typeof setting.value !== typeof action.value) reason = "Invalid setting type";
+    }
+    const managementId = randomUUID();
+    append({
+      type: "management",
+      actor,
+      gatewayId,
+      managementId,
+      action,
+      source: "core",
+      decidedAt: now(),
+      outcome: reason ? { status: "refused", reason } : { status: "relayed" },
+    });
+    publish({ gateways: [], assets: [] });
+    return reason
+      ? { type: "refused", requestId, reason }
+      : { type: "accepted", requestId, managementId };
+  }
+
   function request(
     actor: Api["Session"],
     message: Exclude<
       Api["Request"],
+      | Api["ManageGatewayRequest"]
       | Api["KeyRequest"]
       | Api["ServiceRequest"]
       | Api["EndRunRequest"]
@@ -629,6 +692,27 @@ export function openRun(
     if (actor.kind !== "gateway") return refuse("Gateway required");
 
     const gateway = gateways.get(actor.id)!;
+    if (message.type === "managementResult") {
+      const { managementId, outcome } = message;
+      const pending = pendingManagement.get(managementId);
+      if (!pending || pending.gatewayId !== actor.id) return refuse("Unknown management request");
+      if (outcome.status === "succeeded") {
+        if (pending.action.type === "edit") {
+          const setting = editable(actor.id, pending.action);
+          if (!setting || !("value" in outcome) || typeof outcome.value !== typeof setting.value)
+            return refuse("Expected a confirmed value matching the setting");
+        } else if ("value" in outcome) return refuse("Restart has no setting value");
+      }
+      append({ ...pending, outcome, source: actor.id, decidedAt: now() });
+      publish({ gateways: "value" in outcome ? [gateway] : [], assets: [] });
+      return { type: "accepted", requestId };
+    }
+    if (message.type === "gatewayDetails") {
+      const { details } = message;
+      append({ type: "gatewayDetails", source: actor.id, actor, details, receivedAt: now() });
+      publish({ gateways: [gateways.get(actor.id)!], assets: [] });
+      return { type: "accepted", requestId };
+    }
     if (message.type === "health") {
       const { health } = message;
       if (gateway.health !== health) {
@@ -836,10 +920,12 @@ export function openRun(
       assets: [...assets.values()].filter((a) => a.contact.status === "yes").length,
     }),
     identify,
+    manage,
     inspectRun,
     archive(actor: Api["Ended"]["actor"], stop: boolean) {
       const folder = join(data, "archives", run);
       mkdirSync(folder, { recursive: true });
+      interruptManagement("Run ended");
       append({ type: "ended", source: "core", actor, decidedAt: now(), stop });
       renameSync(uploads, join(folder, "uploads"));
       renameSync(path, join(folder, run + ".jsonl"));

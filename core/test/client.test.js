@@ -472,3 +472,64 @@ test("A Gateway client rejects Interface presence replies", async (t) => {
   await assert.rejects(gateway.request({ type: "devices", requestId: "devices" }), TransportError);
   assert.equal(gateway.status(), "closed");
 });
+
+test("An Operator client rejects Admin activity and Gateway settings on both transports", async (t) => {
+  const run = "2026-12-25T10:00:01.000Z";
+  const actor = { kind: "interface", id: "west", name: "Desk", role: "admin" };
+  const event = {
+    type: "management",
+    source: "core",
+    actor,
+    gatewayId: "G1",
+    decidedAt: run,
+    managementId: "bc792929-a88f-42af-8b14-f2f74680aa99",
+    action: { type: "edit", target: "gateway", setting: "diagnosticInterval", value: 9 },
+    outcome: { status: "relayed" },
+  };
+  let peer;
+  const url = await controlled(
+    t,
+    (socket) => {
+      peer = socket;
+      welcome(socket, { ...actor, role: "operator" });
+    },
+    (_, res) => res.end(JSON.stringify({ run, events: [event] })),
+  );
+  const viewer = await connect(url, { kind: "interface", name: "Desk", deviceId: "west" });
+  t.after(viewer.close);
+  await assert.rejects(viewer.activity(), ValidationError);
+  const status = new Promise((resolve) => viewer.watchStatus(resolve));
+  const { default: gateway } = await import("../../protocol/examples/gateway.json", {
+    with: { type: "json" },
+  });
+  peer.send(JSON.stringify({ type: "update", records: { assets: [], gateways: [gateway] } }));
+  assert.equal(await status, "closed");
+  assert.equal(viewer.gateway("G1"), undefined);
+});
+
+test("A Gateway client rejects an Admin management acceptance", async (t) => {
+  const url = await controlled(t, (socket) => {
+    welcome(socket, { kind: "gateway", id: "G1", name: "North" });
+    socket.once("message", () =>
+      socket.send(
+        JSON.stringify({
+          type: "accepted",
+          requestId: "edit",
+          managementId: "cc8c526c-ed7b-42f4-adde-67ffb52d98e5",
+        }),
+      ),
+    );
+  });
+  const gateway = await connect(url, { kind: "gateway", name: "North" });
+  t.after(gateway.close);
+  await assert.rejects(
+    gateway.request({
+      type: "manageGateway",
+      requestId: "edit",
+      gatewayId: "G1",
+      action: { type: "restart", target: "gateway" },
+    }),
+    TransportError,
+  );
+  assert.equal(gateway.status(), "closed");
+});

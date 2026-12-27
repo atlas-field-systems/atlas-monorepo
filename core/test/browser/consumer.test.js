@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
 import { connect, login, resume } from "@atlas-field-systems/client";
+import example from "../../../protocol/examples/gateway.json" with { type: "json" };
 import { fixture } from "../fixture.js";
 
 test("A sandboxed browser follows late fixes, queue confirmation and atomic replacement", async (t) => {
@@ -373,6 +374,43 @@ test("A sandboxed tab reloads the same session, reconnects with a new ticket, an
   assert.equal(restored.devices[0].contact.status, "yes");
   const listed = await page.evaluate(() => desk.request({ type: "listKeys", requestId: "keys" }));
   assert.deepEqual(listed.keys, [issued.metadata]);
+  const { fieldlink, settings, health } = example;
+  await gateway.request({
+    type: "gatewayDetails",
+    requestId: "details",
+    details: { fieldlink, settings, health },
+  });
+  const delivery = new Promise((resolve) => gateway.watchManagement(resolve));
+  const action = { type: "edit", target: "gateway", setting: "diagnosticInterval", value: 9 };
+  const { managementId } = await page.evaluate(
+    (action) =>
+      desk.request({ type: "manageGateway", requestId: "change", gatewayId: "G1", action }),
+    action,
+  );
+  assert.deepEqual(await delivery, { type: "management", managementId, action });
+  assert.deepEqual(await page.evaluate(() => desk.gateway("G1").settings), settings);
+  await page.evaluate(() => {
+    window.changed = new Promise((resolve) =>
+      desk.watchGateway("G1", (g) => {
+        if (g.settings.diagnosticInterval.value === 8) resolve(g);
+      }),
+    );
+  });
+  await gateway.request({
+    type: "managementResult",
+    requestId: "confirmed",
+    managementId,
+    outcome: { status: "succeeded", value: 8 },
+  });
+  const confirmed = await page.evaluate(() => window.changed);
+  assert.deepEqual(confirmed.settings.diagnosticInterval, {
+    ...settings.diagnosticInterval,
+    value: 8,
+  });
+  assert.deepEqual(confirmed.fieldlink, fieldlink);
+  const outcome = await page.evaluate(async () => (await desk.activity()).at(-1));
+  assert.deepEqual(outcome.actor, before);
+  assert.equal(outcome.outcome.value, 8);
   const closed = new Promise((resolve) => gateway.watchStatus(resolve));
   const reply = await page.evaluate(
     (keyId) => desk.request({ type: "revokeKey", keyId, requestId: "delete" }),

@@ -138,7 +138,7 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
       for (const [key, session] of sessions) if (session.id === id) return revoke(key);
       return false;
     },
-    authenticated: (authorization: string) => sessions.has(authorization),
+    authenticated: (authorization: string) => sessions.get(authorization),
     issue(authorization: string) {
       const ticket = randomUUID();
       const now = clock().getTime();

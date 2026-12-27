@@ -48,6 +48,21 @@ function attemptedAction(input: unknown) {
   if (isAttemptedAction(name)) return name;
 }
 
+function activitySummary(event: Api["ActivityEvent"]): Api["ActivityEvent"] {
+  if (event.type !== "management") return event;
+  const { source, actor, decidedAt, gatewayId, action, outcome } = event;
+  return {
+    type: "managementSummary",
+    source,
+    actor,
+    decidedAt,
+    gatewayId,
+    operation: action.type,
+    target: action.target,
+    status: outcome.status,
+  };
+}
+
 function operationalTask(task: Api["TaskRecord"]): Api["OperationalTask"] {
   return {
     id: task.id,
@@ -126,15 +141,17 @@ function operationalDecision(decision: Api["WorkDecision"]): Api["WorkDecision"]
   }
 }
 function view(session: Api["Session"], records: Api["Records"]): Api["Records"] {
-  if (session.kind === "interface") return records;
+  if (session.kind === "interface" && session.role === "admin") return records;
+  const gateways = records.gateways.map((gateway) => {
+    const { id, name, assetIds, contact, health } = gateway;
+    const shared = { id, name, assetIds, contact };
+    if (!("fieldlink" in gateway)) return { ...shared, health };
+    const { type, diagnostics } = gateway.fieldlink;
+    return { ...shared, health: gateway.health, fieldlink: { type, diagnostics } };
+  });
+  if (session.kind === "interface") return { ...records, gateways };
   return {
-    gateways: records.gateways.map(({ id, name, assetIds, contact, health }) => ({
-      id,
-      name,
-      assetIds,
-      contact,
-      health,
-    })),
+    gateways,
     assets: records.assets.map(operationalAsset),
     tasks: records.tasks?.map(operationalTask),
   };
@@ -311,7 +328,11 @@ export async function startCore(options: Options) {
         through > state.activityCount
       )
         return res.writeHead(400).end();
-      const body = { run: state.run, events: state.activity(after, through) };
+      const events = state.activity(after, through);
+      const body = {
+        run: state.run,
+        events: signedIn && signedIn.role !== "admin" ? events.map(activitySummary) : events,
+      };
       if (!isActivity(body)) return res.writeHead(500).end();
       return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(body));
     }
@@ -434,6 +455,22 @@ export async function startCore(options: Options) {
         silence.refresh();
         state.heartbeat(session);
       } else if (isRequest(input)) {
+        if (input.type === "manageGateway") {
+          const target = [...ready].find(
+            ([peer, user]) =>
+              user.kind === "gateway" &&
+              user.id === input.gatewayId &&
+              peer.readyState === peer.OPEN,
+          );
+          const reply = state.manage(session, input, !!target);
+          if (target && reply.type === "accepted")
+            send(target[0], {
+              type: "management",
+              managementId: reply.managementId,
+              action: input.action,
+            });
+          return send(socket, reply);
+        }
         if (input.type === "service") {
           const { requestId } = input;
           if (session.kind !== "interface")
