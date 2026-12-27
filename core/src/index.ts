@@ -536,7 +536,7 @@ export async function startCore(options: Options) {
         return res.writeHead(400).end();
       try {
         const bytes = await (kind === "tiles" ? maps.vectorTile : maps.terrainTile)(z, x, y);
-        if (!bytes.length && kind === "terrain") return res.writeHead(404).end();
+        if (bytes === undefined) return res.writeHead(404).end();
         return res
           .writeHead(200, {
             "Content-Type": kind === "terrain" ? "image/png" : "application/vnd.mapbox-vector-tile",

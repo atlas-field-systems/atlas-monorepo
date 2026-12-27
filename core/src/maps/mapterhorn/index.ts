@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { heights } from "./heights.js";
 import { plan, pyramid, range, type Outline } from "../area.js";
 import sharp from "sharp";
 import { glo30Mask } from "./coverage.js";
@@ -10,7 +13,7 @@ export const terrain = {
   credits: [{ name: "© Mapterhorn", url: "https://mapterhorn.com/attribution" }],
 } as const;
 
-export function mapterhorn(get: MapFetch, cached: Cache) {
+function elevationSource(get: MapFetch, cached: Cache) {
   const correction = geoid(get, cached);
   return async (z: number, x: number, y: number) => {
     const response = await get("https://tiles.mapterhorn.com/" + z + "/" + x + "/" + y + ".webp");
@@ -52,7 +55,7 @@ type Archive = {
   max_lat: number;
   max_zoom: number;
 };
-export function detail(get: MapFetch, cached: Cache) {
+function detail(get: MapFetch, cached: Cache) {
   let archives: Archive[] | undefined;
   async function index() {
     if (!archives) {
@@ -122,4 +125,23 @@ function disjoint(ranges: ReturnType<typeof range>[]) {
     }
   }
   return result;
+}
+
+export function mapterhorn(get: MapFetch, cached: Cache, root: string) {
+  const { at, terrainPlan } = detail(get, cached);
+  const elevation = elevationSource(get, cached);
+  const path = (z: number, x: number, y: number) =>
+    terrain.provider + "/" + z + "/" + x + "/" + y + ".png";
+  const stored = (z: number, x: number, y: number) => readFile(join(root, path(z, x, y)));
+  const load = (z: number, x: number, y: number) =>
+    cached(path(z, x, y), () => elevation(z, x, y));
+  return {
+    info: terrain,
+    plan: terrainPlan,
+    heightAt: heights(at, load, stored),
+    async tile(z: number, x: number, y: number) {
+      const bytes = await load(z, x, y);
+      return bytes.length ? bytes : undefined;
+    },
+  };
 }

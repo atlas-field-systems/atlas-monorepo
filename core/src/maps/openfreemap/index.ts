@@ -1,5 +1,5 @@
 import { plan, pyramid, type Outline } from "../area.js";
-import type { MapFetch } from "../cache.js";
+import type { Cache, MapFetch } from "../cache.js";
 
 export const tiles = {
   provider: "openfreemap",
@@ -11,7 +11,7 @@ export const tiles = {
   ],
 } as const;
 
-export function openFreeMap(get: MapFetch) {
+function vectorSource(get: MapFetch) {
   const planet = "https://tiles.openfreemap.org/planet";
   let template: string | undefined;
   return async (z: number, x: number, y: number) => {
@@ -35,6 +35,16 @@ export function openFreeMap(get: MapFetch) {
   };
 }
 
-export function tilePlan(outline: Outline) {
+function tilePlan(outline: Outline) {
   return plan(pyramid(outline, tiles.maxZoom), 3000);
+}
+
+export function openFreeMap(get: MapFetch, cached: Cache) {
+  const vector = vectorSource(get);
+  return {
+    info: tiles,
+    plan: tilePlan,
+    tile: (z: number, x: number, y: number) =>
+      cached(tiles.provider + "/" + z + "/" + x + "/" + y + ".pbf", () => vector(z, x, y)),
+  };
 }
