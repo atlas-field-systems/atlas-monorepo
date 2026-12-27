@@ -661,3 +661,325 @@ test("Core refuses blank failures on the wire and accepts a correction on the sa
   assert.equal((await exchange(execution("T1", "failed", 11, "obstacle"))).type, "accepted");
   assert.equal(entries().at(-1).update.reason, "obstacle");
 });
+
+async function disconnectOwner(desk, gateway) {
+  const down = new Promise((resolve) => {
+    const stop = desk.watchGateway(gateway.session.id, (record) => {
+      if (record.contact.status === "no") {
+        stop();
+        resolve();
+      }
+    });
+  });
+  gateway.close();
+  await down;
+}
+
+function cancel(taskId) {
+  return { type: "cancel", requestId: "stop", taskId };
+}
+
+test("Only work never sent to its owner is cancelled by Core, even with another Gateway online", async (t) => {
+  const { north, desk, open, entries } = await setup(t);
+  const other = await open({ kind: "gateway", name: "Other" });
+  const operator = await open({ ...deskId, deviceId: "stop-device" });
+  const down = changed(desk);
+  north.close();
+  await down;
+  await desk.request(command({ command: "land" }));
+  const accepted = desk.task("T1");
+  assert.equal((await other.request(cancel("T1"))).type, "refused");
+  assert.equal((await operator.request(cancel("T1"))).type, "accepted");
+  const entry = entries().at(-1);
+  assert.equal(entry.type, "cancelRequested");
+  assert.deepEqual(entry.actor, operator.session);
+  assert.deepEqual(entry.targets, [{ taskId: "T1", confirmedBy: "core" }]);
+  const at = entry.decidedAt;
+  const task = operator.task("T1");
+  assert.deepEqual(task.execution, { state: "cancelled", eventTime: at, cancelRequested: false });
+  assert.deepEqual(task.cancellation, {
+    requestedBy: "stop-device",
+    requestedAt: at,
+    confirmedBy: "core",
+    confirmedAt: at,
+  });
+  assert.deepEqual((await operator.stateAt("A1", at)).tasks, [task]);
+  assert.deepEqual((await operator.stateAt("A1", accepted.attribution.createdAt)).tasks, [
+    accepted,
+  ]);
+  const history = await operator.workHistory("A1");
+  assert.deepEqual(history[0].task, accepted);
+  assert.deepEqual(history[1], {
+    type: "cancelRequested",
+    requestedBy: "stop-device",
+    decidedAt: at,
+    targets: entry.targets,
+  });
+  const back = await open({ ...northId, gatewayId: "G1" });
+  assert.deepEqual(back.delivery("A1"), { tasks: [], requestedSettings: {} });
+  assert.equal(back.task("T1").cancellation.confirmedBy, "core");
+  for (const gateway of [back, other]) {
+    const views = [
+      gateway.picture(),
+      await gateway.workHistory("A1"),
+      await gateway.stateAt("A1", at),
+    ];
+    assert.doesNotMatch(JSON.stringify(views), /secret-device|stop-device|requestedBy|attribution/);
+  }
+  assert.equal((await operator.request(cancel("T1"))).type, "refused");
+});
+
+function confirmUnsent(taskId) {
+  return { type: "confirmUnsent", requestId: "drop", assetId: "A1", taskId };
+}
+
+test("A pending Task sent by update or snapshot survives disconnect until its Gateway confirms no Fieldlink handoff", async (t) => {
+  const { north, desk, open, entries } = await setup(t);
+  const other = await open({ kind: "gateway", name: "Other" });
+  await desk.request(command({ command: "land" }));
+  assert.equal((await north.request(confirmUnsent("T1"))).type, "refused");
+  await disconnectOwner(desk, north);
+  await desk.request(command({ command: "land" }));
+  await desk.request(cancel("T1"));
+  assert.equal(desk.task("T1").execution.state, "pending");
+  assert.equal(desk.task("T1").execution.cancelRequested, true);
+  const back = await open({ ...northId, gatewayId: "G1" });
+  assert.deepEqual(back.delivery("A1").cancellations, ["T1"]);
+  await disconnectOwner(desk, back);
+  await desk.request(cancel("T2"));
+  const pending = desk.task("T2");
+  assert.deepEqual(desk.outstandingCancellations("A1"), ["T1", "T2"]);
+  assert.deepEqual((await desk.stateAt("A1", pending.cancellation.requestedAt)).tasks[1], pending);
+  const owner = await open({ ...northId, gatewayId: "G1" });
+  assert.deepEqual(owner.delivery("A1").cancellations, ["T1", "T2"]);
+  assert.equal((await desk.request(confirmUnsent("T2"))).type, "refused");
+  assert.equal((await other.request(confirmUnsent("T2"))).type, "refused");
+  const confirmed = new Promise((resolve) => desk.watchTask("T2", resolve));
+  assert.equal((await owner.request(confirmUnsent("T2"))).type, "accepted");
+  await confirmed;
+  const entry = entries().at(-1);
+  assert.equal(entry.type, "confirmedUnsent");
+  assert.deepEqual(entry.actor, owner.session);
+  assert.equal(entry.taskId, "T2");
+  assert.deepEqual(desk.task("T2").cancellation, {
+    ...pending.cancellation,
+    confirmedBy: "G1",
+    confirmedAt: entry.receivedAt,
+  });
+  assert.equal(desk.task("T2").execution.state, "cancelled");
+  assert.deepEqual(desk.asset("A1").wantedQueue, ["T1"]);
+  assert.deepEqual(owner.delivery("A1").cancellations, ["T1"]);
+  assert.deepEqual((await desk.stateAt("A1", entry.receivedAt)).tasks, desk.picture().tasks);
+  assert.deepEqual((await other.workHistory("A1")).at(-1), {
+    type: "confirmedUnsent",
+    taskId: "T2",
+    gatewayId: "G1",
+    receivedAt: entry.receivedAt,
+  });
+});
+
+test("Fieldlink handoff or Asset evidence prevents Gateway confirmation until the actual Asset outcome", async (t) => {
+  const { north, desk, open, entries } = await setup(t);
+  const other = await open({ kind: "gateway", name: "Other" });
+  for (let i = 0; i < 3; i++) await desk.request(command({ command: "land" }));
+  const handoff = { type: "handoff", requestId: "sent", assetId: "A1", taskId: "T1" };
+  assert.equal((await other.request(handoff)).type, "refused");
+  assert.equal((await desk.request(handoff)).type, "refused");
+  assert.equal((await north.request(handoff)).type, "accepted");
+  assert.equal(entries().at(-1).type, "handedOff");
+  await north.request(confirm(["T2", "T3"], 12));
+  await north.request(execution("T2", "running", 13));
+  for (const id of ["T1", "T2", "T3"]) {
+    assert.equal((await desk.request(cancel(id))).type, "accepted");
+    assert.equal((await north.request(confirmUnsent(id))).type, "refused");
+  }
+  assert.equal(north.task("T1").execution.state, "pending");
+  assert.deepEqual(north.delivery("A1").cancellations, ["T1", "T2", "T3"]);
+  await north.request(execution("T2", "running", 20, "stopping"));
+  assert.equal(north.task("T2").execution.cancelRequested, true);
+  const fresh = await open({ ...deskId, deviceId: "joining" });
+  assert.deepEqual(fresh.outstandingCancellations("A1"), ["T1", "T2", "T3"]);
+  assert.deepEqual(fresh.task("T2").cancellation, desk.task("T2").cancellation);
+  for (const [i, state] of ["cancelled", "done", "failed"].entries()) {
+    const id = "T" + (i + 1);
+    const report = execution(id, state, 30 + i, state === "failed" ? "stuck" : undefined);
+    const before = north.task(id);
+    assert.equal((await other.request(report)).type, "refused");
+    assert.equal((await north.request(report)).type, "accepted");
+    const after = north.task(id);
+    assert.equal(after.execution.state, state);
+    assert.equal(after.execution.cancelRequested, false);
+    assert.deepEqual(after.cancellation, {
+      ...before.cancellation,
+      confirmedBy: "A1",
+      confirmedAt: report.update.eventTime,
+    });
+    assert.deepEqual((await north.stateAt("A1", report.update.eventTime)).tasks[i], after);
+    const entry = entries().at(-1);
+    assert.equal(entry.source, "A1");
+    assert.deepEqual(entry.update, report.update);
+  }
+  assert.deepEqual(north.delivery("A1"), { tasks: [], requestedSettings: {} });
+  const history = await desk.workHistory("A1");
+  assert.equal(history[3].type, "handedOff");
+  assert.deepEqual(
+    history.slice(-3).map((d) => d.update.state),
+    ["cancelled", "done", "failed"],
+  );
+  assert.deepEqual(
+    history.slice(0, 3).map((d) => d.task.execution.state),
+    ["pending", "pending", "pending"],
+  );
+});
+
+function replace(action, assetId = "A1") {
+  return { ...command(action, assetId), doItNow: true };
+}
+
+test("Refused Do it now preserves both queues and every Task without sending cancellation", async (t) => {
+  const frames = capture(t);
+  const { north, desk, entries } = await setup(t);
+  await register(north, {
+    ...scout,
+    description: { ...scout.description, commands: ["land", "takeoff"] },
+  });
+  await desk.request(command({ command: "land" }, "A2"));
+  await desk.request(command({ command: "land" }, "A2"));
+  const seen = changed(desk, "A2");
+  await north.request({ ...confirm(["T1"]), assetId: "A2" });
+  await seen;
+  const before = desk.picture();
+  const count = frames[0].length;
+  for (const [caller, input, reason] of [
+    [desk, replace({ command: "return-home" }, "A2"), /not declared/],
+    [desk, replace({ command: "takeoff", altitude: 1 }, "A2"), /maxAltitude/],
+    [north, replace({ command: "land" }, "A2"), /Interface/],
+    [desk, replace({ command: "land" }, "A99"), /Unknown Asset/],
+  ]) {
+    const reply = await caller.request(input);
+    assert.equal(reply.type, "refused");
+    assert.match(reply.reason, reason);
+    const entry = entries().at(-1);
+    assert.equal(entry.type, "commandRefused");
+    assert.equal(entry.doItNow, true);
+    assert.deepEqual(entry.actor, caller.session);
+    assert.equal(entry.reason, reply.reason);
+  }
+  assert.deepEqual(desk.picture(), before);
+  assert.deepEqual(north.asset("A2"), desk.asset("A2"));
+  assert.deepEqual(north.outstandingCancellations("A2"), []);
+  assert.equal(frames[0].slice(count).filter((f) => f.fromCore?.records?.tasks).length, 0);
+  assert.deepEqual(
+    (await desk.workHistory("A2")).slice(-3).map((d) => d.doItNow),
+    [true, true, true],
+  );
+  assert.equal((await desk.request(command({ command: "land" }, "A2"))).taskId, "T3");
+});
+
+test("Do it now publishes one decision for all unfinished Tasks including displaced and unsent work", async (t) => {
+  const frames = capture(t);
+  const { north, desk, open, entries } = await setup(t);
+  const other = await open({ kind: "gateway", name: "Other" });
+  const operator = await open({ ...deskId, deviceId: "replace-device" });
+  await register(north);
+  for (const id of ["A1", "A1", "A1", "A1", "A2"])
+    await desk.request(command({ command: "land" }, id));
+  await north.request(execution("T1", "done", 12));
+  await north.request(confirm(["T2", "T3", "T4"], 13));
+  await north.request(execution("T2", "running", 14));
+  await north.request(execution("T3", "running", 15));
+  await disconnectOwner(desk, north);
+  const unsentSeen = new Promise((resolve) => other.watchTask("T6", resolve));
+  await operator.request(command({ command: "land" }));
+  await unsentSeen;
+  assert.deepEqual(operator.asset("A1").wantedQueue, ["T3", "T4", "T6"]);
+  const before = operator.picture();
+  const count = entries().length;
+  const offsets = frames.map((wire) => wire.length);
+  const observed = [];
+  operator.watchTask("T2", () => observed.push(operator.picture()));
+  const seen = new Promise((resolve) => other.watchTask("T7", resolve));
+  assert.deepEqual(await operator.request(replace({ command: "return-home" })), {
+    type: "accepted",
+    requestId: "work",
+    taskId: "T7",
+  });
+  await seen;
+  const [entry] = entries().slice(count);
+  assert.equal(entries().length, count + 1);
+  assert.deepEqual(entry.actor, operator.session);
+  assert.equal(entry.type, "taskRequested");
+  assert.deepEqual(entry.task, operator.task("T7"));
+  assert.deepEqual(entry.targets, [
+    { taskId: "T2" },
+    { taskId: "T3" },
+    { taskId: "T4" },
+    { taskId: "T6", confirmedBy: "core" },
+  ]);
+  assert.deepEqual(observed, [operator.picture()]);
+  assert.deepEqual(operator.asset("A1").wantedQueue, ["T3", "T4", "T7"]);
+  assert.deepEqual(operator.asset("A1").queue.taskIds, ["T3", "T4"]);
+  assert.equal(operator.task("T7").execution.state, "pending");
+  assert.equal(operator.task("T6").execution.state, "cancelled");
+  assert.deepEqual(operator.outstandingCancellations("A1"), ["T2", "T3", "T4"]);
+  for (const id of ["T2", "T3", "T4"])
+    assert.deepEqual(operator.task(id).cancellation, {
+      requestedBy: "replace-device",
+      requestedAt: entry.decidedAt,
+    });
+  for (const id of ["T1", "T5"])
+    assert.deepEqual(
+      operator.task(id),
+      before.tasks.find((t) => t.id === id),
+    );
+  for (const index of [2, 3]) {
+    const updates = frames[index]
+      .slice(offsets[index])
+      .flatMap(({ fromCore }) =>
+        fromCore?.type === "update" &&
+        (fromCore.records.tasks?.length || fromCore.records.assets.length)
+          ? [fromCore.records]
+          : [],
+      );
+    assert.equal(updates.length, 1);
+    assert.deepEqual(
+      updates[0].tasks.map((t) => t.id),
+      ["T2", "T3", "T4", "T6", "T7"],
+    );
+    assert.deepEqual(updates[0].assets, [operator.asset("A1")]);
+  }
+  const history = await operator.workHistory("A1");
+  assert.deepEqual(history.at(-1), {
+    type: "accepted",
+    task: entry.task,
+    decidedAt: entry.decidedAt,
+    targets: entry.targets,
+  });
+  assert.equal(history[1].task.execution.state, "pending");
+  assert.equal(history[1].task.cancellation, undefined);
+  const past = await operator.stateAt("A1", entry.decidedAt);
+  assert.deepEqual(
+    past.tasks,
+    operator.picture().tasks.filter((t) => t.assetId === "A1"),
+  );
+  assert.deepEqual(past.asset, operator.asset("A1"));
+  const owner = await open({ ...northId, gatewayId: "G1" });
+  assert.deepEqual(owner.delivery("A1").cancellations, ["T2", "T3", "T4"]);
+  assert.deepEqual(
+    owner.delivery("A1").tasks.map((t) => t.id),
+    ["T3", "T4", "T7"],
+  );
+  assert.doesNotMatch(
+    JSON.stringify([
+      frames[2],
+      frames[4],
+      await owner.workHistory("A1"),
+      await other.stateAt("A1", entry.decidedAt),
+    ]),
+    /replace-device|secret-device|requestedBy|attribution/,
+  );
+  assert.equal((await owner.request(confirmUnsent("T3"))).type, "refused");
+  await owner.request(execution("T3", "done", 40));
+  assert.equal(owner.task("T3").cancellation.confirmedBy, "A1");
+  assert.deepEqual(owner.delivery("A1").cancellations, ["T2", "T4"]);
+});

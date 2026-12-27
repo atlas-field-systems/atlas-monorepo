@@ -71,6 +71,20 @@ export async function inspect() {
     return desk.picture().tasks;
   }
   return {
+    async replace() {
+      const reply = await desk.request({
+        type: "command",
+        requestId: "replace",
+        assetId: "A1",
+        action: { command: "land" },
+        doItNow: true,
+      });
+      return {
+        reply,
+        outstanding: desk.outstandingCancellations("A1"),
+        targets: (await desk.workHistory("A1")).at(-1).targets,
+      };
+    },
     observeConfirmation,
     work,
     history,

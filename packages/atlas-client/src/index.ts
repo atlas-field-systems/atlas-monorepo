@@ -120,6 +120,11 @@ async function open(
   const assetsChanged = watches<Asset>();
   const gatewaysChanged = watches<GatewayRecord>();
   const lateReports = watches<Api["LateReport"]>();
+  function outstandingCancellations(assetId: string) {
+    return [...tasks.values()]
+      .filter((task) => task.assetId === assetId && task.execution.cancelRequested)
+      .map((task) => task.id);
+  }
   function apply(records: Records) {
     for (const task of records.tasks ?? []) tasks.set(task.id, task);
     for (const asset of records.assets) assets.set(asset.id, asset);
@@ -266,7 +271,7 @@ async function open(
       body.run !== snapshot.run ||
       body.assetId !== assetId ||
       body.decisions.some((d) =>
-        d.type === "reordered"
+        d.type === "reordered" || d.type === "cancelRequested"
           ? "requestedBy" in d !== (identity.kind === "interface")
           : d.type === "accepted" && (d.task.assetId !== assetId || !allowedTask(d.task)),
       )
@@ -314,6 +319,7 @@ async function open(
         asset.wantedQueue.some((id, index) => id !== confirmed[index])
       );
     },
+    outstandingCancellations,
     delivery(assetId: string) {
       const { session } = snapshot;
       if (
@@ -323,7 +329,9 @@ async function open(
       )
         return;
       const asset = assets.get(assetId)!;
+      const cancellations = outstandingCancellations(assetId);
       return {
+        ...(cancellations.length && { cancellations }),
         tasks: asset.wantedQueue.map((id) => tasks.get(id)!),
         requestedSettings: asset.requestedSettings,
       };

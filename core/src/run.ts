@@ -29,7 +29,46 @@ function applyReport(asset: Asset, measurement: AssetReport) {
   return true;
 }
 
-type Task = Api["TaskRequested"]["task"];
+type Task = Api["AttributedTask"];
+
+function unfinished(task: Task) {
+  return waiting(task) || task.execution.state === "running";
+}
+
+function applyCancellation(
+  asset: Asset,
+  tasks: Map<string, Task>,
+  entry: Api["CancelRequested"] | Api["TaskRequested"],
+) {
+  if (!entry.targets) return [];
+  const { actor, decidedAt } = entry;
+  const changed = entry.targets.map(({ taskId, confirmedBy }) => {
+    const task = tasks.get(taskId)!;
+    const updated: Task = {
+      ...task,
+      cancellation: {
+        requestedBy: actor.id,
+        requestedAt: decidedAt,
+        ...(confirmedBy && { confirmedBy, confirmedAt: decidedAt }),
+      },
+      execution: confirmedBy
+        ? { state: "cancelled", eventTime: decidedAt, cancelRequested: false }
+        : { ...task.execution, cancelRequested: true },
+    };
+    tasks.set(taskId, updated);
+    return updated;
+  });
+  asset.wantedQueue = ordered(asset, tasks, asset.wantedQueue);
+  return changed;
+}
+
+function applyRequest(asset: Asset, tasks: Map<string, Task>, entry: Api["TaskRequested"]) {
+  const changed = applyCancellation(asset, tasks, entry);
+  const { task } = entry;
+  tasks.set(task.id, task);
+  asset.wantedQueue.push(task.id);
+  return [...changed, task];
+}
 
 function waiting(task: Task) {
   return task.execution.state === "pending" || task.execution.state === "queued";
@@ -41,13 +80,23 @@ function ordered(asset: Asset, tasks: Map<string, Task>, ids: string[]) {
   return order;
 }
 
-function applyTask(asset: Asset, tasks: Map<string, Task>, update: Api["TaskReceived"]["update"]) {
+function applyTask(
+  asset: Asset,
+  tasks: Map<string, Task>,
+  update: Api["TaskReceived"]["update"],
+  source = asset.id,
+) {
   const { taskId, ...execution } = update;
+  const confirmedBy = update.state === "running" ? undefined : source;
   const task = tasks.get(taskId)!;
-  if (!waiting(task) && task.execution.state !== "running") return [];
+  if (!unfinished(task)) return [];
   const updated: Task = {
     ...task,
-    execution: { ...execution, cancelRequested: task.execution.cancelRequested },
+    execution: { ...execution, cancelRequested: !confirmedBy && task.execution.cancelRequested },
+    ...(confirmedBy &&
+      task.cancellation && {
+        cancellation: { ...task.cancellation, confirmedBy, confirmedAt: update.eventTime },
+      }),
   };
   tasks.set(taskId, updated);
   if (update.state === "running") {
@@ -57,6 +106,19 @@ function applyTask(asset: Asset, tasks: Map<string, Task>, update: Api["TaskRece
   asset.wantedQueue = ordered(asset, tasks, asset.wantedQueue);
   if (asset.queue) asset.queue.taskIds = ordered(asset, tasks, asset.queue.taskIds);
   return [updated];
+}
+
+function confirmUnsent(asset: Asset, tasks: Map<string, Task>, entry: Api["ConfirmedUnsent"]) {
+  return applyTask(
+    asset,
+    tasks,
+    {
+      taskId: entry.taskId,
+      state: "cancelled",
+      eventTime: entry.receivedAt,
+    },
+    entry.actor.id,
+  );
 }
 
 function applyQueue(asset: Asset, tasks: Map<string, Task>, queue: Api["QueueReceived"]["queue"]) {
@@ -93,6 +155,8 @@ export function openRun(
   }
 
   const tasks = new Map<string, Task>();
+  const sent = new Set<string>();
+  const handedOff = new Set<string>();
   const gateways = new Map<string, GatewayRecord>();
   const history = new Map<
     string,
@@ -108,6 +172,8 @@ export function openRun(
         | Api["SettingRequested"]
         | Api["TaskReceived"]
         | Api["QueueReceived"]
+        | Api["ConfirmedUnsent"]
+        | Api["CancelRequested"]
         | Api["Reordered"]
         | Api["TaskRequested"]
         | Api["Measured"]
@@ -139,6 +205,27 @@ export function openRun(
         queue: entry.queue,
       });
     }
+    if (entry.type === "confirmedUnsent" || entry.type === "handedOff") {
+      const timeline = history.get(entry.assetId)!;
+      if (entry.type === "confirmedUnsent") timeline.changes.push(entry);
+      else handedOff.add(entry.taskId);
+      timeline.decisions.push({
+        type: entry.type,
+        receivedAt: entry.receivedAt,
+        taskId: entry.taskId,
+        gatewayId: entry.actor.id,
+      });
+    }
+    if (entry.type === "cancelRequested") {
+      const timeline = history.get(entry.assetId)!;
+      timeline.changes.push(entry);
+      timeline.decisions.push({
+        type: entry.type,
+        decidedAt: entry.decidedAt,
+        targets: entry.targets,
+        requestedBy: entry.actor.id,
+      });
+    }
     if (entry.type === "reordered") {
       const timeline = history.get(entry.assetId)!;
       timeline.changes.push(entry);
@@ -152,11 +239,16 @@ export function openRun(
     if (entry.type === "taskRequested") {
       const timeline = history.get(entry.task.assetId)!;
       timeline.changes.push(entry);
-      timeline.decisions.push({ type: "accepted", decidedAt: entry.decidedAt, task: entry.task });
+      timeline.decisions.push({
+        type: "accepted",
+        decidedAt: entry.decidedAt,
+        task: entry.task,
+        targets: entry.targets,
+      });
     }
     if (entry.type === "commandRefused") {
-      const { assetId, action, reason, decidedAt } = entry;
-      history.get(assetId)?.decisions.push({ type: "refused", action, reason, decidedAt });
+      const { assetId, action, reason, decidedAt, doItNow } = entry;
+      history.get(assetId)?.decisions.push({ type: "refused", action, reason, decidedAt, doItNow });
     }
     if (entry.type === "registered")
       history.set(entry.asset.id, {
@@ -230,9 +322,11 @@ export function openRun(
     assetId: string,
     action: Api["AttemptedAction"],
     reason: string,
+    doItNow?: true,
   ) {
     append({
       type: "commandRefused",
+      doItNow,
       source: "core",
       actor,
       decidedAt: now(),
@@ -241,9 +335,30 @@ export function openRun(
       reason,
     });
   }
+  function cancellationTarget(task: Task): Api["CancellationTargets"][number] {
+    return { taskId: task.id, ...(!sent.has(task.id) && { confirmedBy: "core" }) };
+  }
   function request(actor: Api["Session"], message: Api["Request"]): Reply {
     const { requestId } = message;
     const refuse = (reason: string): Reply => ({ type: "refused", requestId, reason });
+    if (message.type === "cancel") {
+      if (actor.kind !== "interface") return refuse("Interface required");
+      const task = tasks.get(message.taskId);
+      if (!task || !unfinished(task)) return refuse("Unfinished Task required");
+      if (task.execution.cancelRequested) return refuse("Cancellation already requested");
+      const asset = assets.get(task.assetId)!;
+      const entry: Api["CancelRequested"] = {
+        type: "cancelRequested",
+        source: "core",
+        actor,
+        assetId: asset.id,
+        decidedAt: now(),
+        targets: [cancellationTarget(task)],
+      };
+      append(entry);
+      publish({ gateways: [], assets: [asset], tasks: applyCancellation(asset, tasks, entry) });
+      return { type: "accepted", requestId };
+    }
     if (message.type === "reorder") {
       if (actor.kind !== "interface") return refuse("Interface required");
       const { assetId, wantedQueue } = message;
@@ -281,7 +396,7 @@ export function openRun(
     if (message.type === "command") {
       const { assetId, action } = message;
       const reject = (reason: string) => {
-        refusedCommand(actor, assetId, action, reason);
+        refusedCommand(actor, assetId, action, reason, message.doItNow);
         return refuse(reason);
       };
       if (actor.kind !== "interface") return reject("Interface required");
@@ -306,10 +421,21 @@ export function openRun(
         attribution: { createdBy: actor.id, createdAt: decidedAt },
         execution: { state: "pending", eventTime: decidedAt, cancelRequested: false },
       };
-      append({ type: "taskRequested", source: "core", actor, decidedAt, task });
-      tasks.set(task.id, task);
-      asset.wantedQueue.push(task.id);
-      publish({ gateways: [], assets: [asset], tasks: [task] });
+      const targets = message.doItNow
+        ? [...tasks.values()]
+            .filter((old) => old.assetId === assetId && unfinished(old))
+            .map(cancellationTarget)
+        : undefined;
+      const entry: Api["TaskRequested"] = {
+        type: "taskRequested",
+        source: "core",
+        actor,
+        decidedAt,
+        task,
+        targets,
+      };
+      append(entry);
+      publish({ gateways: [], assets: [asset], tasks: applyRequest(asset, tasks, entry) });
       return { type: "accepted", requestId, taskId: task.id };
     }
     if (actor.kind !== "gateway") return refuse("Gateway required");
@@ -329,6 +455,39 @@ export function openRun(
       if (!gateway.assetIds.includes(assetId))
         return refuse("Asset is not registered to this Gateway");
       const asset = assets.get(assetId)!;
+      if (message.type === "confirmUnsent" || message.type === "handoff") {
+        const task = tasks.get(message.taskId);
+        if (!task || task.assetId !== assetId) return refuse("Unknown Task for this Asset");
+        if (message.type === "handoff") {
+          if (!unfinished(task)) return refuse("Unfinished Task required");
+          append({
+            type: "handedOff",
+            actor,
+            source: actor.id,
+            assetId,
+            taskId: task.id,
+            receivedAt: now(),
+          });
+          return { type: "accepted", requestId };
+        }
+        if (
+          !task.execution.cancelRequested ||
+          task.execution.state !== "pending" ||
+          handedOff.has(task.id)
+        )
+          return refuse("Pending cancellation before Fieldlink handoff required");
+        const entry: Api["ConfirmedUnsent"] = {
+          type: "confirmedUnsent",
+          actor,
+          source: actor.id,
+          assetId,
+          taskId: task.id,
+          receivedAt: now(),
+        };
+        append(entry);
+        publish({ gateways: [], assets: [asset], tasks: confirmUnsent(asset, tasks, entry) });
+        return { type: "accepted", requestId };
+      }
       if (message.type === "queue" || message.type === "task") {
         const ids = message.type === "queue" ? message.queue.taskIds : [message.update.taskId];
         if (ids.some((id) => tasks.get(id)?.assetId !== assetId))
@@ -454,13 +613,14 @@ export function openRun(
       if (change.type === "settingRequested") {
         if (change.decidedAt <= at)
           asset.requestedSettings[change.setting.setting] = change.setting.value;
+      } else if (change.type === "confirmedUnsent") {
+        if (change.receivedAt <= at) confirmUnsent(asset, past, change);
+      } else if (change.type === "cancelRequested") {
+        if (change.decidedAt <= at) applyCancellation(asset, past, change);
       } else if (change.type === "reordered") {
         if (change.decidedAt <= at) asset.wantedQueue = [...change.wantedQueue];
       } else if (change.type === "taskRequested") {
-        if (change.decidedAt <= at) {
-          asset.wantedQueue.push(change.task.id);
-          past.set(change.task.id, change.task);
-        }
+        if (change.decidedAt <= at) applyRequest(asset, past, change);
       } else if (change.type === "task") {
         if (change.update.eventTime <= at && past.has(change.update.taskId))
           applyTask(asset, past, change.update);
@@ -497,6 +657,10 @@ export function openRun(
   return {
     run,
     identify,
+    sentTo(gatewayId: string, records: Records) {
+      const owned = gateways.get(gatewayId)!.assetIds;
+      for (const task of records.tasks ?? []) if (owned.includes(task.assetId)) sent.add(task.id);
+    },
     disconnect,
     heartbeat(session: Api["Session"]) {
       if (session.kind !== "gateway") return;

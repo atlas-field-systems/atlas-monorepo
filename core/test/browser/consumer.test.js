@@ -8,7 +8,7 @@ import { chromium } from "playwright-core";
 import { connect } from "@atlas-field-systems/client";
 import { fixture } from "../fixture.js";
 
-test("A sandboxed browser follows late fixes and a single two-Task confirmation", async (t) => {
+test("A sandboxed browser follows late fixes, queue confirmation and atomic replacement", async (t) => {
   const { start, data } = fixture(t);
   const { url } = await start();
   const north = await connect(url, { kind: "gateway", name: "North" });
@@ -175,6 +175,18 @@ test("A sandboxed browser follows late fixes and a single two-Task confirmation"
       })),
     );
   }
+  const replacement = await consumer.evaluate((view) => view.replace());
+  assert.deepEqual(replacement.reply, { type: "accepted", requestId: "replace", taskId: "T3" });
+  assert.deepEqual(replacement.outstanding, ["T1", "T2"]);
+  assert.deepEqual(replacement.targets, [{ taskId: "T1" }, { taskId: "T2" }]);
+  const changes = await page.evaluate(() => window.confirmations.slice(1));
+  assert.equal(changes.length, 1);
+  assert.deepEqual(changes[0].assets[0].wantedQueue, ["T1", "T2", "T3"]);
+  assert.deepEqual(
+    changes[0].tasks.map((task) => task.cancellation?.requestedBy),
+    ["chrome", "chrome", undefined],
+  );
+  assert.deepEqual(north.delivery("A1").cancellations, ["T1", "T2"]);
   await consumer.evaluate((view) => view.close());
   assert.deepEqual(result.initial.reports, [current]);
   assert.deepEqual(result.marker, result.initial);

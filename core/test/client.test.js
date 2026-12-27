@@ -411,6 +411,10 @@ test("A Gateway rejects attributed Tasks on the socket and in HTTPS work history
     { type: "reordered", decidedAt: run, requestedBy: "west", wantedQueue: ["T1"] },
   ];
   await assert.rejects(gateway.workHistory("A1"), ValidationError);
+  history.decisions = [
+    { type: "cancelRequested", decidedAt: run, requestedBy: "west", targets: [{ taskId: "T1" }] },
+  ];
+  await assert.rejects(gateway.workHistory("A1"), ValidationError);
   await assert.rejects(gateway.stateAt("A1", run), ValidationError);
   const status = new Promise((resolve) => gateway.watchStatus(resolve));
   peer.send(

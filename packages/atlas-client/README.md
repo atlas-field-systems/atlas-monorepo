@@ -134,3 +134,27 @@ Read `queueDiffers` inside an Asset watch to compare the current orders after ea
 Send another running update to change the reason. Report done, failed or cancelled for an Asset outcome. Failure requires a nonblank reason.
 
 Use `stateAt` for the Asset and its Tasks together, or `assetAt` for just the Asset. `workHistory` keeps the original accepted Task and lists reorders, raw queues and execution reports with their own timestamps. Only Interfaces receive creator and reorder requester IDs.
+
+## Cancel and replace work
+
+An Interface can cancel a Task or submit a replacement for all unfinished work on one Asset.
+
+```ts
+await desk.request({ type: "cancel", requestId: "stop", taskId: "T1" })
+const replacement = await desk.request({
+  type: "command", requestId: "replace", assetId: "A1",
+  action: { command: "return-home" }, doItNow: true,
+})
+console.log(replacement, desk.outstandingCancellations("A1"))
+```
+
+An accepted replacement returns its Task ID. Read the new order and cancellation requests together inside a watch. The outstanding list includes Tasks outside the queues. Each Task's `cancellation` shows the latest request time and, for Interfaces, requester. After confirmation it also shows who confirmed the outcome and when. Inspect `execution.state` for the actual result. Work history retains each decision and the original pending Tasks.
+
+The owning Gateway reads `delivery(assetId).cancellations` when present before forwarding wanted work. For a Task it knows never reached the Fieldlink, drop both messages and send the first request below. For work handed off, report the handoff with the second request, forward any cancellation and relay the Asset's eventual Task update.
+
+```ts
+await gateway.request({ type: "confirmUnsent", requestId: "drop", assetId: "A1", taskId: "T1" })
+await gateway.request({ type: "handoff", requestId: "sent", assetId: "A1", taskId: "T2" })
+```
+
+If handoff is uncertain, await the Asset's outcome. Pending work may already be on its way.

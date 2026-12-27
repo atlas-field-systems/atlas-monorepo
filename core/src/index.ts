@@ -46,6 +46,11 @@ function operationalTask(task: Api["TaskRecord"]): Api["OperationalTask"] {
     assetId: task.assetId,
     action: task.action,
     execution: task.execution,
+    cancellation: task.cancellation && {
+      requestedAt: task.cancellation.requestedAt,
+      confirmedAt: task.cancellation.confirmedAt,
+      confirmedBy: task.cancellation.confirmedBy,
+    },
     createdAt: "attribution" in task ? task.attribution.createdAt : task.createdAt,
   };
 }
@@ -79,8 +84,11 @@ export async function startCore(options: Options) {
     socket.send(JSON.stringify(message));
   }
   const state = openRun(options.data, options.now ?? (() => new Date()), (records, lateReport) => {
-    for (const [socket, session] of ready)
+    for (const [socket, session] of ready) {
+      if (socket.readyState !== socket.OPEN) continue;
       send(socket, { type: "update", records: view(session, records), lateReport });
+      if (session.kind === "gateway") state.sentTo(session.id, records);
+    }
   });
   server.on("request", (req, res) => {
     const [path, query] = (req.url ?? "").split("?");
@@ -99,13 +107,32 @@ export async function startCore(options: Options) {
         run: state.run,
         assetId,
         decisions: decisions.map((decision) => {
-          if (decision.type === "queue" || decision.type === "task") return decision;
+          if (
+            decision.type === "handedOff" ||
+            decision.type === "confirmedUnsent" ||
+            decision.type === "queue" ||
+            decision.type === "task"
+          )
+            return decision;
           const { type, decidedAt } = decision;
+          if (decision.type === "cancelRequested")
+            return full ? decision : { type, decidedAt, targets: decision.targets };
           if (decision.type === "reordered")
             return full ? decision : { type, decidedAt, wantedQueue: decision.wantedQueue };
           if (decision.type === "refused")
-            return { type, decidedAt, action: decision.action, reason: decision.reason };
-          return { type, decidedAt, task: full ? decision.task : operationalTask(decision.task) };
+            return {
+              type,
+              decidedAt,
+              action: decision.action,
+              reason: decision.reason,
+              doItNow: decision.doItNow,
+            };
+          return {
+            type,
+            decidedAt,
+            targets: decision.targets,
+            task: full ? decision.task : operationalTask(decision.task),
+          };
         }),
       };
       if (!isWorkHistory(body)) return res.writeHead(500).end();
@@ -158,6 +185,7 @@ export async function startCore(options: Options) {
           historyToken = randomUUID();
           interfaceTokens.add("Bearer " + historyToken);
         }
+        const records = state.records();
         send(socket, {
           type: "snapshot",
           historyToken,
@@ -165,8 +193,9 @@ export async function startCore(options: Options) {
           mode: "open",
           run: state.run,
           session,
-          records: view(session, state.records()),
+          records: view(session, records),
         });
+        if (session.kind === "gateway") state.sentTo(session.id, records);
         ready.set(socket, session);
         silence.refresh();
         pulse = setInterval(() => send(socket, { type: "heartbeat" }), 1000);
@@ -179,7 +208,14 @@ export async function startCore(options: Options) {
         const reason = invalidRequest(input);
         if (input.type === "command" && isTargetAsset(input.assetId)) {
           const action = attemptedAction(input.action);
-          if (action) state.refusedCommand(session, input.assetId, action, reason);
+          if (action)
+            state.refusedCommand(
+              session,
+              input.assetId,
+              action,
+              reason,
+              input.doItNow === true ? true : undefined,
+            );
         }
         send(socket, { type: "refused", requestId: input.requestId, reason });
       } else socket.close(1008);

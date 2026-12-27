@@ -88,4 +88,16 @@ The [API schema](../packages/atlas-api/api.json) stays at version 1. The [work t
 - Queue membership advances only pending Tasks. Core publishes the Asset and all changed Tasks in one update. Running pins the head of both orders. A new execution report replaces the reason. Final outcomes remove work from both orders and leave the Task available for inspection.
 - `WorkHistory.decisions` includes the original pending Task, reorders and raw reports in acceptance order. The live order can differ from the raw order while keeping the queue's effective time. `AssetState.tasks` supplies each Task at the selected instant, omitted when empty. Both HTTPS routes limit creator and reorder requester IDs to live Interface authorization.
 
-Protocol's queue and execution records cover these reports directly. The API carries the source, receipt time and authorization separately. Cancellation requests, handoff decisions and reconciliation of out-of-order work reports follow in later tickets.
+Protocol's queue and execution records cover these reports directly. The API carries the source, receipt time and authorization separately. Reconciliation of out-of-order work reports follows in ticket 08.
+
+## Cancel and replace work
+
+[API version 1](../packages/atlas-api/api.json) uses the same accepted and refused replies. The [work checks](test/work.test.js) use independent TLS clients on both sides of each handoff. The [browser check](test/browser/consumer.test.js) replaces two queued Tasks in a single update.
+
+- Core counts a Task as sent when it writes the owning Gateway's update or snapshot to the open socket. A disconnect leaves that evidence intact. Other Gateways receive operational copies only.
+- An open Run Interface sends a `CancelRequest`. Core appends `CancelRequested` with requester, decision time and target. For work never sent to the owner, the target records Core confirmation immediately. Finished work stays visible and leaves delivery.
+- Only the registering Gateway can report `handoff` or attest with `confirmUnsent` that it dropped work before Fieldlink handoff. Core records `HandedOff` and `ConfirmedUnsent` with Gateway ID and receipt time. A recorded handoff, queue membership or execution prevents Gateway confirmation. The Gateway is responsible for knowing what it handed off. The Asset reports its actual outcome through the existing Task update.
+- With `doItNow` set to true, Core validates the Command before selecting every unfinished Task for the Asset, including those outside both queues. One `TaskRequested` entry holds the pending replacement and cancellation targets. Its creator and time apply to all targets. One update contains the Asset and affected Tasks. A refusal records the attempt and changes no work.
+- Protocol's closed Task has only `execution.cancelRequested` for cancellation. It cannot carry the requester, request time or confirmer. The API uses Protocol components in `AttributedTask` and `OperationalTask`, adding cancellation details. The flag clears on outcome. Confirmation records Core, Gateway ID or Asset ID and the decision, receipt or Asset event time respectively. Gateway views omit creator and requester on both transports.
+
+[Client examples](../packages/atlas-client/README.md#cancel-and-replace-work) show how to inspect outstanding cancellations and distinguish delivery from visibility.
