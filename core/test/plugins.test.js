@@ -838,7 +838,12 @@ test("Saving credits the writer independently of replacements, restart and Run e
       ],
     },
   };
-  await replace([feature, line]);
+  const blank = { ...feature, label: " " };
+  await replace([feature, line, blank]);
+  assert.deepEqual((await operator.jobResults("J1"))[2], blank);
+  const refusal = await request(operator, "saveJobResult", { jobId: "J1", result: blank });
+  assert.equal(refusal.type, "refused");
+  assert.match(refusal.reason, /label/i);
   await accept(worker, "reportJob", report("J1", "done"));
   const input = { jobId: "J1", result: (await operator.jobResults("J1"))[1] };
   for (const client of [observer, gateway, worker])
@@ -889,7 +894,7 @@ test("Saving credits the writer independently of replacements, restart and Run e
     archive()
       .filter((e) => e.type === "jobResultsReplaced")
       .map((e) => e.results),
-    [[feature, line], [feature], [], [line]],
+    [[feature, line, blank], [feature], [], [line]],
   );
 });
 

@@ -4334,13 +4334,13 @@
         "type": { "const": "saveJobResult" },
         "requestId": { "$ref": "#/$defs/RequestId" },
         "jobId": { "$ref": "#/$defs/JobId" },
-        "result": { "$ref": "#/$defs/FeatureInput" }
+        "result": { "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/WorkingResult" }
       }
     },
     "WorkingResults": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/FeatureInput"
+        "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/WorkingResult"
       }
     },
     "JobResults": {

@@ -949,6 +949,7 @@ export function openRun(
       const { jobId, result } = message;
       const feature = resultsByJob.get(jobId)?.find((item) => isDeepStrictEqual(item, result));
       if (!feature) return refuse("Result no longer available");
+      if (!feature.label.trim()) return refuse("Shared features require a nonblank label");
       message = { type: "createFeature", requestId, feature };
     }
     if (
