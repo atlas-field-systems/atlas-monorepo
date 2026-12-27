@@ -12,6 +12,8 @@ import {
   isRequest,
   isRunInspected,
   isDevices,
+  isKeyCreated,
+  isKeyList,
   invalidRequest,
   isServerMessage,
   type Api,
@@ -93,6 +95,7 @@ export async function resume(url: string, name: string, token = savedSession(url
 export type Status = "live" | "stale" | "closed";
 type Identity =
   | Omit<Api["InterfaceConnect"], "version" | "type">
+  | Omit<Api["KeyConnect"], "version" | "type">
   | Omit<Api["GatewayConnect"], "version" | "type">
   | { kind: "interface"; name: string; token: string };
 export async function connect(
@@ -107,7 +110,11 @@ export async function connect(
     } catch (error) {
       if (error instanceof VersionError && identity.kind === "interface")
         options.onVersionMismatch?.(error);
-      else if (!(error instanceof GatewayBusy && identity.kind === "gateway" && identity.gatewayId))
+      else if (!(
+        error instanceof GatewayBusy &&
+        identity.kind === "gateway" &&
+        ("key" in identity || identity.gatewayId)
+      ))
         throw error;
       options.signal?.throwIfAborted();
       await new Promise<void>((resolve, reject) => {
@@ -254,7 +261,10 @@ async function open(
           return;
         }
         if (ended) return;
-        const gatewayId = snapshot?.session.kind === "gateway" ? snapshot.session.id : undefined;
+        const gatewayId =
+          !("key" in identity) && snapshot?.session.kind === "gateway"
+            ? snapshot.session.id
+            : undefined;
         peer.send(
           JSON.stringify(gatewayId ? { ...hello, gatewayId, previousRun: snapshot.run } : hello),
         );
@@ -262,9 +272,11 @@ async function open(
       peer.onclose = (event) => {
         if (token && event.code === 4001) forget(url, token);
         fail(
-          event.code === 4009
-            ? new GatewayBusy(event.reason)
-            : new TransportError(event.reason || "Connection lost."),
+          event.code === 4001 && "key" in identity
+            ? new AuthenticationError("Invalid Gateway key")
+            : event.code === 4009
+              ? new GatewayBusy(event.reason)
+              : new TransportError(event.reason || "Connection lost."),
           event.code === 4004 || event.code === 4001,
         );
       };
@@ -291,6 +303,13 @@ async function open(
           message.records.tasks?.some((task) => !allowedTask(task))
         )
           return fail(new ValidationError("Unexpected Task view"));
+        if (
+          (isKeyCreated(message) || isKeyList(message)) &&
+          (snapshot.session.kind !== "interface" ||
+            snapshot.session.role !== "admin" ||
+            snapshot.mode !== "normal")
+        )
+          return fail(new ValidationError("Unexpected program key reply"));
         if (
           isDevices(message) &&
           (snapshot.session.kind !== "interface" || snapshot.session.role === "observer")
@@ -343,6 +362,7 @@ async function open(
     const path = "/runs/" + snapshot.run + "/assets/" + encodeURIComponent(assetId);
     const headers = new Headers();
     if (token) headers.set("Authorization", "Bearer " + token);
+    else if ("key" in identity) headers.set("Authorization", "Bearer " + identity.key);
     else if (resource !== "trail" && snapshot.historyToken)
       headers.set("Authorization", "Bearer " + snapshot.historyToken);
     const response = await fetch(new URL(path + "/" + resource, url), { headers });

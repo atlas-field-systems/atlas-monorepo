@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
+import { capture } from "./capture.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import * as client from "@atlas-field-systems/client";
 import { fixture } from "./fixture.js";
@@ -115,9 +117,8 @@ test("Both transports restrict browser origins and a live ticket expires at 30 s
   assert.equal((await once(peer, "close"))[0], 4001);
 });
 
-async function environment(t, seed) {
+async function environment(t) {
   const f = fixture(t);
-  seed?.(f.data);
   const core = await f.start(true, normal);
   const { url } = core;
   async function sign(name, username = "admin", secret = password) {
@@ -228,40 +229,30 @@ test("Admin disconnect and logout revoke one device including pending tickets wh
   assert.equal(next.device.run, core.inspectRun().run);
 });
 
-// Replay an offline registration through the public Run format. No Gateway key admission yet.
-function offlineRover(data) {
-  const decidedAt = "2026-12-25T09:00:00.000Z";
-  const actor = { kind: "gateway", name: "North", id: "G1" };
-  const asset = {
-    id: "A1",
-    name: "Scout",
-    description: {
-      type: "rover",
-      commands: ["land"],
-      reports: ["position"],
-      settings: ["pause"],
-      limits: {},
-    },
-    availability: [],
-    contact: { status: "unknown" },
-    catchingUp: false,
-    requestedSettings: {},
-    reports: [],
-    wantedQueue: [],
-  };
-  const entries = [
-    { type: "started", source: "core", actor: "core", mode: "normal", decidedAt },
-    { type: "connected", source: "core", actor, decidedAt },
-    { type: "registered", source: "G1", actor, asset, decidedAt },
-  ];
-  assert.ok(entries.every(isEntry));
-  writeFileSync(
-    join(data, decidedAt + ".jsonl"),
-    entries.map((e) => JSON.stringify(e) + "\n").join(""),
-  );
+const rover = {
+  name: "Scout",
+  description: {
+    type: "rover",
+    commands: ["land"],
+    reports: ["position"],
+    settings: ["pause"],
+    limits: {},
+  },
+  availableCommands: [],
+};
+async function withRover(t) {
+  const env = await environment(t);
+  const { key, metadata } = await accept(env.admin, "createKey", {
+    kind: "gateway",
+    label: "North private",
+  });
+  const north = await client.connect(env.url, { kind: "gateway", name: "North", key });
+  t.after(north.close);
+  assert.equal((await accept(north, "register", { asset: rover })).assetId, "A1");
+  return { ...env, north, key, metadata };
 }
 test("Observers inspect, Operators manage work, only Admins govern. Historical credit survives deletion and restart", async (t) => {
-  const { data, admin, sign, restart } = await environment(t, offlineRover);
+  const { data, admin, sign, restart, north } = await withRover(t);
   for (const role of ["operator", "observer"])
     await accept(admin, "createAccount", { username: role, password, role });
   const { device: op } = await sign("West", "OPERATOR");
@@ -321,6 +312,7 @@ test("Observers inspect, Operators manage work, only Admins govern. Historical c
   for (const type of ["taskRequested", "settingRequested", "reordered", "cancelRequested"])
     assert.deepEqual(log.find((e) => e.type === type).actor, op.session);
   assert.deepEqual(log.find((e) => e.type === "commandRefused").actor, viewer.session);
+  north.close();
   viewer.close();
   admin.close();
   const next = await restart({ mode: "normal" });
@@ -346,6 +338,8 @@ test("Open devices retain local Admin rights but cannot edit accounts. A disconn
     (await ask(west, "createAccount", { username: "local", role: "admin", password })).type,
     "refused",
   );
+  assert.equal((await ask(west, "listKeys")).type, "refused");
+  assert.equal((await ask(west, "createKey", { kind: "gateway", label: "Local" })).type, "refused");
   assert.equal((await ask(gateway, "devices")).type, "refused");
   assert.equal((await ask(gateway, "disconnectDevice", { deviceId: "east" })).type, "refused");
   await accept(west, "disconnectDevice", { deviceId: "east" });
@@ -364,7 +358,7 @@ test("A normal Run cannot restart as open", async (t) => {
   await assert.rejects(f.restart({ mode: "open" }), /changing modes/);
 });
 test("Concurrent signed-in devices see the same accepted order, even across overlapping connections", async (t) => {
-  const { admin, sign, url, data } = await environment(t, offlineRover);
+  const { admin, sign, url, data } = await withRover(t);
   const { device, token } = await sign("Second");
   const second = await client.resume(url, "Second", token);
   t.after(second.close);
@@ -406,4 +400,298 @@ test("A missing initial Admin cannot begin a normal Run", async (t) => {
   await assert.rejects(f.start(true, { mode: "normal" }), /initial Admin/);
   const core = await f.start();
   assert.ok(core.inspectRun().run);
+});
+
+test("Only signed-in Admins issue one-time program keys and list metadata across Runs", async (t) => {
+  const { admin, sign, data } = await environment(t);
+  const label = "Private fleet";
+  const issued = [];
+  for (const kind of ["gateway", "plugin"]) {
+    const { key, metadata } = await accept(admin, "createKey", { kind, label });
+    assert.ok(key && metadata.id);
+    assert.deepEqual(metadata, {
+      id: metadata.id,
+      kind,
+      label,
+      createdAt: new Date(metadata.createdAt).toISOString(),
+    });
+    issued.push({ key, metadata });
+  }
+  assert.notEqual(issued[0].key, issued[1].key);
+  await assert.rejects(
+    ask(admin, "createKey", { kind: "gateway", label: "  " }),
+    client.ValidationError,
+  );
+  for (const role of ["operator", "observer"]) {
+    await accept(admin, "createAccount", { username: role, password, role });
+    const { device } = await sign(role, role);
+    for (const [type, fields] of [
+      ["createKey", { kind: "gateway", label }],
+      ["listKeys"],
+      ["revokeKey", { keyId: issued[0].metadata.id }],
+    ])
+      assert.equal((await ask(device, type, fields)).type, "refused");
+  }
+  await accept(admin, "endRun", { run: admin.run });
+  const { device } = await sign("Next");
+  assert.deepEqual(
+    (await accept(device, "listKeys")).keys,
+    issued.map((i) => i.metadata),
+  );
+  const stored = readFileSync(join(data, "atlas.sqlite"));
+  for (const { key } of issued) {
+    assert.ok(!stored.includes(key));
+    assert.ok(stored.includes(createHash("sha256").update(key).digest()));
+  }
+  await accept(device, "revokeKey", { keyId: issued[0].metadata.id });
+  assert.deepEqual((await accept(device, "listKeys")).keys, [issued[1].metadata]);
+});
+
+test("A normal Gateway authenticates both transports by kind and resumes work by key after restart", async (t) => {
+  const { admin, north, url, key, restart } = await withRover(t);
+  const identity = { kind: "gateway", name: "South" };
+  const plugin = await accept(admin, "createKey", { kind: "plugin", label: "Analysis" });
+  const action = { command: "land" },
+    assetId = "A1";
+  await accept(admin, "command", { assetId, action });
+  for (const invalid of [plugin.key, "z".repeat(43)]) {
+    await assert.rejects(
+      client.connect(url, { ...identity, key: invalid }),
+      client.AuthenticationError,
+    );
+    assert.equal(
+      (
+        await fetch(url + "/runs/" + admin.run + "/assets/A1/work", {
+          headers: { authorization: "Bearer " + invalid },
+        })
+      ).status,
+      401,
+    );
+  }
+  for (const path of ["/ticket", "/logout"])
+    assert.equal(
+      (await fetch(url + path, { method: "POST", headers: { authorization: "Bearer " + key } }))
+        .status,
+      401,
+    );
+  assert.deepEqual(await north.trail(assetId), { run: admin.run, assetId, points: [] });
+  assert.deepEqual((await north.workHistory(assetId))[0].task, north.task("T1"));
+  north.close();
+  admin.close();
+  const next = await restart({ mode: "normal" });
+  const back = await client.connect(next.url, { ...identity, key });
+  t.after(back.close);
+  assert.equal(back.session.id, "G1");
+  assert.deepEqual(back.gateway("G1").assetIds, ["A1"]);
+  assert.deepEqual(back.delivery("A1").tasks, [north.task("T1")]);
+  assert.equal(back.picture().gateways.length, 1);
+});
+
+test("Revocation ends Gateway access immediately and blocks replacement work even after restart", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const { admin, north, key, metadata, url, data, restart } = await withRover(t);
+  const assetId = "A1",
+    action = { command: "land" };
+  await accept(north, "contact", { assetId, status: "yes" });
+  await accept(admin, "command", { assetId, action });
+  const statuses = [];
+  north.watchStatus((status) => statuses.push(status));
+  await accept(admin, "revokeKey", { keyId: metadata.id });
+  assert.equal(admin.asset(assetId).contact.status, "no");
+  await closed(north);
+  assert.equal(north.delivery(assetId), undefined);
+  t.mock.timers.tick(3000);
+  assert.deepEqual(statuses, ["closed"]);
+  await assert.rejects(
+    client.connect(url, { kind: "gateway", name: "North", key }),
+    client.AuthenticationError,
+  );
+  for (const request of [
+    north.trail(assetId),
+    north.workHistory(assetId),
+    north.stateAt(assetId, admin.run),
+  ])
+    await assert.rejects(request, /401/);
+  for (const fields of [
+    { assetId, action },
+    { assetId, action, doItNow: true },
+  ])
+    assert.equal((await ask(admin, "command", fields)).type, "refused");
+  assert.equal(admin.task("T1").execution.cancelRequested, false);
+  assert.deepEqual(admin.asset(assetId).wantedQueue, ["T1"]);
+  const log = readFileSync(join(data, admin.run + ".jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map(JSON.parse);
+  assert.ok(log.every(isEntry));
+  const loss = log.find((e) => e.type === "disconnected" && e.session.id === "G1");
+  assert.deepEqual(loss.actor, admin.session);
+  assert.deepEqual(loss.session, north.session);
+  assert.equal(log.filter((e) => e.type === "commandRefused").length, 2);
+  admin.close();
+  const next = await restart({ mode: "normal" });
+  const owner = await client.resume(
+    next.url,
+    "Control",
+    await client.login(next.url, "admin", password),
+  );
+  t.after(owner.close);
+  assert.equal((await ask(owner, "command", { assetId, action })).type, "refused");
+  const fresh = await accept(owner, "createKey", { kind: "gateway", label: metadata.label });
+  const other = await client.connect(next.url, { kind: "gateway", name: "North", key: fresh.key });
+  t.after(other.close);
+  assert.equal(other.session.id, "G2");
+  assert.equal(other.delivery(assetId), undefined);
+  assert.doesNotMatch(
+    JSON.stringify(await other.workHistory(assetId)),
+    /revoked|key|admin|Control|requestedBy|createdBy/i,
+  );
+  assert.equal((await ask(owner, "command", { assetId, action })).type, "refused");
+});
+
+test("A keyed Gateway joins the next Run automatically with a fresh registration", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const { north, admin } = await withRover(t);
+  const first = north.run;
+  const change = () =>
+    new Promise((resolve) => {
+      const stop = north.watchStatus((status) => {
+        stop();
+        resolve(status);
+      });
+    });
+  const lost = change();
+  await accept(admin, "endRun", { run: first });
+  assert.equal(await lost, "stale");
+  const resumed = change();
+  t.mock.timers.tick(1000);
+  assert.equal(await resumed, "live");
+  assert.notEqual(north.run, first);
+  assert.equal(north.session.id, "G2");
+  assert.deepEqual(north.picture().assets, []);
+  assert.equal((await accept(north, "register", { asset: rover })).assetId, "A2");
+});
+
+test("Authenticated Gateway views share queues and reports without administrative data or cross-registration writes", async (t) => {
+  const frames = capture(t);
+  const { admin, north, key, url, data } = await withRover(t);
+  const secrets = [key, password];
+  async function gateway(name) {
+    const issued = await accept(admin, "createKey", { kind: "gateway", label: "Hidden " + name });
+    secrets.push(issued.key);
+    const peer = await client.connect(url, { kind: "gateway", name, key: issued.key });
+    t.after(peer.close);
+    return peer;
+  }
+  const south = await gateway("South");
+  await accept(south, "register", { asset: rover });
+  const assetId = "A1",
+    taskId = "T1",
+    action = { command: "land" },
+    reportId = "trace";
+  const at = "2026-12-26T00:00:00.000Z";
+  await accept(admin, "command", { assetId, action });
+  await accept(admin, "reorder", { assetId, wantedQueue: [taskId] });
+  await ask(admin, "command", { assetId, action: { command: "takeoff" } });
+  const queue = { taskIds: [taskId], effectiveAt: at };
+  const measurement = {
+    report: "position",
+    position: { latitude: 0, longitude: 1 },
+    measuredAt: at,
+  };
+  const update = { taskId, state: "running", eventTime: at };
+  for (const [type, fields] of [
+    ["availability", { availableCommands: ["land"] }],
+    ["backlog", { gatewayPending: true, fieldlinkPending: false }],
+    ["contact", { status: "yes" }],
+    ["report", { reportId, measurement }],
+    ["handoff", { taskId }],
+    ["queue", { reportId, queue }],
+    ["task", { reportId, update }],
+    ["confirmUnsent", { taskId }],
+  ]) {
+    assert.equal((await ask(south, type, { assetId, ...fields })).type, "refused");
+    if (["queue", "task", "handoff", "confirmUnsent"].includes(type))
+      assert.equal((await ask(south, type, { assetId: "A2", ...fields })).type, "refused");
+  }
+  assert.deepEqual(await north.trail(assetId), { assetId, run: admin.run, points: [] });
+  assert.equal(north.task(taskId).execution.state, "pending");
+  await accept(north, "report", { assetId, reportId, measurement });
+  await accept(north, "queue", { assetId, reportId, queue });
+  await accept(admin, "cancel", { taskId });
+  const fresh = await gateway("East");
+  for (const peer of [north, south, fresh]) {
+    for (const [type, fields] of [
+      ["listKeys"],
+      ["createKey", { label: "More", kind: "gateway" }],
+      ["revokeKey", { keyId: "other" }],
+      ["devices"],
+      ["inspectRun"],
+      ["endRun", { run: admin.run }],
+      ["disconnectDevice", { deviceId: admin.session.id }],
+      ["setting", { assetId, setting: { setting: "pause", value: true } }],
+      ["reorder", { assetId, wantedQueue: [taskId] }],
+      ["cancel", { taskId }],
+    ])
+      assert.equal((await ask(peer, type, fields)).type, "refused");
+    assert.deepEqual(peer.asset(assetId), admin.asset(assetId));
+    assert.deepEqual(peer.asset(assetId).queue, queue);
+    assert.deepEqual(peer.asset(assetId).wantedQueue, [taskId]);
+    assert.equal(peer.task(taskId).execution.cancelRequested, true);
+    assert.deepEqual(
+      peer.delivery(assetId)?.tasks,
+      peer === north ? [peer.task(taskId)] : undefined,
+    );
+    const state = await peer.stateAt(assetId, at);
+    assert.deepEqual(state.tasks, [peer.task(taskId)]);
+    const decisions = await peer.workHistory(assetId);
+    assert.deepEqual(
+      decisions.map((d) => d.type),
+      ["accepted", "reordered", "refused", "cancelRequested", "queue"],
+    );
+    assert.deepEqual(decisions.at(-1).queue, queue);
+    const trail = await peer.trail(assetId);
+    assert.deepEqual(trail.points[0].measurement, measurement);
+    const wire = frames.find((f) => f[1].fromCore.session.id === peer.session.id);
+    assert.ok(wire);
+    for (const { fromCore } of wire) {
+      if (!fromCore) continue;
+      for (const field of ["devices", "keys", "key", "metadata", "inspection", "historyToken"])
+        assert.ok(!(field in fromCore));
+    }
+    assert.doesNotMatch(
+      JSON.stringify([wire, state, decisions, trail]),
+      /Control|admin|Hidden|private|createdBy|requestedBy|attribution|username|historyToken|inspection|metadata/,
+    );
+  }
+  const entries = readFileSync(join(data, admin.run + ".jsonl"), "utf8");
+  const log = entries.trim().split("\n").map(JSON.parse);
+  assert.ok(log.every(isEntry));
+  for (const type of ["measured", "queue"])
+    assert.deepEqual(log.find((e) => e.type === type).actor, north.session);
+  assert.equal(log.filter((e) => e.type === "registered").length, 2);
+  const evidence =
+    entries + readFileSync(join(data, "diagnostics.log"), "utf8") + JSON.stringify(frames);
+  for (const secret of secrets) assert.ok(!evidence.includes(secret));
+});
+
+test("A second process waits for the live key holder, then stops retrying on rejection", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const frames = capture(t);
+  const { admin, north, url, key, metadata } = await withRover(t);
+  const waiting = client.connect(url, { kind: "gateway", name: "New process", key });
+  const rejected = assert.rejects(waiting, client.AuthenticationError);
+  assert.equal((await frames.at(-1).closed).code, 4009);
+  assert.deepEqual(
+    admin.picture().gateways.map((g) => g.id),
+    ["G1"],
+  );
+  assert.equal(north.status(), "live");
+  await accept(admin, "revokeKey", { keyId: metadata.id });
+  await closed(north);
+  t.mock.timers.tick(1000);
+  await rejected;
+  assert.equal((await frames.at(-1).closed).code, 4001);
+  t.mock.timers.tick(4000);
+  assert.equal(frames.length, 4);
 });

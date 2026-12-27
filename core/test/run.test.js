@@ -145,9 +145,11 @@ function untilStatus(client, expected) {
 
 test("Established Gateways automatically rejoin with fresh identity and reject closed-Run traffic", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
-  const frames = capture(t);
+  let oldToken;
+  capture(t, (value) => {
+    oldToken ??= value;
+  });
   const { gateway, admin, data, core } = await setup(t);
-  const oldToken = frames[1][1].fromCore.historyToken;
   assert.ok(oldToken);
   const { run } = gateway;
   const report = {

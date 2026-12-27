@@ -269,6 +269,11 @@ test("A sandboxed tab reloads the same session, reconnects with a new ticket, an
     return desk.session;
   });
   assert.equal(before.username, "admin");
+  const issued = await page.evaluate(() =>
+    desk.request({ type: "createKey", requestId: "issue", kind: "gateway", label: "North fleet" }),
+  );
+  const gateway = await connect(url, { kind: "gateway", name: "North", key: issued.key });
+  t.after(gateway.close);
   advance(86400000);
   await page.reload();
   await page.clock.install({ time: new Date("2026-12-27T00:00:00Z") });
@@ -298,6 +303,15 @@ test("A sandboxed tab reloads the same session, reconnects with a new ticket, an
   assert.equal(restored.devices.length, 1);
   assert.equal(restored.devices[0].id, before.id);
   assert.equal(restored.devices[0].contact.status, "yes");
+  const listed = await page.evaluate(() => desk.request({ type: "listKeys", requestId: "keys" }));
+  assert.deepEqual(listed.keys, [issued.metadata]);
+  const closed = new Promise((resolve) => gateway.watchStatus(resolve));
+  const reply = await page.evaluate(
+    (keyId) => desk.request({ type: "revokeKey", keyId, requestId: "delete" }),
+    issued.metadata.id,
+  );
+  assert.equal(reply.type, "accepted");
+  assert.equal(await closed, "closed");
   await page.evaluate(() => consumer.logout(window.coreUrl));
   await page.reload();
   assert.equal(await page.evaluate(() => sessionStorage.length), 0);

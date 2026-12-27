@@ -107,7 +107,7 @@ Send false to resume. Both requests preserve the queue. Work history lists each 
 
 Gateways can inspect every Task without creator information. Read `gateway.delivery(assetId)` after connecting and on Asset changes for the ordered Tasks and requested Settings. It returns a current snapshot only for the live registering Gateway. The Gateway reconciles that snapshot with its Fieldlink when contact returns. Reading it never confirms delivery.
 
-On restart, supply the saved `gatewayId` and reuse the Asset IDs in the snapshot. While the old connection survives, `connect` waits and retries once per second. Pass an AbortSignal through the options to stop waiting. An unknown ID still fails.
+On restart, supply the key in a normal Run or the saved `gatewayId` in an open Run and reuse the Asset IDs in the snapshot. While the old connection survives, `connect` waits and retries once per second. Pass an AbortSignal through the options to stop waiting. An unknown ID still fails.
 
 ## Follow confirmed work
 
@@ -177,7 +177,7 @@ Each unfinished Task shows its latest execution, even when absent from both queu
 
 After an explicit decision, send `desk.request({ type: "endRun", requestId: "end", run })` with the reviewed Run ID. Core can accept with unfinished work. Connections close and open Run clients retry with a fresh snapshot.
 
-Gateway retries include the last Run and Gateway ID. A new Gateway process can supply both `previousRun` and `gatewayId` to `connect`. A Core restart within the same Run preserves the registration. When the Run changes, Core assigns a new Gateway ID. Discard buffered reports for the old Run and register Assets again. Core rejects old Asset and Task IDs. Keep original IDs on buffered reports so they remain tied to their registration.
+Open Gateway retries include the last Run and Gateway ID. In open mode a new Gateway process can supply both `previousRun` and `gatewayId` to `connect`. A Core restart within the same Run preserves the registration. When the Run changes, Core assigns a new Gateway ID. Discard buffered reports for the old Run and register Assets again. Core rejects old Asset and Task IDs. Keep original IDs on buffered reports so they remain tied to their registration.
 
 ## Sign in to a normal Run
 
@@ -206,3 +206,28 @@ Operators and Admins can inspect devices. An Admin sends `disconnectDevice` with
 | `deleteAccount` | `username` | Admin |
 
 Role values are `observer`, `operator` and `admin`. Core lowercases usernames and retains them on past work.
+
+## Use a Gateway key
+
+A signed-in Admin issues a key once. Transfer it privately to the Gateway and store it there. A label helps the Admin recognize the key. The Gateway supplies its own display name.
+
+```ts
+const issued = await desk.request({
+  type: "createKey", requestId: "issue", kind: "gateway", label: "North vehicle"
+})
+if (issued.type === "accepted" && "key" in issued) {
+  const north = await connect(url, { kind: "gateway", name: "North", key: issued.key })
+  const owned = north.gateway(north.session.id)?.assetIds
+}
+```
+
+The client uses the key on both transports. Reconnect with the same key to recover the same Run’s Assets and work. Reuse the IDs in the snapshot. After Run end the client automatically joins with a fresh registration.
+
+```ts
+const list = await desk.request({ type: "listKeys", requestId: "list" })
+if (issued.type === "accepted" && "metadata" in issued) {
+  await desk.request({ type: "revokeKey", requestId: "remove", keyId: issued.metadata.id })
+}
+```
+
+The list contains metadata only. A rejected key raises `AuthenticationError` on initial connection. Revocation moves a connected client to `closed` and stops retries. A different key starts a new registration even with the same name.

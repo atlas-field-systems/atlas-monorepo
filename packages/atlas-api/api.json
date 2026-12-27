@@ -55,6 +55,9 @@
         },
         {
           "$ref": "#/$defs/TicketConnect"
+        },
+        {
+          "$ref": "#/$defs/KeyConnect"
         }
       ]
     },
@@ -370,6 +373,9 @@
         },
         {
           "$ref": "#/$defs/DisconnectDeviceRequest"
+        },
+        {
+          "$ref": "#/$defs/KeyRequest"
         }
       ]
     },
@@ -430,6 +436,12 @@
         },
         {
           "$ref": "#/$defs/Devices"
+        },
+        {
+          "$ref": "#/$defs/KeyCreated"
+        },
+        {
+          "$ref": "#/$defs/KeyList"
         }
       ]
     },
@@ -2077,6 +2089,158 @@
         },
         "deviceId": {
           "$ref": "#/$defs/RequestId"
+        }
+      }
+    },
+    "ProgramKey": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+    },
+    "KeyMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "label", "createdAt"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "kind": {
+          "enum": ["gateway", "plugin"]
+        },
+        "label": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "createdAt": {
+          "$ref": "#/$defs/Instant"
+        }
+      }
+    },
+    "CreateKeyRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "kind", "label"],
+      "properties": {
+        "type": {
+          "const": "createKey"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "kind": {
+          "enum": ["gateway", "plugin"]
+        },
+        "label": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        }
+      }
+    },
+    "ListKeysRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId"],
+      "properties": {
+        "type": {
+          "const": "listKeys"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        }
+      }
+    },
+    "RevokeKeyRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "keyId"],
+      "properties": {
+        "type": {
+          "const": "revokeKey"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "keyId": {
+          "$ref": "#/$defs/RequestId"
+        }
+      }
+    },
+    "KeyRequest": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/CreateKeyRequest"
+        },
+        {
+          "$ref": "#/$defs/ListKeysRequest"
+        },
+        {
+          "$ref": "#/$defs/RevokeKeyRequest"
+        }
+      ]
+    },
+    "KeyCreated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "key", "metadata"],
+      "properties": {
+        "type": {
+          "const": "accepted"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "key": {
+          "$ref": "#/$defs/ProgramKey"
+        },
+        "metadata": {
+          "$ref": "#/$defs/KeyMetadata"
+        }
+      }
+    },
+    "KeyList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "keys"],
+      "properties": {
+        "type": {
+          "const": "accepted"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KeyMetadata"
+          }
+        }
+      }
+    },
+    "KeyConnect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "version", "kind", "name", "key"],
+      "properties": {
+        "type": {
+          "const": "connect"
+        },
+        "version": {
+          "$ref": "#/$defs/Version"
+        },
+        "kind": {
+          "const": "gateway"
+        },
+        "name": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1
+        },
+        "key": {
+          "$ref": "#/$defs/ProgramKey"
         }
       }
     }

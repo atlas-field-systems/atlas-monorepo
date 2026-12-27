@@ -20,6 +20,7 @@ import {
   invalidRequest,
   isRequest,
   isAccountRequest,
+  isKeyRequest,
   isServerMessage,
   type Api,
 } from "@atlas-field-systems/api";
@@ -58,6 +59,69 @@ function operationalTask(task: Api["TaskRecord"]): Api["OperationalTask"] {
     createdAt: "attribution" in task ? task.attribution.createdAt : task.createdAt,
   };
 }
+function operationalAsset(asset: Api["AssetRecord"]): Api["AssetRecord"] {
+  const {
+    id,
+    name,
+    description,
+    contact,
+    catchingUp,
+    availability,
+    requestedSettings,
+    reports,
+    wantedQueue,
+    queue,
+    running,
+    staleWork,
+  } = asset;
+  return {
+    id,
+    name,
+    description,
+    contact,
+    catchingUp,
+    availability,
+    requestedSettings,
+    reports,
+    wantedQueue,
+    queue,
+    running,
+    staleWork,
+  };
+}
+function operationalDecision(decision: Api["WorkDecision"]): Api["WorkDecision"] {
+  switch (decision.type) {
+    case "handedOff":
+    case "confirmedUnsent": {
+      const { type, receivedAt, gatewayId, taskId } = decision;
+      return { type, receivedAt, gatewayId, taskId };
+    }
+    case "queue": {
+      const { type, receivedAt, gatewayId, queue } = decision;
+      return { type, receivedAt, gatewayId, queue };
+    }
+    case "task": {
+      const { type, receivedAt, gatewayId, update } = decision;
+      return { type, receivedAt, gatewayId, update };
+    }
+    case "cancelRequested": {
+      const { type, decidedAt, targets } = decision;
+      return { type, decidedAt, targets };
+    }
+    case "reordered": {
+      const { type, decidedAt, wantedQueue } = decision;
+      return { type, decidedAt, wantedQueue };
+    }
+    case "refused": {
+      const { type, decidedAt, action, reason, doItNow } = decision;
+      return { type, decidedAt, action, reason, doItNow };
+    }
+    case "accepted": {
+      const { type, decidedAt, targets, task } = decision;
+      return { type, decidedAt, targets, task: operationalTask(task) };
+    }
+  }
+}
 function view(session: Api["Session"], records: Api["Records"]): Api["Records"] {
   if (session.kind === "interface") return records;
   return {
@@ -68,7 +132,7 @@ function view(session: Api["Session"], records: Api["Records"]): Api["Records"] 
       contact,
       health,
     })),
-    assets: records.assets,
+    assets: records.assets.map(operationalAsset),
     tasks: records.tasks?.map(operationalTask),
   };
 }
@@ -143,12 +207,16 @@ export async function startCore(options: Options) {
   }
   function endRun(actor: Api["Ended"]["actor"], stop: boolean, acknowledge?: () => void) {
     state.archive(actor, stop);
-    ready.clear();
     interfaceTokens.clear();
-    if (stop) return (closing = shutdown(true));
+    if (stop) {
+      ready.clear();
+      return (closing = shutdown(true));
+    }
     state = openRun(options.data, mode, clock, broadcast);
     acknowledge?.();
-    for (const peer of sockets.clients) peer.close(state.auth ? 4001 : 4000, "Run ended");
+    for (const peer of sockets.clients)
+      peer.close(state.auth && ready.get(peer)?.kind !== "gateway" ? 4001 : 4000, "Run ended");
+    ready.clear();
   }
   server.on("request", async (req, res) => {
     const [path, query] = (req.url ?? "").split("?");
@@ -188,7 +256,17 @@ export async function startCore(options: Options) {
         return res.writeHead(400).end();
       }
     }
-    if (state.auth && !state.auth.authenticated(authorization)) return res.writeHead(401).end();
+    const signedIn = state.auth?.authenticated(authorization);
+    if (
+      state.auth &&
+      !signedIn &&
+      !(
+        req.method === "GET" &&
+        authorization.startsWith("Bearer ") &&
+        state.auth.gateway(authorization.slice(7))
+      )
+    )
+      return res.writeHead(401).end();
     if (state.auth && req.method === "POST" && path === "/logout") {
       state.auth.logout(authorization);
       closeRevoked();
@@ -204,7 +282,7 @@ export async function startCore(options: Options) {
     const [, , assetId, resource] = match;
     const at = new URLSearchParams(query).get("at");
     if (resource === "state" && !isInstant(at)) return res.writeHead(400).end();
-    const full = !!state.auth || interfaceTokens.get(authorization)?.readyState === WebSocket.OPEN;
+    const full = signedIn || interfaceTokens.get(authorization)?.readyState === WebSocket.OPEN;
     let body;
     if (resource === "work") {
       const decisions = state.workHistory(assetId);
@@ -213,41 +291,20 @@ export async function startCore(options: Options) {
       body = {
         run: state.run,
         assetId,
-        decisions: decisions.map((decision) => {
-          if (
-            decision.type === "handedOff" ||
-            decision.type === "confirmedUnsent" ||
-            decision.type === "queue" ||
-            decision.type === "task"
-          )
-            return decision;
-          const { type, decidedAt } = decision;
-          if (decision.type === "cancelRequested")
-            return full ? decision : { type, decidedAt, targets: decision.targets };
-          if (decision.type === "reordered")
-            return full ? decision : { type, decidedAt, wantedQueue: decision.wantedQueue };
-          if (decision.type === "refused")
-            return {
-              type,
-              decidedAt,
-              action: decision.action,
-              reason: decision.reason,
-              requestedBy: full ? decision.requestedBy : undefined,
-              doItNow: decision.doItNow,
-            };
-          return {
-            type,
-            decidedAt,
-            targets: decision.targets,
-            task: full ? decision.task : operationalTask(decision.task),
-          };
-        }),
+        decisions: full ? decisions : decisions.map(operationalDecision),
       };
       if (!isWorkHistory(body)) return res.writeHead(500).end();
     } else if (resource === "state") {
       const past = state.assetAt(assetId, at!);
       if (!past) return res.writeHead(404).end();
-      body = full ? past : { ...past, tasks: past.tasks?.map(operationalTask) };
+      body = full
+        ? past
+        : {
+            run: past.run,
+            at: past.at,
+            asset: operationalAsset(past.asset),
+            tasks: past.tasks?.map(operationalTask),
+          };
       if (!isAssetState(body)) return res.writeHead(500).end();
     } else {
       body = state.trail(assetId);
@@ -286,7 +343,19 @@ export async function startCore(options: Options) {
         }
         if (!isConnect(input)) return socket.close(1008);
         let identity: Api["GatewayConnect"] | Api["InterfaceSession"];
-        if (state.auth) {
+        let keyId: string | undefined;
+        if ("key" in input) {
+          const key = state.auth?.gateway(input.key);
+          if (!key) return socket.close(4001, "Invalid Gateway key");
+          keyId = key.id;
+          identity = {
+            type: "connect",
+            version,
+            kind: "gateway",
+            name: input.name,
+            gatewayId: key.run === state.run ? (key.gatewayId ?? undefined) : undefined,
+          };
+        } else if (state.auth) {
           if (!("ticket" in input)) return socket.close(4001, "Sign in required");
           const user = state.auth.consume(input.ticket);
           if (!user) return socket.close(4001, "Invalid live ticket");
@@ -302,6 +371,7 @@ export async function startCore(options: Options) {
         if (result === "busy") return socket.close(4009, "Gateway still connected");
         if (result === "unknown") return socket.close(4004, "Unknown Gateway");
         session = result;
+        if (keyId) state.auth!.bind(keyId, state.run, session.id);
         if (!state.auth && session.kind === "interface") {
           historyToken = randomUUID();
           interfaceTokens.set("Bearer " + historyToken, socket);
@@ -320,7 +390,7 @@ export async function startCore(options: Options) {
         ready.set(socket, session);
         silence.refresh();
         pulse = setInterval(() => send(socket, { type: "heartbeat" }), 1000);
-      } else if (state.auth && !state.auth.active(session.id)) {
+      } else if (session.kind === "interface" && state.auth && !state.auth.active(session.id)) {
         socket.close(4001, "Session ended");
       } else if (isHeartbeat(input)) {
         silence.refresh();
@@ -339,6 +409,24 @@ export async function startCore(options: Options) {
           send(socket, { type: "accepted", requestId });
           for (const [peer] of peers) peer.close(4001, "Disconnected by Admin");
           return;
+        }
+        if (isKeyRequest(input)) {
+          if (!state.auth || session.kind !== "interface" || session.role !== "admin")
+            return send(socket, {
+              type: "refused",
+              requestId: input.requestId,
+              reason: "Signed-in Admin required",
+            });
+          const reply = state.auth.keys(input);
+          if (input.type === "revokeKey" && reply.type === "accepted") {
+            for (const [peer, user] of ready) {
+              if (user.kind === "gateway" && !state.auth.hasGateway(user.id)) {
+                detach(peer, session);
+                peer.close(4001, "Key revoked");
+              }
+            }
+          }
+          return send(socket, reply);
         }
         if (isAccountRequest(input)) {
           const { requestId } = input;

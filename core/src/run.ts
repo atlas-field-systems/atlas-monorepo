@@ -493,7 +493,10 @@ export function openRun(
     actor: Api["Session"],
     message: Exclude<
       Api["Request"],
-      Api["EndRunRequest"] | Api["AccountRequest"] | Api["DisconnectDeviceRequest"]
+      | Api["KeyRequest"]
+      | Api["EndRunRequest"]
+      | Api["AccountRequest"]
+      | Api["DisconnectDeviceRequest"]
     >,
   ): Reply {
     const { requestId } = message;
@@ -574,6 +577,8 @@ export function openRun(
       if (actor.kind !== "interface") return reject("Interface required");
       const asset = assets.get(assetId);
       if (!asset) return reject("Unknown Asset");
+      if (auth && !auth.hasGateway(history.get(assetId)!.registration.source))
+        return reject("Gateway registration cannot accept new Tasks");
       if (!asset.description.commands.includes(action.command))
         return reject(`Command ${action.command} not declared`);
       const { maxAltitude } = asset.description.limits;

@@ -256,7 +256,10 @@ test("Pause and resume preserve work, independent of applied reports and registr
 });
 
 test("Every Gateway sees operational work on both transports, only its owner receives delivery work", async (t) => {
-  const frames = capture(t);
+  let token;
+  const frames = capture(t, (value) => {
+    token ??= value;
+  });
   const { north, desk, open, url } = await setup(t);
   const south = await open({ kind: "gateway", name: "South" });
   await register(south);
@@ -298,7 +301,6 @@ test("Every Gateway sees operational work on both transports, only its owner rec
       JSON.stringify(frames[i]),
       /secret-device|Secret desk|createdBy|attribution|historyToken|admin/,
     );
-  const token = frames[1][1].fromCore.historyToken;
   assert.ok(token);
   const endpoint = url + "/runs/" + north.run + "/assets/A1/work";
   const response = await fetch(endpoint + "?kind=interface", {
@@ -1314,7 +1316,10 @@ test("Restart preserves owner updates, snapshots and Fieldlink handoffs separate
 });
 
 test("A running rover fills the maintenance gap and confirms cancellation under the same IDs", async (t) => {
-  const frames = capture(t);
+  let oldToken;
+  const frames = capture(t, (value) => {
+    oldToken ??= value;
+  });
   const context = await setup(t, {
     ...scout,
     description: { ...scout.description, reports: ["position"] },
@@ -1380,7 +1385,6 @@ test("A running rover fills the maintenance gap and confirms cancellation under 
   assert.deepEqual(await restored.assetAt("A1", atSecond(50)), restored.asset("A1"));
   assert.deepEqual(await restored.workHistory("A1"), history);
   assert.deepEqual(await restored.trail("A1"), trail);
-  const oldToken = frames[1][1].fromCore.historyToken;
   assert.ok(oldToken);
   const expired = await fetch(context.url + "/runs/" + restored.run + "/assets/A1/work", {
     headers: { Authorization: "Bearer " + oldToken },
