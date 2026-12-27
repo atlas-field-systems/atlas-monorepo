@@ -5,10 +5,15 @@ import {
   isEntry,
   type Api,
   type Asset,
+  type Availability,
   type GatewayRecord,
   type Records,
   type Reply,
 } from "@atlas-field-systems/api";
+
+function unsupported(available: Availability, declared: Availability) {
+  return available.find((command) => !declared.includes(command));
+}
 
 export function openRun(data: string, clock: () => Date, publish: (records: Records) => void) {
   const now = () => clock().toISOString();
@@ -56,11 +61,27 @@ export function openRun(data: string, clock: () => Date, publish: (records: Reco
     if (actor.kind !== "gateway") return refuse("Gateway required");
 
     const gateway = gateways.get(actor.id)!;
-    if (message.type === "report") {
-      const { assetId, measurement, reportId } = message;
+    if (message.type !== "register") {
+      const { assetId } = message;
       if (!gateway.assetIds.includes(assetId))
         return refuse("Asset is not registered to this Gateway");
       const asset = assets.get(assetId)!;
+      if (message.type === "availability") {
+        const { availableCommands } = message;
+        const command = unsupported(availableCommands, asset.description.commands);
+        if (command) return refuse(`Command ${command} not declared`);
+        append({
+          type: "availability",
+          source: assetId,
+          actor,
+          availableCommands,
+          receivedAt: now(),
+        });
+        asset.availability = availableCommands;
+        publish({ gateways: [], assets: [asset] });
+        return { type: "accepted", requestId };
+      }
+      const { measurement, reportId } = message;
       if (!asset.description.reports.includes("position")) return refuse("Position not declared");
       const point = { measurement, receivedAt: now() };
       append({ type: "measured", source: assetId, actor, ...point, reportId });
@@ -73,6 +94,8 @@ export function openRun(data: string, clock: () => Date, publish: (records: Reco
       return { type: "accepted", requestId };
     }
     const { name, description, availableCommands } = message.asset;
+    const command = unsupported(availableCommands, description.commands);
+    if (command) return refuse(`Command ${command} not declared`);
     const asset: Asset = {
       id: id("A"),
       name,

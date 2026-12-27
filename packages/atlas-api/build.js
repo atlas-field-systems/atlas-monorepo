@@ -75,6 +75,7 @@ await writeFile(
   "dist/index.d.ts",
   types +
     '\nexport const version: Api["Version"];\n' +
+    'export function invalidRequest(input: unknown): string;\n' +
     names
       .map((n) => "export function is" + n + '(value:unknown): value is Api["' + n + '"];')
       .join("\n"),
@@ -84,5 +85,6 @@ await writeFile(
   `import checks from './checks.js'
 export const { ${Object.keys(checks).join(",")} }=checks
 export const version=${api.$defs.Version.const}
+export { invalidRequest } from '../invalid-request.js'
 `,
 );

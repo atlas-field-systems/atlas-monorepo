@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { createServer } from "node:https";
 import { once } from "node:events";
 import { WebSocketServer } from "ws";
-import { connect, ValidationError, VersionError } from "@atlas-field-systems/client";
+import {
+  connect,
+  TransportError,
+  ValidationError,
+  VersionError,
+} from "@atlas-field-systems/client";
 import { fixture } from "./fixture.js";
 
 test("Client checks Core frames and HTTPS history and changes its picture only on updates", async (t) => {
@@ -77,4 +82,139 @@ test("Client checks Core frames and HTTPS history and changes its picture only o
   assert.equal(reply.assetId, "A1");
   assert.equal(client.asset("A1"), undefined);
   client.close();
+});
+
+async function controlled(t, onConnect) {
+  const server = createServer(fixture(t).tls);
+  const wss = new WebSocketServer({ server });
+  wss.on("connection", (socket) => {
+    socket.once("message", (bytes) => onConnect(socket, JSON.parse(bytes)));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    for (const peer of wss.clients) peer.terminate();
+    server.close();
+  });
+  return "https://127.0.0.1:" + server.address().port;
+}
+
+function welcome(socket, session) {
+  socket.send(
+    JSON.stringify({
+      type: "snapshot",
+      version: 1,
+      mode: "open",
+      run: "2026-12-25T10:00:01.000Z",
+      session,
+      records: { gateways: [], assets: [] },
+    }),
+  );
+}
+
+test("Local validation sends nothing, replies match by ID and interrupted work stays unknown", async (t) => {
+  const seen = [];
+  const url = await controlled(t, (socket) => {
+    welcome(socket, { kind: "gateway", id: "G1", name: "North" });
+    socket.on("message", (bytes) => {
+      seen.push(JSON.parse(bytes).requestId);
+      if (seen.length === 2) {
+        socket.send(
+          JSON.stringify({ type: "refused", requestId: "two", reason: "Position not declared" }),
+        );
+        socket.send(JSON.stringify({ type: "accepted", requestId: "one" }));
+      }
+      if (seen.length === 3) socket.terminate();
+    });
+  });
+  const gateway = await connect(url, { kind: "gateway", name: "North" });
+  t.after(gateway.close);
+  const report = {
+    type: "report",
+    assetId: "A1",
+    reportId: "fix",
+    measurement: {
+      report: "position",
+      measuredAt: "2026-12-25T10:00:02.000Z",
+      position: { latitude: 0, longitude: 0 },
+    },
+  };
+  await assert.rejects(
+    gateway.request({ ...report, requestId: "bad", measurement: {} }),
+    ValidationError,
+  );
+  const send = (requestId) => gateway.request({ ...report, requestId });
+  assert.deepEqual(await Promise.all([send("one"), send("two")]), [
+    { type: "accepted", requestId: "one" },
+    { type: "refused", requestId: "two", reason: "Position not declared" },
+  ]);
+  await assert.rejects(
+    send("three"),
+    (error) =>
+      error instanceof TransportError && error.outcome === "unknown" && error.requestId === "three",
+  );
+  await assert.rejects(
+    send("offline"),
+    (error) => error instanceof TransportError && error.outcome === "unsent",
+  );
+  assert.deepEqual(seen, ["one", "two", "three"]);
+});
+
+test("Interface exposes both mismatch directions, closes each socket and retries until compatible", async (t) => {
+  const identity = { kind: "interface", name: "Desk", deviceId: "west" };
+  const versions = [0, 2];
+  const closed = [];
+  const attempts = [];
+  const url = await controlled(t, (socket, hello) => {
+    attempts.push(hello);
+    const version = versions.shift();
+    if (version === undefined)
+      return welcome(socket, { kind: "interface", id: "west", name: "Desk", role: "admin" });
+    closed.push(once(socket, "close"));
+    socket.send(JSON.stringify({ type: "versionMismatch", version }));
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const errors = [];
+  const desk = await connect(url, identity, {
+    onVersionMismatch(error) {
+      errors.push(error);
+      setImmediate(() => t.mock.timers.tick(1000));
+    },
+  });
+  t.after(desk.close);
+  await Promise.all(closed);
+  assert.equal(closed.length, 2);
+  assert.deepEqual(attempts, Array(3).fill({ ...identity, type: "connect", version: 1 }));
+  assert.deepEqual(
+    errors.map((error) => [
+      error instanceof VersionError,
+      error.clientVersion,
+      error.coreVersion,
+      error.update,
+    ]),
+    [
+      [true, 1, 0, "core"],
+      [true, 1, 2, "interface"],
+    ],
+  );
+  assert.match(errors[0].message, /Core API 0, client API 1. Update Core/);
+  assert.match(errors[1].message, /Core API 2, client API 1. Update Interface/);
+  assert.equal(desk.session.id, "west");
+});
+
+test("An Interface can stop waiting for an API update before the next attempt", async (t) => {
+  const url = await controlled(t, (socket) => {
+    socket.send(JSON.stringify({ type: "versionMismatch", version: 2 }));
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const controller = new AbortController();
+  const connecting = connect(
+    url,
+    { kind: "interface", name: "Desk", deviceId: "west" },
+    {
+      signal: controller.signal,
+      onVersionMismatch: () => setImmediate(() => controller.abort()),
+    },
+  );
+  await assert.rejects(connecting, { name: "AbortError" });
 });

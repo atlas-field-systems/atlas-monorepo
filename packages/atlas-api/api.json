@@ -186,8 +186,30 @@
         }
       }
     },
+    "AvailabilityRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "assetId", "availableCommands"],
+      "properties": {
+        "type": {
+          "const": "availability"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "assetId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        },
+        "availableCommands": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Availability"
+        }
+      }
+    },
     "Request": {
       "oneOf": [
+        {
+          "$ref": "#/$defs/AvailabilityRequest"
+        },
         {
           "$ref": "#/$defs/Register"
         },
@@ -323,8 +345,33 @@
         }
       }
     },
+    "AvailabilityReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "receivedAt", "availableCommands"],
+      "properties": {
+        "type": {
+          "const": "availability"
+        },
+        "source": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        },
+        "actor": {
+          "$ref": "#/$defs/GatewaySession"
+        },
+        "receivedAt": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+        },
+        "availableCommands": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Availability"
+        }
+      }
+    },
     "Entry": {
       "oneOf": [
+        {
+          "$ref": "#/$defs/AvailabilityReceived"
+        },
         {
           "$ref": "#/$defs/Started"
         },

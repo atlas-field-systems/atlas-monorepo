@@ -48,7 +48,7 @@ test("A malformed measurement gets a matched refusal on a usable connection", as
   const reply = await exchange(request);
   assert.equal(reply.type, "refused");
   assert.equal(reply.requestId, "bad");
-  assert.equal(reply.reason, "Invalid request");
+  assert.match(reply.reason, /measuredAt.*date-time/);
   const update = await exchange({
     type: "register",
     requestId: "ok",

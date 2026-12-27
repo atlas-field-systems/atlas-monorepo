@@ -1,0 +1,25 @@
+import checks from "./dist/checks.js";
+
+// Use the matching schema so a different request branch cannot mask the bad field.
+const validators = new Map([
+  ["register", checks.isRegister],
+  ["availability", checks.isAvailabilityRequest],
+  ["report", checks.isReportRequest],
+]);
+
+export function invalidRequest(input) {
+  const check = validators.get(input?.type);
+  if (!check || check(input)) return "Invalid request";
+  const error = check.errors[0];
+  const path = error.instancePath.split("/").slice(1);
+  let value = input;
+  for (const field of path) value = value[field];
+  const { additionalProperty, missingProperty } = error.params;
+  const field = path.join(".") || input.type;
+  if (additionalProperty && checks.isRequestId(additionalProperty))
+    return `Unknown ${field} field ${additionalProperty}`;
+  if (missingProperty) return `Missing ${field} field ${missingProperty}`;
+  if (["enum", "const"].includes(error.keyword) && checks.isRequestId(value))
+    return `Unknown ${field} value ${value}`;
+  return `Invalid ${field}: ${error.message}`;
+}

@@ -7,10 +7,12 @@ import {
   isTrail,
   isConnect,
   isRequestId,
+  invalidRequest,
   isRequest,
   isServerMessage,
   type Api,
 } from "@atlas-field-systems/api";
+
 type Options = { data: string; key: Buffer; cert: string; now?: () => Date; port?: number };
 export async function startCore(options: Options) {
   const server = createServer({ key: options.key, cert: options.cert });
@@ -67,7 +69,11 @@ export async function startCore(options: Options) {
       } else if (isRequest(input)) {
         send(socket, state.request(session, input));
       } else if (isRequestId(input?.requestId)) {
-        send(socket, { type: "refused", requestId: input.requestId, reason: "Invalid request" });
+        send(socket, {
+          type: "refused",
+          requestId: input.requestId,
+          reason: invalidRequest(input),
+        });
       } else socket.close(1008);
     });
   });

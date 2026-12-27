@@ -3,6 +3,7 @@ import {
   isTrail,
   isConnect,
   isRequest,
+  invalidRequest,
   isServerMessage,
   type Api,
   type Asset,
@@ -12,17 +13,59 @@ import {
 } from "@atlas-field-systems/api";
 
 export class ValidationError extends Error {}
-export class TransportError extends Error {}
+export class TransportError extends Error {
+  constructor(
+    message: string,
+    readonly outcome?: "unknown" | "unsent",
+    readonly requestId?: string,
+  ) {
+    super(message);
+  }
+}
 export class VersionError extends Error {
-  constructor(readonly coreVersion: number) {
-    super(
-      `Core API ${coreVersion}, client API ${version}. Update ${coreVersion < version ? "Core" : "the client"}.`,
-    );
+  readonly clientVersion = version;
+  readonly update: "core" | Api["Connect"]["kind"];
+  constructor(
+    readonly coreVersion: number,
+    kind: Api["Connect"]["kind"],
+  ) {
+    const update = coreVersion < version ? "core" : kind;
+    const component = { core: "Core", interface: "Interface", gateway: "the client (Gateway)" };
+    super(`Core API ${coreVersion}, client API ${version}. Update ${component[update]}.`);
+    this.update = update;
   }
 }
 
 type Identity<T = Api["Connect"]> = T extends unknown ? Omit<T, "version" | "type"> : never;
-export async function connect(url: string, identity: Identity) {
+export async function connect(
+  url: string,
+  identity: Identity,
+  options: { onVersionMismatch?: (error: VersionError) => void; signal?: AbortSignal } = {},
+) {
+  for (;;) {
+    options.signal?.throwIfAborted();
+    try {
+      return await open(url, identity, options.signal);
+    } catch (error) {
+      if (!(error instanceof VersionError) || identity.kind !== "interface") throw error;
+      options.onVersionMismatch?.(error);
+      options.signal?.throwIfAborted();
+      await new Promise<void>((resolve, reject) => {
+        const stop = () => {
+          clearTimeout(timer);
+          reject(options.signal?.reason);
+        };
+        const timer = setTimeout(() => {
+          options.signal?.removeEventListener("abort", stop);
+          resolve();
+        }, 1000);
+        options.signal?.addEventListener("abort", stop, { once: true });
+      });
+    }
+  }
+}
+
+async function open(url: string, identity: Identity, signal?: AbortSignal) {
   const hello = { ...identity, type: "connect", version };
   if (!isConnect(hello)) throw new ValidationError("Invalid identification");
   const endpoint = new URL(url);
@@ -52,23 +95,31 @@ export async function connect(url: string, identity: Identity) {
   >();
   function request(input: Api["Request"]): Promise<Reply> {
     return new Promise((resolve, reject) => {
-      if (!isRequest(input) || pending.has(input.requestId))
-        throw new ValidationError("Invalid or duplicate request");
-      if (socket.readyState !== WebSocket.OPEN) throw new TransportError("Disconnected");
+      if (!isRequest(input)) throw new ValidationError(invalidRequest(input));
+      if (pending.has(input.requestId)) throw new ValidationError("Duplicate request ID");
+      if (socket.readyState !== WebSocket.OPEN)
+        throw new TransportError("Disconnected", "unsent", input.requestId);
       pending.set(input.requestId, { resolve, reject });
       socket.send(JSON.stringify(input));
     });
   }
   const snapshot = await new Promise<Api["Snapshot"]>((resolve, reject) => {
+    const stop = () => {
+      reject(signal?.reason);
+      socket.close();
+    };
+    signal?.addEventListener("abort", stop, { once: true });
     function fail(error: Error) {
+      signal?.removeEventListener("abort", stop);
       reject(error);
-      for (const call of pending.values()) call.reject(error);
+      for (const [id, call] of pending)
+        call.reject(new TransportError(`${error.message} Request outcome unknown.`, "unknown", id));
       pending.clear();
       socket.close();
     }
     socket.onopen = () => socket.send(JSON.stringify(hello));
-    socket.onclose = () => fail(new TransportError("Connection lost. Pending outcomes unknown."));
-    socket.onerror = () => fail(new TransportError("Connection failed"));
+    socket.onclose = () => fail(new TransportError("Connection lost."));
+    socket.onerror = () => fail(new TransportError("Connection failed."));
     socket.onmessage = (event) => {
       let message: unknown;
       try {
@@ -79,8 +130,9 @@ export async function connect(url: string, identity: Identity) {
       if (!isServerMessage(message)) return fail(new ValidationError("Invalid response"));
       switch (message.type) {
         case "versionMismatch":
-          return fail(new VersionError(message.version));
+          return fail(new VersionError(message.version, identity.kind));
         case "snapshot":
+          signal?.removeEventListener("abort", stop);
           apply(message.records);
           return resolve(message);
         case "update":

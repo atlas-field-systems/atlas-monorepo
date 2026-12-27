@@ -21,3 +21,24 @@ const trail = await desk.trail(rover.id)
 ```
 
 Call `stop()` to remove that watch and `desk.close()` to disconnect. See the [Node exercise](../../core/test/rover.test.js) for registration, reports and matching replies.
+
+## Register a rover and refresh availability
+
+A Gateway sends the rover's fixed description and initial available Commands together. Only that Gateway can replace the available list. Each listed Command must be in the declaration. An empty list means none are available now. The [two-rover test](../../core/test/declaration.test.js) compares live and fresh views with the attributed Run entries.
+
+```ts
+const reply = await gateway.request({
+  type: "availability",
+  requestId: "refresh-1",
+  assetId: "A1",
+  availableCommands: ["land"],
+})
+```
+
+- A local `ValidationError` means the client sent nothing.
+- Core replies with the caller's request ID and either `accepted` or `refused`. A refusal includes a reason. Correct the input and send again on the same connection.
+- A request that loses its connection throws `TransportError` with the request ID. An `outcome` of `unknown` means Core may have acted. An `outcome` of `unsent` means the client was already offline. Neither is replayed.
+
+## API version mismatch
+
+Gateways receive a `VersionError`. Interfaces automatically retry every second. Pass `{ onVersionMismatch, signal }` as the third argument to `connect` to display the error and let the operator abort while connecting. The error exposes `coreVersion`, `clientVersion` and `update` identifying the component to update.
