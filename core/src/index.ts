@@ -228,6 +228,7 @@ type Options = {
   heightAt?: HeightAt;
   now?: () => Date;
   port?: number;
+  listenOnNetwork?: boolean;
 };
 export async function startCore(options: Options) {
   const server = createServer({ key: options.key, cert: options.cert });
@@ -750,7 +751,8 @@ export async function startCore(options: Options) {
       } else socket.close(1008);
     });
   });
-  server.listen(options.port ?? 0, "127.0.0.1");
+  const host = mode === "normal" && options.listenOnNetwork ? "0.0.0.0" : "127.0.0.1";
+  server.listen(options.port ?? 0, host);
   await once(server, "listening");
   const address = server.address();
   if (!address || typeof address === "string") throw Error("Expected TCP address");

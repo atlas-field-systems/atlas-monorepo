@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@atlas-field-systems/api": "*",
+    "@atlas-field-systems/protocol": "file:../protocol",
     "geographiclib-geodesic": "^2.2.0",
     "jsts": "^2.12.1",
     "ws": "^8.18.3"

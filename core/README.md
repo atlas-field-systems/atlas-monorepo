@@ -256,3 +256,52 @@ See the [connection checks](test/plugins.test.js), [sandboxed browser](test/brow
 - Every role can GET that HTTPS path using the same credentials as history. Core returns the active Run, Job ID and ordered results. The client checks both IDs and the result shapes. Live Job updates carry the count and answer. Gateway views omit creator identity.
 - Protocol GeoFeature requires an ID and attribution. A working result has neither. It uses the API's existing `FeatureInput` with Protocol geometry, label, colour and optional note. An Operator or Admin sends WSS `saveJobResult` with `requestId`, `jobId` and the selected `result`. Core checks the whole value against the current list so a replacement cannot change which drawing gets saved. It creates a new M ID and credits the saver through the usual `featureCreated` event.
 - Each `jobResultsReplaced` Run entry includes the Plugin source and actor, receipt time, updated Job and complete list. Interface activity omits the list. Restart restores the last set. Replacing it leaves shared Observations and saved features alone. Ending the Run archives the entries and clears the live results.
+
+## Manage local Plugin installations
+
+From the repository root, run `npm run build` and use `node core/dist/cli/index.js` with local Docker access. The CLI controls a provisioned Core container. It opens no operator session. The [Docker exercise](test/docker/install.test.js) provisions an isolated example.
+
+Set `ATLAS_HOME` (default `~/.atlas`) to the CLI directory. Keep it outside Core's data folder. Its `core.json` describes the existing container, user-defined Docker network, Run mode, internal HTTPS port and absolute path to the public CA file.
+
+```json
+{"container":"atlas-core","network":"atlas","mode":"normal","port":8443,"ca":"/opt/atlas/ca.pem"}
+```
+
+In normal mode, start the container's server with `startCore({mode: "normal", listenOnNetwork: true, ...})` to listen on its IPv4 interfaces. The certificate must cover the container name. By default Core binds to loopback. In open mode it always binds to loopback, even with that option set.
+
+```sh
+node core/dist/cli/index.js plugin install IMAGE --key-file PATH
+node core/dist/cli/index.js plugin list --json
+node core/dist/cli/index.js plugin edit ID
+node core/dist/cli/index.js plugin enable ID
+node core/dist/cli/index.js start
+node core/dist/cli/index.js plugin stop ID
+node core/dist/cli/index.js plugin update ID
+node core/dist/cli/index.js plugin start ID
+node core/dist/cli/index.js plugin disable ID
+node core/dist/cli/index.js plugin remove ID
+node core/dist/cli/index.js stop
+```
+
+- Install pulls the image and prompts for every setting. Press Enter for the displayed value. Use the returned installation UUID for local commands. Names can repeat. Each normal installation needs its own Plugin key. Supply it from a private file on install or replace it on edit. Omit the key for an open Run.
+- New installations are disabled. Enable starts one if Core is running. Core start launches enabled installations and skips incompatible ones with a warning. Stop preserves enablement. Disable stops the container until enabled again. Remove stops it and forgets its settings and identity. It leaves the image available to other installations.
+- Edit and update take effect on the next Plugin start. Update pulls the saved image reference again, keeps settings by name and takes defaults for new ones. Starts use the saved image ID and recheck its API label without pulling.
+- The CLI saves settings and keys in owner-only `plugins.json`. Docker administrators can inspect container environments. The CLI never prints keys. Keep credentials out of ordinary settings.
+
+Every command accepts `--json`. Prompts go to stderr. Supply one answer per line on stdin. Successful Plugin commands return `{id, image, imageId, api, enabled, running, settings}`, with `warning` for version mismatches and `removed: true` on removal. List returns an array. Core start and stop return `{running, plugins}` for Core and enabled installations. Running describes Docker state. Check contact through the Atlas client. Errors exit nonzero with `{error}` on stderr.
+
+### Plugin image contract
+
+Use label `org.atlas.api` for the integer Atlas API version (currently `1`). Label `org.atlas.settings` contains a JSON array of [Protocol Plugin options](../protocol/examples/plugin.json) with unique names, including a text setting named `name`.
+
+```json
+[
+  {"name":"name","label":"Display name","kind":"text","default":"Search"},
+  {"name":"limit","label":"Maximum","kind":"number","default":5},
+  {"name":"shape","label":"Shape","kind":"choice","choices":["point","outline"],"default":"point"}
+]
+```
+
+The [example worker](test/docker/worker.js) uses the shared client. Read the HTTPS URL from `ATLAS_CORE`, the read-only CA path from `ATLAS_CA` (also `NODE_EXTRA_CA_CERTS`) and the JSON settings object from `ATLAS_SETTINGS`. Normal containers use Docker DNS and receive `ATLAS_API_KEY` as the client's `key`. Open containers share Core's network stack, reach 127.0.0.1 and receive `ATLAS_INSTALLATION_ID` as `installationId`. Core assigns the Run's Plugin ID.
+
+Run `npm run test:docker` separately on Linux with OpenSSL, tar, Docker's containerd image store and a local `node:26-slim` image. Use `DOCKER_SUDO=1 npm run test:docker` for passwordless sudo Docker access. The test serves a temporary loopback registry, pulls real images and exercises TLS in both modes on a private Docker network. It restarts one of two same-name workers and checks its running and pending Jobs and next Observation thread.
