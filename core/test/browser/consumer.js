@@ -71,6 +71,15 @@ export async function inspect() {
     return desk.picture().tasks;
   }
   return {
+    followThread() {
+      const next = Promise.withResolvers();
+      const stop = desk.watchObservation("A1", 12, (sighting) => {
+        stop();
+        next.resolve(sighting);
+      });
+      window.sighting = next.promise;
+    },
+    sightings: () => desk.sightings("A1", 12),
     inspectRun: () => desk.request({ type: "inspectRun", requestId: "inspect" }),
     endRun: (run) => desk.request({ type: "endRun", requestId: "end", run }),
     async staleWork() {

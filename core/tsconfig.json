@@ -1,6 +1,9 @@
 {
   "compilerOptions": {
     "strict": true,
+    "paths": {
+      "jsts/org/locationtech/jts/io/GeoJSONReader.js": ["./src/geojson-reader.d.ts"]
+    },
     "module": "NodeNext",
     "target": "ES2023",
     "rootDir": "src",

@@ -13,6 +13,7 @@ const validators = new Map([
   ["task", checks.isTaskRequest],
   ["setting", checks.isSettingRequest],
   ["register", checks.isRegister],
+  ["resumeAsset", checks.isResumeAssetRequest],
   ["availability", checks.isAvailabilityRequest],
   ["report", checks.isReportRequest],
   ["health", checks.isHealthRequest],

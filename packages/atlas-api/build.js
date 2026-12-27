@@ -24,6 +24,16 @@ Object.assign(validationSchema.$defs.AssetReport, {
   type: "object",
   discriminator: { propertyName: "report" },
 });
+// Flatten Report's nested AssetReport union for Ajv's report discriminator.
+const { Report, AssetReport, Location } = validationSchema.$defs;
+Object.assign(Report, {
+  type: "object",
+  oneOf: Report.oneOf.flatMap((branch) =>
+    branch.$ref === "#/$defs/AssetReport" ? AssetReport.oneOf : [branch],
+  ),
+  discriminator: { propertyName: "report" },
+});
+Object.assign(Location, { type: "object", discriminator: { propertyName: "form" } });
 Object.assign(validationSchema.$defs.Command, {
   type: "object",
   discriminator: { propertyName: "command" },
@@ -33,7 +43,7 @@ Object.assign(validationSchema.$defs.TaskUpdate, {
   discriminator: { propertyName: "state" },
 });
 ajv.addSchema(validationSchema).addSchema(api);
-// No polygon travels on this first route. Verify the Protocol keyword in this compiler too.
+// Verify the Protocol keyword in this compiler too.
 const polygon = ajv.getSchema(protocol.$id + "#/$defs/Polygon");
 assert.ok(
   polygon({

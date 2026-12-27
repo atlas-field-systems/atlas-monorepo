@@ -1,3 +1,4 @@
+import sightings from "../../../protocol/examples/observations.json" with { type: "json" };
 import { createServer } from "node:https";
 import { once } from "node:events";
 import test from "node:test";
@@ -21,7 +22,7 @@ test("A sandboxed browser follows late fixes, queue confirmation and atomic repl
     description: {
       type: "rover",
       commands: ["land"],
-      reports: ["position"],
+      reports: ["position", "observation"],
       settings: ["pause"],
       limits: {},
     },
@@ -61,6 +62,18 @@ test("A sandboxed browser follows late fixes, queue confirmation and atomic repl
   const consumer = await page.evaluateHandle(() => window.consumer.inspect());
   const late = await send(4);
   const result = await consumer.evaluate((view) => view.history());
+  await consumer.evaluate((view) => view.followThread());
+  const measurement = { ...sightings[0], sourceId: "A1" };
+  await north.request({
+    type: "report",
+    requestId: "observe",
+    assetId: "A1",
+    reportId: "eye",
+    measurement,
+  });
+  const sighting = await page.evaluate(() => window.sighting);
+  assert.deepEqual(sighting.measurement, measurement);
+  assert.deepEqual(await consumer.evaluate((view) => view.sightings()), [sighting]);
   const newest = await send(6);
   const updated = await consumer.evaluate((view) => view.next);
   const stale = await consumer.evaluate((view) => {

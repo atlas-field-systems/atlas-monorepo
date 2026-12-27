@@ -8,6 +8,8 @@
   },
   "dependencies": {
     "@atlas-field-systems/api": "*",
+    "geographiclib-geodesic": "^2.2.0",
+    "jsts": "^2.12.1",
     "ws": "^8.18.3"
   },
   "devDependencies": {

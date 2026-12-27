@@ -1,3 +1,4 @@
+import { regionFor } from "./regions.js";
 import { randomUUID } from "node:crypto";
 import { access } from "./access.js";
 import { appendFileSync, mkdirSync, renameSync, readdirSync, readFileSync } from "node:fs";
@@ -247,6 +248,11 @@ export function openRun(
   }
 
   const tasks = new Map<string, Task>();
+  const threads = new Map<
+    string,
+    { latest: Api["Sighting"]; sightings: Map<string, Api["Sighting"]> }
+  >();
+  const lastThread = new Map<string, number>();
   const sent = new Set<string>();
   const handedOff = new Set<string>();
   const activity: Api["ActivityEvent"][] = [];
@@ -281,6 +287,18 @@ export function openRun(
     index(entry);
   }
   function index(entry: Api["Entry"]) {
+    if (entry.type === "observed") {
+      const { measurement, region, receivedAt } = entry;
+      const { sourceId, thread, observedAt } = measurement;
+      const key = sourceId + "." + thread;
+      lastThread.set(sourceId, Math.max(lastThread.get(sourceId) ?? 0, thread));
+      const sighting = { measurement, region, receivedAt };
+      const timeline = threads.get(key) ?? { latest: sighting, sightings: new Map() };
+      timeline.sightings.set(observedAt, sighting);
+      if (timeline.latest.measurement.observedAt <= observedAt) timeline.latest = sighting;
+      threads.set(key, timeline);
+      return;
+    }
     if (entry.type === "dispatched") sent.add(entry.taskId);
     else if (isActivityEvent(entry))
       activity.push(entry.type === "registered" ? structuredClone(entry) : entry);
@@ -726,6 +744,8 @@ export function openRun(
       if (!gateway.assetIds.includes(assetId))
         return refuse("Asset is not registered to this Gateway");
       const asset = assets.get(assetId)!;
+      if (message.type === "resumeAsset")
+        return { type: "accepted", requestId, assetId, lastThread: lastThread.get(assetId) ?? 0 };
       if (message.type === "confirmUnsent" || message.type === "handoff") {
         const task = tasks.get(message.taskId);
         if (!task || task.assetId !== assetId) return refuse("Unknown Task for this Asset");
@@ -842,19 +862,31 @@ export function openRun(
         return refuse(`${kind[0].toUpperCase() + kind.slice(1)} not declared`);
       }
       const receivedAt = now();
-      append({ type: "measured", source: assetId, actor, measurement, receivedAt });
+      if (measurement.report === "observation") {
+        if (measurement.sourceId !== assetId) return refuse("Observation source must match Asset");
+        const region = regionFor(measurement.location);
+        if (!region) return refuse("Invalid Observation polygon");
+        append({ type: "observed", source: assetId, actor, measurement, region, receivedAt });
+        const { latest } = threads.get(assetId + "." + measurement.thread)!;
+        if (latest.measurement.observedAt === measurement.observedAt)
+          publish({ gateways: [], assets: [], observations: [latest] });
+        else publish({ gateways: [], assets: [] }, { assetId, measurement, region, receivedAt });
+      } else {
+        append({ type: "measured", source: assetId, actor, measurement, receivedAt });
+        if (applyReport(asset, measurement)) publish({ gateways: [], assets: [asset] });
+        else publish({ gateways: [], assets: [] }, { assetId, receivedAt, measurement });
+      }
       const trace = {
         run,
         gatewayId: actor.id,
         assetId,
         reportId,
         report: measurement.report,
-        measuredAt: measurement.measuredAt,
+        measuredAt:
+          measurement.report === "observation" ? measurement.observedAt : measurement.measuredAt,
         receivedAt,
       };
       appendFileSync(join(data, "diagnostics.log"), JSON.stringify(trace) + "\n");
-      if (applyReport(asset, measurement)) publish({ gateways: [], assets: [asset] });
-      else publish({ gateways: [], assets: [] }, { assetId, receivedAt, measurement });
       return { type: "accepted", requestId };
     }
     const { name, description, availableCommands } = message.asset;
@@ -965,7 +997,15 @@ export function openRun(
     workHistory: (assetId: string) => history.get(assetId)?.decisions.toSorted(byEventTime),
     trail,
     assetAt,
+    sightings(sourceId: string, thread: number) {
+      const timeline = threads.get(sourceId + "." + thread);
+      if (!timeline) return;
+      return [...timeline.sightings.values()].sort((a, b) =>
+        a.measurement.observedAt.localeCompare(b.measurement.observedAt),
+      );
+    },
     records: () => ({
+      ...(threads.size && { observations: Array.from(threads.values(), (t) => t.latest) }),
       gateways: [...gateways.values()],
       assets: [...assets.values()],
       tasks: [...tasks.values()],

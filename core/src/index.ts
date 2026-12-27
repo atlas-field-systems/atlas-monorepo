@@ -9,6 +9,7 @@ import {
   version,
   isActivity,
   isTrail,
+  isSightingHistory,
   isLogin,
   isSignedIn,
   isLiveTicket,
@@ -152,6 +153,7 @@ function view(session: Api["Session"], records: Api["Records"]): Api["Records"] 
   if (session.kind === "interface") return { ...records, gateways };
   return {
     gateways,
+    observations: records.observations,
     assets: records.assets.map(operationalAsset),
     tasks: records.tasks?.map(operationalTask),
   };
@@ -215,6 +217,7 @@ export async function startCore(options: Options) {
           !lateReport &&
           !records.assets.length &&
           !records.gateways.length &&
+          !records.observations?.length &&
           !records.tasks?.length
         )
           continue;
@@ -335,6 +338,18 @@ export async function startCore(options: Options) {
       };
       if (!isActivity(body)) return res.writeHead(500).end();
       return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+    }
+    const threadPath = /^\/runs\/([^/]+)\/observations\/(A[0-9]+)\/([1-9][0-9]*)$/.exec(path);
+    if (req.method === "GET" && threadPath?.[1] === state.run) {
+      const sourceId = threadPath[2];
+      const thread = Number(threadPath[3]);
+      const sightings = state.sightings(sourceId, thread);
+      if (!sightings) return res.writeHead(404).end();
+      const body = { run: state.run, sourceId, thread, sightings };
+      if (!isSightingHistory(body)) return res.writeHead(500).end();
+      return res
+        .writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+        .end(JSON.stringify(body));
     }
     const match = /^\/runs\/([^/]+)\/assets\/(A[0-9]+)\/(trail|state|work)$/.exec(path);
     if (req.method !== "GET" || match?.[1] !== state.run) return res.writeHead(404).end();

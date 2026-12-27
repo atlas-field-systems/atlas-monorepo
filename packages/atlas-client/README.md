@@ -295,3 +295,17 @@ if (reply.type === "accepted") {
 ```
 
 Example outcomes are `{ status: "succeeded", value: 10 }`, `{ status: "succeeded" }` and `{ status: "failed", reason: "Port occupied" }`. A restart flag describes the setting. Restart requires its own request. Call `stop()` to remove the listener.
+
+## Follow one Observation thread
+
+```ts
+const latest = desk.observation("A1", 12)
+const stopThread = desk.watchObservation("A1", 12, ({ measurement, region }) => {
+  console.log(measurement.observedAt, region.outline, region.height)
+})
+const sightings = await desk.sightings("A1", 12)
+```
+
+The watch follows replacements of the current sighting. The HTTPS read returns all sightings in observed order. Use `watchLateReport("A1", ...)` to fill earlier gaps while the thread stays open. A late Observation includes its region. Call `stopThread()` to unsubscribe.
+
+After reconnecting, a Gateway can request `{ type: "resumeAsset", requestId: "resume", assetId: "A1" }` for its own Asset. The accepted reply includes the Asset ID and highest thread number Core has seen. See the [Core contract](../../core/README.md#follow-observation-threads).

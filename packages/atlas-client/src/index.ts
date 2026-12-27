@@ -2,6 +2,7 @@ import {
   version,
   isActivity,
   isTrail,
+  isSightingHistory,
   isLogin,
   isSignedIn,
   isLiveTicket,
@@ -181,6 +182,8 @@ async function open(
   function allowedTask(task: Api["TaskRecord"]) {
     return identity.kind === "gateway" ? isOperationalTask(task) : "attribution" in task;
   }
+  const observationsChanged = watches<Api["Sighting"]>();
+  const observations = new Map<string, Api["Sighting"]>();
   const tasks = new Map<string, Api["TaskRecord"]>();
   const tasksChanged = watches<Api["TaskRecord"]>();
   const assets = new Map<string, Asset>();
@@ -195,9 +198,17 @@ async function open(
       .map((task) => task.id);
   }
   function apply(records: Records) {
+    for (const sighting of records.observations ?? []) {
+      const { sourceId, thread } = sighting.measurement;
+      observations.set(sourceId + "." + thread, sighting);
+    }
     for (const task of records.tasks ?? []) tasks.set(task.id, task);
     for (const asset of records.assets) assets.set(asset.id, asset);
     for (const gateway of records.gateways) gateways.set(gateway.id, gateway);
+    for (const sighting of records.observations ?? []) {
+      const { sourceId, thread } = sighting.measurement;
+      observationsChanged.notify(sourceId + "." + thread, sighting);
+    }
     for (const task of records.tasks ?? []) tasksChanged.notify(task.id, task);
     for (const gateway of records.gateways) gatewaysChanged.notify(gateway.id, gateway);
     for (const asset of records.assets) assetsChanged.notify(asset.id, asset);
@@ -394,6 +405,7 @@ async function open(
             }
             activityCount = message.activityCount;
             snapshot = message;
+            observations.clear();
             tasks.clear();
             assets.clear();
             gateways.clear();
@@ -470,7 +482,30 @@ async function open(
     return body;
   }
   return {
+    watchObservation(
+      sourceId: string,
+      thread: number,
+      callback: (sighting: Api["Sighting"]) => void,
+    ) {
+      return observationsChanged.watch(sourceId + "." + thread, callback);
+    },
+    async sightings(sourceId: string, thread: number) {
+      const body = await readRun("observations/" + encodeURIComponent(sourceId) + "/" + thread);
+      if (
+        !isSightingHistory(body) ||
+        body.run !== snapshot.run ||
+        body.sourceId !== sourceId ||
+        body.thread !== thread ||
+        body.sightings.some(
+          ({ measurement }) => measurement.sourceId !== sourceId || measurement.thread !== thread,
+        )
+      )
+        throw new ValidationError("Invalid sighting history");
+      return body.sightings;
+    },
+    observation: (sourceId: string, thread: number) => observations.get(sourceId + "." + thread),
     picture: (): Records => ({
+      ...(observations.size && { observations: [...observations.values()] }),
       gateways: [...gateways.values()],
       assets: [...assets.values()],
       tasks: [...tasks.values()],

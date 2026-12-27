@@ -198,6 +198,12 @@
           "items": {
             "$ref": "#/$defs/TaskRecord"
           }
+        },
+        "observations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Sighting"
+          }
         }
       }
     },
@@ -235,20 +241,43 @@
       }
     },
     "LateReport": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["assetId", "receivedAt", "measurement"],
-      "properties": {
-        "assetId": {
-          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["assetId", "receivedAt", "measurement"],
+          "properties": {
+            "assetId": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+            },
+            "receivedAt": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+            },
+            "measurement": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetReport"
+            }
+          }
         },
-        "receivedAt": {
-          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
-        },
-        "measurement": {
-          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetReport"
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["assetId", "measurement", "region", "receivedAt"],
+          "properties": {
+            "assetId": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+            },
+            "measurement": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Observation"
+            },
+            "region": {
+              "$ref": "#/$defs/Region"
+            },
+            "receivedAt": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+            }
+          }
         }
-      }
+      ]
     },
     "Update": {
       "type": "object",
@@ -396,6 +425,9 @@
         },
         {
           "$ref": "#/$defs/ManagementResultRequest"
+        },
+        {
+          "$ref": "#/$defs/ResumeAssetRequest"
         }
       ]
     },
@@ -670,6 +702,9 @@
         },
         {
           "$ref": "#/$defs/ManagementEvent"
+        },
+        {
+          "$ref": "#/$defs/Observed"
         }
       ]
     },
@@ -754,7 +789,7 @@
           "minLength": 1
         },
         "measurement": {
-          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetReport"
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Report"
         }
       }
     },
@@ -2794,6 +2829,115 @@
         },
         "status": {
           "enum": ["relayed", "refused", "failed", "succeeded", "unknown"]
+        }
+      }
+    },
+    "ResumeAssetRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "assetId"],
+      "properties": {
+        "type": {
+          "const": "resumeAsset"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "assetId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        }
+      }
+    },
+    "Region": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outline", "height"],
+      "properties": {
+        "outline": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Polygon"
+        },
+        "height": {
+          "oneOf": [
+            {
+              "const": "ground"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["minimum", "maximum"],
+              "properties": {
+                "minimum": {
+                  "type": "number"
+                },
+                "maximum": {
+                  "type": "number"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Sighting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["measurement", "region", "receivedAt"],
+      "properties": {
+        "measurement": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Observation"
+        },
+        "region": {
+          "$ref": "#/$defs/Region"
+        },
+        "receivedAt": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+        }
+      }
+    },
+    "Observed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "measurement", "region", "receivedAt"],
+      "properties": {
+        "type": {
+          "const": "observed"
+        },
+        "source": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        },
+        "actor": {
+          "$ref": "#/$defs/GatewaySession"
+        },
+        "measurement": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Observation"
+        },
+        "region": {
+          "$ref": "#/$defs/Region"
+        },
+        "receivedAt": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+        }
+      }
+    },
+    "SightingHistory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "sourceId", "thread", "sightings"],
+      "properties": {
+        "run": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+        },
+        "sourceId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Observation/properties/sourceId"
+        },
+        "thread": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Observation/properties/thread"
+        },
+        "sightings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Sighting"
+          }
         }
       }
     }
