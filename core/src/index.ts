@@ -1,3 +1,4 @@
+import { openMaps } from "./maps/index.js";
 import { Readable } from "node:stream";
 import type { HeightAt } from "./regions.js";
 import { performance } from "node:perf_hooks";
@@ -10,6 +11,10 @@ import { WebSocketServer, WebSocket } from "ws";
 import {
   version,
   isActivity,
+  isMapSelection,
+  isMapInfo,
+  isMapProviders,
+  isGroundHeight,
   isUpload,
   isUploadReply,
   isJobResults,
@@ -225,6 +230,7 @@ type Options = {
   data: string;
   key: Buffer;
   cert: string;
+  mapFetch?: (url: string) => Promise<Response>;
   heightAt?: HeightAt;
   now?: () => Date;
   port?: number;
@@ -299,7 +305,9 @@ export async function startCore(options: Options) {
     }
   }
   const mode = options.mode ?? "open";
-  let state = openRun(options.data, mode, clock, broadcast, options.heightAt, options.initialAdmin);
+  const maps = openMaps(options.data, options.mapFetch);
+  const heightAt = options.heightAt ?? maps.heightAt;
+  let state = openRun(options.data, mode, clock, broadcast, heightAt, options.initialAdmin);
   const boot = Date.parse(state.startedAt);
   const initialLoad = performance.eventLoopUtilization();
   let closing: Promise<void> | undefined;
@@ -319,7 +327,7 @@ export async function startCore(options: Options) {
       ready.clear();
       return (closing = shutdown(true));
     }
-    state = openRun(options.data, mode, clock, broadcast, options.heightAt);
+    state = openRun(options.data, mode, clock, broadcast, heightAt);
     acknowledge?.();
     for (const peer of sockets.clients)
       peer.close(state.auth && ready.get(peer)?.kind === "interface" ? 4001 : 4000, "Run ended");
@@ -361,6 +369,31 @@ export async function startCore(options: Options) {
           .end(JSON.stringify(result));
       } catch {
         return res.writeHead(400).end();
+      }
+    }
+    const mapsPath = "/runs/" + state.run + "/maps";
+    if (req.method === "POST" && path === mapsPath + "/providers") {
+      const peer = uploadTokens.get(authorization);
+      if (!peer) return res.writeHead(401).end();
+      const input: unknown = await new Response(Readable.toWeb(req) as ReadableStream)
+        .json()
+        .catch(() => null);
+      const actor = ready.get(peer);
+      if (
+        actor?.kind !== "interface" ||
+        actor.role !== "admin" ||
+        (state.auth && !state.auth.active(actor.id))
+      )
+        return res.writeHead(403).end();
+      if (!isMapSelection(input)) return res.writeHead(400).end();
+      try {
+        const result = maps.select(input);
+        if (!isMapProviders(result)) return res.writeHead(500).end();
+        return res
+          .writeHead(200, { "Content-Type": "application/json" })
+          .end(JSON.stringify(result));
+      } catch {
+        return res.writeHead(500).end();
       }
     }
     const resultsPath = /^\/runs\/([^/]+)\/jobs\/(J[0-9]+)\/results$/.exec(path);
@@ -430,6 +463,55 @@ export async function startCore(options: Options) {
       const result = state.auth.issue(authorization);
       if (!isLiveTicket(result)) return res.writeHead(500).end();
       return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
+    }
+    if (req.method === "GET" && path === mapsPath) {
+      const info = maps.info;
+      if (!isMapInfo(info)) return res.writeHead(500).end();
+      return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(info));
+    }
+    if (req.method === "GET" && path === mapsPath + "/providers") {
+      if (signedIn?.role !== "admin" && !(reader?.kind === "interface" && reader.role === "admin"))
+        return res.writeHead(403).end();
+      const providers = maps.providers();
+      if (!isMapProviders(providers)) return res.writeHead(500).end();
+      return res
+        .writeHead(200, { "Content-Type": "application/json" })
+        .end(JSON.stringify(providers));
+    }
+    if (req.method === "GET" && path.startsWith(mapsPath + "/")) {
+      if (path === mapsPath + "/height") {
+        const params = new URLSearchParams(query);
+        const latitude = Number(params.get("latitude") || NaN),
+          longitude = Number(params.get("longitude") || NaN);
+        if (!(Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180))
+          return res.writeHead(400).end();
+        try {
+          const height = await heightAt({ latitude, longitude });
+          if (!isGroundHeight({ height })) return res.writeHead(503).end();
+          return res
+            .writeHead(200, { "Content-Type": "application/json" })
+            .end(JSON.stringify({ height }));
+        } catch {
+          return res.writeHead(503).end();
+        }
+      }
+      const match = /^(tiles|terrain)\/(\d+)\/(\d+)\/(\d+)$/.exec(path.slice(mapsPath.length + 1));
+      if (!match) return res.writeHead(400).end();
+      const [z, x, y] = match.slice(2).map(Number);
+      const kind = match[1] === "tiles" ? "tiles" : "terrain";
+      if (z > maps.info[kind].maxZoom || x >= 2 ** z || y >= 2 ** z)
+        return res.writeHead(400).end();
+      try {
+        const bytes = await (kind === "tiles" ? maps.vectorTile : maps.terrainTile)(z, x, y);
+        if (!bytes.length && kind === "terrain") return res.writeHead(404).end();
+        return res
+          .writeHead(200, {
+            "Content-Type": kind === "terrain" ? "image/png" : "application/vnd.mapbox-vector-tile",
+          })
+          .end(bytes);
+      } catch {
+        return res.writeHead(503).end();
+      }
     }
     const full = signedIn || reader;
     if (req.method === "GET" && path === "/runs/" + state.run + "/activity") {

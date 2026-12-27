@@ -38,7 +38,15 @@ export function fixture(t) {
   let tick = Date.parse("2026-12-25T10:00:00.000Z");
   const tls = { key: readFileSync(join(data, "key")), cert };
   async function start(cleanup = true, options = {}) {
-    const core = await startCore({ data, ...tls, now: () => new Date((tick += 1000)), ...options });
+    const core = await startCore({
+      mapFetch: async () => {
+        throw Error("Offline");
+      },
+      data,
+      ...tls,
+      now: () => new Date((tick += 1000)),
+      ...options,
+    });
     if (cleanup) servers.push(core);
     return core;
   }

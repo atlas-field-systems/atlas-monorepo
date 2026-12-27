@@ -2,6 +2,146 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://atlas-field-systems.github.io/api/api.json",
   "$defs": {
+    "GroundHeight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["height"],
+      "properties": {
+        "height": { "type": "number" }
+      }
+    },
+    "MapCredit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "url"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "MapSelection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tiles", "terrain"],
+      "properties": {
+        "tiles": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["provider"],
+          "properties": {
+            "provider": {
+              "const": "openfreemap"
+            },
+            "key": {
+              "type": ["string", "null"],
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          }
+        },
+        "terrain": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["provider"],
+          "properties": {
+            "provider": {
+              "const": "mapterhorn"
+            },
+            "key": {
+              "type": ["string", "null"],
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          }
+        }
+      }
+    },
+    "MapProviders": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tiles", "terrain"],
+      "properties": {
+        "tiles": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["provider", "keySet"],
+          "properties": {
+            "provider": {
+              "const": "openfreemap"
+            },
+            "keySet": {
+              "type": "boolean"
+            }
+          }
+        },
+        "terrain": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["provider", "keySet"],
+          "properties": {
+            "provider": {
+              "const": "mapterhorn"
+            },
+            "keySet": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "MapInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tiles", "terrain"],
+      "properties": {
+        "tiles": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["provider", "maxZoom", "credits"],
+          "properties": {
+            "provider": {
+              "const": "openfreemap"
+            },
+            "maxZoom": {
+              "type": "integer"
+            },
+            "credits": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/MapCredit"
+              }
+            }
+          }
+        },
+        "terrain": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["provider", "maxZoom", "credits"],
+          "properties": {
+            "provider": {
+              "const": "mapterhorn"
+            },
+            "maxZoom": {
+              "type": "integer"
+            },
+            "credits": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/MapCredit"
+              }
+            }
+          }
+        }
+      }
+    },
     "Version": {
       "const": 1
     },

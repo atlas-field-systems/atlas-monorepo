@@ -1,6 +1,10 @@
 import {
   version,
   isActivity,
+  isGroundHeight,
+  isMapInfo,
+  isMapProviders,
+  isMapSelection,
   isObjectId,
   isUpload,
   isUploadReply,
@@ -539,7 +543,11 @@ async function open(
       throw new TransportError("Upload interrupted", "unknown", requestId);
     });
     if (!response.ok)
-      throw new TransportError("Upload HTTP " + response.status, "unknown", requestId);
+      throw new TransportError(
+        (resource === "maps/providers" ? "Map" : "Upload") + " HTTP " + response.status,
+        "unknown",
+        requestId,
+      );
     return response.json().catch(() => {
       throw new ValidationError("Invalid upload JSON");
     });
@@ -554,7 +562,10 @@ async function open(
     else if (!resource.endsWith("/trail") && snapshot.historyToken)
       headers.set("Authorization", "Bearer " + snapshot.historyToken);
     const response = await fetch(new URL(path, url), { headers });
-    if (!response.ok) throw new TransportError("History HTTP " + response.status);
+    if (!response.ok)
+      throw new TransportError(
+        (resource.startsWith("maps") ? "Map" : "History") + " HTTP " + response.status,
+      );
     return response;
   }
   async function readRun(resource: string): Promise<unknown> {
@@ -635,6 +646,35 @@ async function open(
       if (!isUploadReply(reply) || reply.requestId !== input.requestId)
         throw new ValidationError("Invalid upload reply");
       return reply;
+    },
+    async heightAt({ latitude, longitude }: { latitude: number; longitude: number }) {
+      const body = await readRun("maps/height?latitude=" + latitude + "&longitude=" + longitude);
+      if (!isGroundHeight(body)) throw new ValidationError("Invalid ground height");
+      return body.height;
+    },
+    async terrainTile(z: number, x: number, y: number) {
+      const response = await getRun("maps/terrain/" + z + "/" + x + "/" + y);
+      return new Uint8Array(await response.arrayBuffer());
+    },
+    async vectorTile(z: number, x: number, y: number) {
+      const response = await getRun("maps/tiles/" + z + "/" + x + "/" + y);
+      return new Uint8Array(await response.arrayBuffer());
+    },
+    async mapInfo() {
+      const info = await readRun("maps");
+      if (!isMapInfo(info)) throw new ValidationError("Invalid map information");
+      return info;
+    },
+    async mapProviders() {
+      const providers = await readRun("maps/providers");
+      if (!isMapProviders(providers)) throw new ValidationError("Invalid providers");
+      return providers;
+    },
+    async setMapProviders(input: Api["MapSelection"]) {
+      if (!isMapSelection(input)) throw new ValidationError("Invalid provider selection");
+      const providers = await postRun("maps/providers", crypto.randomUUID(), JSON.stringify(input));
+      if (!isMapProviders(providers)) throw new ValidationError("Invalid providers");
+      return providers;
     },
     async download(objectId: string) {
       if (!isObjectId(objectId)) throw new ValidationError("Invalid Object ID");

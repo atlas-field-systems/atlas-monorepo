@@ -1,0 +1,35 @@
+import type { MapFetch } from "../cache.js";
+
+export const tiles = {
+  provider: "openfreemap",
+  maxZoom: 14,
+  credits: [
+    { name: "OpenFreeMap", url: "https://openfreemap.org" },
+    { name: "© OpenMapTiles", url: "https://www.openmaptiles.org/" },
+    { name: "OpenStreetMap", url: "https://www.openstreetmap.org/copyright" },
+  ],
+} as const;
+
+export function openFreeMap(get: MapFetch) {
+  const planet = "https://tiles.openfreemap.org/planet";
+  let template: string | undefined;
+  return async (z: number, x: number, y: number) => {
+    if (!template) {
+      const metadata = await get(planet);
+      if (!metadata.ok) throw Error("TileJSON unavailable");
+      const {
+        tiles: [url],
+      } = await metadata.json();
+      if (!url.startsWith(planet + "/")) throw Error("Invalid tile source");
+      template = url as string;
+    }
+    const response = await get(
+      template.replace("{z}", String(z)).replace("{x}", String(x)).replace("{y}", String(y)),
+    );
+    if (!response.ok) {
+      template = undefined;
+      throw Error("Map unavailable");
+    }
+    return Buffer.from(await response.arrayBuffer());
+  };
+}

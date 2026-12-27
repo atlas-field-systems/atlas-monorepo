@@ -9,8 +9,12 @@
   "dependencies": {
     "@atlas-field-systems/api": "*",
     "@atlas-field-systems/protocol": "file:../protocol",
+    "@mapbox/vector-tile": "^3.0.0",
     "geographiclib-geodesic": "^2.2.0",
+    "geotiff": "^3.0.5",
     "jsts": "^2.12.1",
+    "pbf": "^5.2.1",
+    "sharp": "^0.35.6",
     "ws": "^8.18.3"
   },
   "devDependencies": {

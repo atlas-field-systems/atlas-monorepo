@@ -437,3 +437,26 @@ if (result) {
   if (reply.type === "accepted" && "featureId" in reply) show(desk.feature(reply.featureId));
 }
 ```
+
+## Maps and ground heights
+
+All connected roles can read credits, XYZ tiles and ground heights over HTTPS. Render each provider's credit links with the map. Coordinates use WGS84 degrees. The shared client returns tile bytes as `Uint8Array`.
+
+```js
+const { tiles, terrain } = await client.mapInfo();
+const credits = [...tiles.credits, ...terrain.credits]; // { name, url }[]
+const roads = await client.vectorTile(12, 2144, 1433);
+const surface = await client.terrainTile(18, 137261, 91774);
+const metres = await client.heightAt({ latitude: 47.4, longitude: 8.5 });
+```
+
+Admins use `await client.mapProviders()` to read the selected provider IDs and each one's `keySet` boolean. The following call returns the same shape. Omit a key to retain it, send a string to replace it or send `null` to clear it. Both available providers work without keys.
+
+```js
+await client.setMapProviders({
+  tiles: { provider: "openfreemap" },
+  terrain: { provider: "mapterhorn" },
+});
+```
+
+See [Core map data](../../core/docs/maps.md) for the wire format, zoom coverage and offline behavior.

@@ -292,6 +292,14 @@ test("A sandboxed tab reloads the same session, reconnects with a new ticket, an
     return desk.session;
   });
   assert.equal(before.username, "admin");
+  const maps = await page.evaluate(async () => {
+    const { tiles, terrain } = await desk.mapInfo();
+    return desk.setMapProviders({
+      tiles: { provider: tiles.provider, key: "private map key" },
+      terrain: { provider: terrain.provider },
+    });
+  });
+  assert.deepEqual(maps.tiles, { provider: "openfreemap", keySet: true });
   const issued = await page.evaluate(() =>
     desk.request({ type: "createKey", requestId: "issue", kind: "gateway", label: "North fleet" }),
   );

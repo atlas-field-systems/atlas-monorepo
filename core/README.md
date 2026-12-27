@@ -305,3 +305,7 @@ Use label `org.atlas.api` for the integer Atlas API version (currently `1`). Lab
 The [example worker](test/docker/worker.js) uses the shared client. Read the HTTPS URL from `ATLAS_CORE`, the read-only CA path from `ATLAS_CA` (also `NODE_EXTRA_CA_CERTS`) and the JSON settings object from `ATLAS_SETTINGS`. Normal containers use Docker DNS and receive `ATLAS_API_KEY` as the client's `key`. Open containers share Core's network stack, reach 127.0.0.1 and receive `ATLAS_INSTALLATION_ID` as `installationId`. Core assigns the Run's Plugin ID.
 
 Run `npm run test:docker` separately on Linux with OpenSSL, tar, Docker's containerd image store and a local `node:26-slim` image. Use `DOCKER_SUDO=1 npm run test:docker` for passwordless sudo Docker access. The test serves a temporary loopback registry, pulls real images and exercises TLS in both modes on a private Docker network. It restarts one of two same-name workers and checks its running and pending Jobs and next Observation thread.
+
+## On-demand maps
+
+Core fetches vector and terrain tiles on demand and retains them across Runs. [Map data](docs/maps.md) covers provider setup, HTTPS resources, height conversion and the live NASADEM comparison. The [controlled TLS tests](test/maps.test.js) run with `npm test` without provider access.
