@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { boot } from "./boot.js";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { setupOptions, setup, launch, recover, local, betweenRuns, replaceCore } from "./setup.js";
 import { machineCertificate } from "./certificates.js";
 import { createInterface } from "node:readline";
@@ -144,17 +144,25 @@ async function command() {
   if (group === "logs") {
     const config = core();
     const path = config.data && join(config.data, "diagnostics.log");
-    const logs = docker(["logs", "--tail", "200", config.container]);
+    function recent(name: string) {
+      const result = spawnSync("docker", ["logs", "--tail", "200", name], { encoding: "utf8" });
+      if (result.error) throw result.error;
+      if (result.status !== 0) throw Error("Docker logs failed for " + name);
+      let output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
+      for (const { key } of plugins) if (key) output = output.replaceAll(key, "[redacted]");
+      return output;
+    }
+    const logs = recent(config.container);
     const diagnostics = path && existsSync(path) ? readFileSync(path, "utf8") : "";
     const enabled = plugins
       .filter((p) => p.enabled)
       .map((p) => {
         const name = containerName(p);
-        const output = running(name) ? docker(["logs", "--tail", "200", name]) : "";
+        const output = running(name) ? recent(name) : "";
         return {
           id: p.id,
           name: p.settings.name,
-          logs: p.key ? output.replaceAll(p.key, "[redacted]") : output,
+          logs: output,
         };
       });
     return {

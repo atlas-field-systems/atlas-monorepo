@@ -143,8 +143,13 @@ test("The packed CLI installs independent Cores with local trust and one-time pa
     throw Error("Expected Plugin contact");
   }
   assert.equal((await report()).thread, 1);
+  docker("exec", config.container, "sh", "-c", "echo Core-stderr >/proc/1/fd/2");
   const activeLogs = cli("logs");
+  assert.match(activeLogs, /Core-stderr/);
+  assert.match(json("logs").logs, /Core-stderr/);
   assert.match(activeLogs, /Radar/);
+  assert.match(activeLogs, /Worker stderr \[redacted\]/);
+  assert.match(json("logs").plugins[0].logs, /Worker stderr \[redacted\]/);
   assert.ok(!activeLogs.includes(key));
   assert.match(json("logs").plugins[0].logs, /observed/);
   second.close();

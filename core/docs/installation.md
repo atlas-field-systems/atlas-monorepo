@@ -34,7 +34,7 @@ atlas-core stop
 - The example uses the default port and directories. Keep the data and TLS directories separate and private. The CLI saves the installation in `core.json` and creates a container running as the installer. Core sees its data and read-only machine credentials. The CA signing key stays with the CLI.
 - Normal mode publishes HTTPS on 127.0.0.1. Add `--address IPV4` for a second local address. Repeat `--interface HTTPS_ORIGIN` for local browser origins. Normal mode also allows the hosted Interface. Normal Plugins reach Core by container name on a dedicated Docker network.
 - For a separate test installation, use `atlas-core setup --open` in a fresh home. Core binds only to 127.0.0.1 in the Linux host network namespace. Its Plugins share that namespace. Only run trusted images. Local clients skip authentication.
-- Start checks TLS and starts enabled [Plugins](../README.md#manage-local-plugin-installations). Stop preserves the Run and installation. Logs show recent Core output, diagnostics and current output from enabled Plugins. Docker removes Plugin containers when stopped. Keep secrets out of Plugin output.
+- Start checks TLS and starts enabled [Plugins](../README.md#manage-local-plugin-installations). Stop preserves the Run and installation. Logs include stdout and stderr from Core and enabled Plugins, plus Core diagnostics. The CLI redacts saved Plugin keys. Docker removes Plugin containers when stopped. Keep secrets out of Plugin output.
 - Boot enable installs a systemd unit for one Core on the machine. It runs the same start and stop commands after Docker starts and before Docker shuts down. `atlas-core boot disable` disables future startup.
 
 ## Between Runs

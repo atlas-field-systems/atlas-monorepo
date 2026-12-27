@@ -3,6 +3,7 @@ import declaration from "../../../protocol/examples/plugin.json" with { type: "j
 import sightings from "../../../protocol/examples/observations.json" with { type: "json" };
 const { ATLAS_CORE, ATLAS_SETTINGS, ATLAS_INSTALLATION_ID, ATLAS_API_KEY } = process.env;
 const settings = JSON.parse(ATLAS_SETTINGS);
+console.error("Worker stderr", ATLAS_API_KEY ?? "open");
 const worker = await connect(ATLAS_CORE, {
   kind: "plugin",
   name: settings.name,
