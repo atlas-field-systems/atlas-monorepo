@@ -59,6 +59,18 @@ test("Local Plugin installations follow Core and resume their own Jobs and threa
     cli(["plugin", "edit", first.id, "--json"], "\n3\nother\n"),
     /Invalid setting/,
   );
+  release(1, ["outline", "line"]);
+  const update = ["plugin", "update", first.id, "--json"];
+  await assert.rejects(cli(update), /Missing input for Shape/);
+  await assert.rejects(cli(update, "point\n"), /Invalid setting/);
+  assert.deepEqual(await json("plugin", "list"), [saved]);
+  const replaced = await cli(update, "outline\n");
+  assert.match(replaced.stderr, /Shape.*outline.*line/);
+  assert.doesNotMatch(replaced.stderr, /Display name|Maximum/);
+  assert.deepEqual(JSON.parse(replaced.stdout).settings, { ...saved.settings, shape: "outline" });
+  release(1);
+  await cli(update);
+  await cli(["plugin", "edit", first.id], "\n\npoint\n");
   const container = "core-" + randomUUID();
   const folder = join(home, "fixture");
   mkdirSync(folder);

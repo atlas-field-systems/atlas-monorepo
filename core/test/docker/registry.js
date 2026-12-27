@@ -52,7 +52,7 @@ export async function registry(t, folder, env, coreImage) {
   const repo = (coreImage ? "core-" : "worker-") + randomUUID();
   let manifest;
   const ids = new Set();
-  function release(version) {
+  function release(version, shapes = ["point", "outline"]) {
     const settings = [
       { name: "name", kind: "text", label: "Display name", default: "Search" },
       { name: "limit", kind: "number", label: "Maximum", default: 5 },
@@ -60,8 +60,8 @@ export async function registry(t, folder, env, coreImage) {
         name: "shape",
         kind: "choice",
         label: "Shape",
-        choices: ["point", "outline"],
-        default: "point",
+        choices: shapes,
+        default: shapes[0],
       },
     ];
     const labels = coreImage

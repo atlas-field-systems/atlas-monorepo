@@ -240,11 +240,8 @@ async function command() {
   } else if (action === "update") {
     docker(["pull", "--", plugin.image]);
     const { fields, ...image } = inspect(plugin.image);
-    Object.assign(plugin, image);
-    const previous = plugin.settings;
-    plugin.settings = Object.fromEntries(
-      fields.map((f) => [f.name, Object.hasOwn(previous, f.name) ? previous[f.name] : f.default]),
-    );
+    const settings = await configure(fields, plugin.settings, "update");
+    Object.assign(plugin, image, { settings });
   } else if (action === "start" || action === "enable") {
     const config = core();
     if (action === "start" && !plugin.enabled) throw Error("Enable the Plugin first");

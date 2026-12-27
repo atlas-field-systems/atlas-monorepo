@@ -32,13 +32,29 @@ export function inspect(image: string) {
   return { api, imageId: info.Id as string, fields };
 }
 
-export async function configure(fields: PluginOption[], previous: Installation["settings"] = {}) {
+function validSetting(field: PluginOption, value: string | number) {
+  if (field.kind === "number") return Number.isFinite(value);
+  return isText(value) && (field.name !== "name" || !!value.trim()) &&
+    (field.kind !== "choice" || field.choices.includes(value));
+}
+
+export async function configure(
+  fields: PluginOption[],
+  previous: Installation["settings"] = {},
+  mode: "prompt" | "update" = "prompt",
+) {
   const lines = createInterface({ input: process.stdin });
   const answers = lines[Symbol.asyncIterator]();
   const settings: Installation["settings"] = Object.create(null);
   try {
     for (const field of fields) {
-      const current = Object.hasOwn(previous, field.name) ? previous[field.name] : field.default;
+      const saved = Object.hasOwn(previous, field.name) ? previous[field.name] : field.default;
+      const compatible = validSetting(field, saved);
+      if (mode === "update" && compatible) {
+        settings[field.name] = saved;
+        continue;
+      }
+      const current = compatible ? saved : field.default;
       const choices = field.kind === "choice" ? " (" + field.choices.join(", ") + ")" : "";
       process.stderr.write(field.label + choices + " [" + current + "]: ");
       const answer = await answers.next();
@@ -49,13 +65,7 @@ export async function configure(fields: PluginOption[], previous: Installation["
           : field.kind === "number"
             ? Number(answer.value)
             : answer.value;
-      if (
-        field.kind === "number"
-          ? !Number.isFinite(value)
-          : !isText(value) ||
-            (field.name === "name" && !value.trim()) ||
-            (field.kind === "choice" && !field.choices.includes(value))
-      )
+      if (!validSetting(field, value))
         throw Error("Invalid setting: " + field.label);
       settings[field.name] = value;
     }
