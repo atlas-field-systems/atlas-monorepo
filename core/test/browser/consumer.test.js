@@ -1,3 +1,4 @@
+import exampleJob from "../../../protocol/examples/plugin-job.json" with { type: "json" };
 import worker from "../../../protocol/examples/plugin.json" with { type: "json" };
 import sightings from "../../../protocol/examples/observations.json" with { type: "json" };
 import { createServer } from "node:https";
@@ -603,9 +604,9 @@ test("Browser and Node read the same completed Job and separate results for ever
   );
   await send("startJob", {
     pluginId: "P1",
-    jobType: "watch-entrance",
-    target: { type: "Point", coordinates: [0, 1] },
-    options: {},
+    jobType: exampleJob.type,
+    target: exampleJob.target,
+    options: exampleJob.options,
   });
   const results = [
     {
