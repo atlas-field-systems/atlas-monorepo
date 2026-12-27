@@ -72,6 +72,7 @@ assert.equal(
   }),
   false,
 );
+await mkdir("dist", { recursive: true });
 // Derive diagnostic dispatch from the same branches used to validate requests.
 function requestChecks({ $ref }) {
   const name = $ref.split("/").at(-1);
@@ -86,7 +87,6 @@ await writeFile(
 );
 const names = Object.keys(api.$defs);
 const checks = Object.fromEntries(names.map((n) => ["is" + n, api.$id + "#/$defs/" + n]));
-await mkdir("dist", { recursive: true });
 await build({
   stdin: { contents: standalone(ajv, checks), resolveDir: process.cwd() },
   bundle: true,
