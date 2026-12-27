@@ -1458,6 +1458,40 @@ test("A running rover fills the maintenance gap and confirms cancellation under 
   }
 });
 
+for (const start of [13, 13.001]) {
+  test(`T1 finishes at :13 and T2 keeps running from :${start} in every arrival order`, async (t) => {
+    const reports = [
+      confirm(["T1", "T2"], 9),
+      execution("T1", "running", 10),
+      execution("T1", "done", 13),
+      execution("T2", "running", start),
+    ];
+    for (const order of permutations([0, 1, 2, 3])) {
+      await t.test(order.join(", "), async (t) => {
+        const { desk, north, advance, open, restart } = await setup(t);
+        for (let i = 0; i < 2; i++) await desk.request(command({ command: "land" }));
+        advance(20000);
+        for (const i of order) {
+          const seen = changed(desk);
+          assert.equal((await north.request(reports[i])).type, "accepted");
+          await seen;
+        }
+        function check(client) {
+          const asset = client.asset("A1");
+          assert.deepEqual(asset.running, reports[3].update);
+          assert.deepEqual(asset.queue.taskIds, ["T2"]);
+          assert.equal(client.task("T1").execution.state, "done");
+          assert.equal(client.task("T2").execution.state, "running");
+        }
+        check(desk);
+        check(north);
+        await checkViews(desk, await open({ ...deskId, deviceId: "fresh" }), atSecond(start));
+        check(await restart());
+      });
+    }
+  });
+}
+
 test("Newest-first catch-up keeps the confirmed queue while T1 awaits its outcome", async (t) => {
   const reports = [
     confirm(["T3"], 14),

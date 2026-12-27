@@ -117,8 +117,13 @@ function applyTask(
     asset.running = { ...update, state: "running" };
     asset.queue ??= { effectiveAt: update.eventTime, taskIds: [] };
   } else {
-    // Done proves another Task ran, even before its start arrives during catch-up.
-    if (asset.running?.taskId === taskId || update.state === "done") delete asset.running;
+    // The next Task can start in the same millisecond the previous one finishes.
+    if (
+      asset.running &&
+      (asset.running.taskId === taskId ||
+        (update.state === "done" && asset.running.eventTime < update.eventTime))
+    )
+      delete asset.running;
     asset.wantedQueue = asset.wantedQueue.filter((id) => id !== taskId);
   }
   if (asset.queue) asset.queue.taskIds = ordered(asset, tasks, asset.queue.taskIds);
