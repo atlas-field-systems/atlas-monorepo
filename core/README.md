@@ -306,6 +306,6 @@ The [example worker](test/docker/worker.js) uses the shared client. Read the HTT
 
 Run `npm run test:docker` separately on Linux with OpenSSL, tar, Docker's containerd image store and a local `node:26-slim` image. Use `DOCKER_SUDO=1 npm run test:docker` for passwordless sudo Docker access. The test serves a temporary loopback registry, pulls real images and exercises TLS in both modes on a private Docker network. It restarts one of two same-name workers and checks its running and pending Jobs and next Observation thread.
 
-## On-demand maps
+## Maps and offline areas
 
-Core fetches vector and terrain tiles on demand and retains them across Runs. [Map data](docs/maps.md) covers provider setup, HTTPS resources, height conversion and the live NASADEM comparison. The [controlled TLS tests](test/maps.test.js) run with `npm test` without provider access.
+An Admin can prepare one rectangle for offline use. Everyone sees its outline and progress. Core also fetches tiles on demand and retains the area and cache across Runs. [Map data](docs/maps.md) covers provider setup, HTTPS resources, height conversion and the live NASADEM comparison. The [controlled TLS tests](test/maps.test.js) run with `npm test` without provider access.

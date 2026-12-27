@@ -1,4 +1,4 @@
-# On-demand maps
+# Maps and offline areas
 
 Core stores one copy of each requested tile under `maps/` in its data folder. Concurrent requests share a fetch. The cache, provider metadata and Admin selections survive restarts and Run changes. An offline miss returns HTTP 503. A bearing without terrain keeps its full wedge.
 
@@ -16,6 +16,18 @@ Use the [shared client](../../packages/atlas-client/README.md#maps-and-ground-he
 | POST `/providers` | Admin only. Send `MapSelection` and receive `MapProviders` |
 
 XYZ uses Web Mercator with a northwest origin. Invalid coordinates return 400. An absent regional tile above zoom 12 returns 404. Core retains this coverage result to find the same parent tile offline. The two installed adapters are keyless. Optional provider keys stay in Core's owner-only `providers.json`, outside Run archives, logs and client responses.
+
+## Offline operating area
+
+An Admin sends one WebSocket `selectArea` request with a request ID and an `outline`. The four WGS84 bounds run west to east and south to north within Web Mercator. Each span must be positive. One rectangle cannot wrap across the date line. The shared [client example](../../packages/atlas-client/README.md#offline-operating-area) shows the request and watch.
+
+Every role receives the same optional `area` in snapshots and updates. It contains the outline, integer `percent` and `status` (`downloading`, `ready` or `failed`). Acceptance publishes the new outline at 0%. A ready area at 100% includes both sources. Reselection replaces the outline immediately and leaves cached tiles available.
+
+Core includes the tiles containing the boundary points and all lower zooms. The OpenFreeMap adapter supplies successive batches of up to 3,000 tiles. Core finishes each batch before starting the next. Mapterhorn covers the whole rectangle through zoom 12 and adds the intersecting part of every regional archive through its local maximum. Overlapping archives count each tile once. A regional 404 records a hole so Core can use its cached parent offline.
+
+The Run log records one attributed `areaSelected` in activity. Core writes `areaProgress` only when the completed fraction of planned tiles advances by a whole percent, at most 100 times including completion. A provider failure stops preparation and records `areaFailed` at the last percentage. Only reselection or a Core restart retries. Restart checks the cache, requests only missing data and skips already reported percentages.
+
+The active Run log restores the area. At Run end Core saves it in SQLite for the next Run's `started` entry. A download continues across immediate Run turnover. A failed area stays failed through that turnover.
 
 ## Sources and height calculation
 

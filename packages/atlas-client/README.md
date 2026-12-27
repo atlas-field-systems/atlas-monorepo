@@ -459,4 +459,23 @@ await client.setMapProviders({
 });
 ```
 
+## Offline operating area
+
+All roles can read `client.picture().area` and watch changes. The field is absent until an Admin selects a rectangle. A successful reply confirms selection. Wait for `ready` before going offline.
+
+```js
+const stop = client.watchArea(({ outline, status, percent }) => {
+  console.log(outline, status, percent);
+});
+
+// Admin only
+const reply = await client.request({
+  type: "selectArea",
+  requestId: "west",
+  outline: { west: 8.5, east: 8.501, south: 47.4, north: 47.401 },
+});
+```
+
+Call `stop()` to unsubscribe. If the status changes to `failed`, an Admin can select the rectangle again or restart Core. Both paths reuse cached tiles.
+
 See [Core map data](../../core/docs/maps.md) for the wire format, zoom coverage and offline behavior.

@@ -328,3 +328,318 @@ test("Core keeps invalid heights out of HTTPS replies", async (t) => {
   t.after(admin.close);
   await assert.rejects(admin.heightAt({ latitude: 0, longitude: 0 }), /503/);
 });
+
+const outline = { west: -100.5001, east: -100.4999, south: 38.4999, north: 38.5001 };
+const selectArea = (client, bounds = outline) =>
+  client.request({ type: "selectArea", requestId: "area", outline: bounds });
+
+test("Only an Admin selects an area and everyone sees the same outline", async (t) => {
+  const f = fixture(t);
+  const password = "local password";
+  const { url } = await f.start(true, {
+    mode: "normal",
+    initialAdmin: { username: "admin", password },
+  });
+  const sign = async (role) => resume(url, role, await login(url, role, password));
+  const admin = await sign("admin");
+  t.after(admin.close);
+  const readers = [];
+  for (const role of ["observer", "operator", "gateway", "plugin"]) {
+    let reader;
+    if (role === "gateway" || role === "plugin") {
+      const { key } = await admin.request({
+        type: "createKey",
+        requestId: role,
+        label: role,
+        kind: role,
+      });
+      reader = await connect(url, { kind: role, name: role, key });
+    } else {
+      await admin.request({
+        type: "createAccount",
+        requestId: role,
+        role,
+        username: role,
+        password,
+      });
+      reader = await sign(role);
+    }
+    t.after(reader.close);
+    assert.equal((await selectArea(reader)).type, "refused");
+    readers.push(reader);
+  }
+  assert.equal((await selectArea(admin, { ...outline, east: outline.west })).type, "refused");
+  assert.equal(admin.picture().area, undefined);
+  const seen = readers.map((reader) => new Promise((resolve) => reader.watchArea(resolve)));
+  assert.equal((await selectArea(admin)).type, "accepted");
+  for (const area of await Promise.all(seen))
+    assert.deepEqual(area, { outline, status: "downloading", percent: 0 });
+  const events = readFileSync(join(f.data, admin.run + ".jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map(JSON.parse);
+  const selections = events.filter((e) => e.type === "areaSelected");
+  assert.equal(selections.length, 1);
+  assert.equal(selections[0].actor.id, admin.session.id);
+});
+
+async function provider(items = []) {
+  const source = await surface();
+  return async (url) => {
+    if (url.endsWith("planet")) return Response.json({ tiles: [url + "/edition/{z}/{x}/{y}.pbf"] });
+    if (url.endsWith(".pbf")) return new Response(vector);
+    if (url.endsWith("download_urls.json")) return Response.json({ items });
+    if (url.endsWith(".mvt")) return new Response(Buffer.from(surveyCoverage, "base64"));
+    if (url.endsWith(".webp")) return new Response(source);
+    throw Error(url);
+  };
+}
+
+function untilArea(client, status) {
+  return new Promise((resolve) => {
+    if (client.picture().area?.status === status) return resolve(client.picture().area);
+    const stop = client.watchArea((area) => {
+      if (area.status === status) {
+        stop();
+        resolve(area);
+      }
+    });
+  });
+}
+
+test("Offline area includes lower zooms, regional edges and parents under survey holes", async (t) => {
+  const f = fixture(t);
+  const region = { min_lon: -100.5, max_lon: -100, min_lat: 38, max_lat: 39, max_zoom: 18 };
+  const serve = await provider([region]);
+  let offline = false;
+  const misses = [];
+  const mapFetch = async (url) => {
+    if (offline) {
+      misses.push(url);
+      throw Error("Offline");
+    }
+    if (url.endsWith("/18/57891/100652.webp")) return new Response(null, { status: 404 });
+    return serve(url);
+  };
+  const { url } = await f.start(true, { mapFetch });
+  const admin = await connect(url, desk);
+  t.after(admin.close);
+  const bounds = { ...outline, west: -100.502, east: -100.498 };
+  await selectArea(admin, bounds);
+  const ready = await untilArea(admin, "ready");
+  assert.deepEqual(ready, { outline: bounds, status: "ready", percent: 100 });
+  offline = true;
+  const gateway = await connect(url, { kind: "gateway", name: "North" });
+  t.after(gateway.close);
+  assert.deepEqual(gateway.picture().area, ready);
+  for (let z = 0; z <= 14; z++)
+    assert.deepEqual(await gateway.vectorTile(z, 3618 >> (14 - z), 6290 >> (14 - z)), vector);
+  for (let z = 0; z <= 18; z++)
+    assert.equal((await gateway.terrainTile(z, 57890 >> (18 - z), 100652 >> (18 - z)))[0], 137);
+  await assert.rejects(gateway.terrainTile(18, 57891, 100652), /404/);
+  for (const longitude of [-100.502, -100.5, -100.498])
+    assert.equal(await gateway.heightAt({ latitude: 38.5, longitude }), 100.5);
+  assert.deepEqual(misses, []);
+});
+
+test("Failure stops work through Run turnover. Restart fetches only missing tiles and preserves progress", async (t) => {
+  const f = fixture(t);
+  const serve = await provider();
+  const calls = [];
+  const failedTile = "https://tiles.mapterhorn.com/11/452/786.webp";
+  const mapFetch = async (url) => {
+    calls.push(url);
+    if (url === failedTile) throw Error("Offline");
+    return serve(url);
+  };
+  const core = await f.start(true, { mapFetch });
+  const admin = await connect(core.url, desk);
+  t.after(admin.close);
+  await selectArea(admin);
+  const failed = await untilArea(admin, "failed");
+  assert.ok(failed.percent > 0 && failed.percent < 100);
+  assert.equal(calls.at(-1), failedTile);
+  await core.endRun(admin.run);
+  const next = await connect(core.url, desk);
+  t.after(next.close);
+  assert.deepEqual(next.picture().area, failed);
+  assert.equal(calls.filter((url) => url === failedTile).length, 1);
+  next.close();
+  const resumed = [];
+  const restart = await f.restart({
+    mapFetch: async (url) => {
+      resumed.push(url);
+      return serve(url);
+    },
+  });
+  const reader = await connect(restart.url, desk);
+  t.after(reader.close);
+  assert.equal(reader.run, next.run);
+  assert.ok(reader.picture().area.percent >= failed.percent);
+  const ready = await untilArea(reader, "ready");
+  assert.deepEqual(
+    resumed.filter((url) => !url.endsWith(".mvt")),
+    [failedTile, "https://tiles.mapterhorn.com/12/904/1572.webp"],
+  );
+  await restart.endRun(reader.run, { stop: true });
+  const fresh = await connect((await f.restart()).url, desk);
+  t.after(fresh.close);
+  assert.deepEqual(fresh.picture().area, ready);
+  assert.equal(await fresh.heightAt({ latitude: 38.5, longitude: -100.5 }), 100.5);
+});
+
+test("OpenFreeMap waits for tile 3000 before continuing automatically, with bounded progress", async (t) => {
+  const f = fixture(t);
+  const serve = await provider();
+  const boundary = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const vectors = new Set();
+  let terrain = 0;
+  const mapFetch = async (url) => {
+    if (url.endsWith(".pbf")) {
+      vectors.add(url);
+      if (vectors.size === 3000) {
+        boundary.resolve();
+        await release.promise;
+      }
+    }
+    if (url.endsWith(".webp")) terrain++;
+    return serve(url);
+  };
+  const { url } = await f.start(true, { mapFetch });
+  const admin = await connect(url, desk);
+  t.after(admin.close);
+  const gateway = await connect(url, { kind: "gateway", name: "North" });
+  t.after(gateway.close);
+  const changes = [];
+  gateway.watchArea((area) => changes.push(area));
+  await selectArea(admin, { west: 0, south: 0, east: 1.05, north: 1.05 });
+  await boundary.promise;
+  const joining = await connect(url, { kind: "plugin", installationId: "local", name: "Local" });
+  t.after(joining.close);
+  assert.equal(vectors.size, 3000);
+  assert.equal(joining.picture().area.status, "downloading");
+  release.resolve();
+  const ready = await untilArea(gateway, "ready");
+  assert.equal(vectors.size, 3185);
+  assert.equal(terrain, 233);
+  assert.deepEqual(
+    changes.map((a) => a.percent),
+    Array.from({ length: 101 }, (_, i) => i),
+  );
+  const entries = readFileSync(join(f.data, admin.run + ".jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map(JSON.parse);
+  assert.deepEqual(
+    entries.filter((e) => e.area).map((e) => e.area),
+    changes,
+  );
+  assert.deepEqual(await untilArea(joining, "ready"), ready);
+});
+
+test("Overlapping regional archives count each XYZ once and replacement retains both caches", async (t) => {
+  const region = { min_lon: -101, max_lon: -100, min_lat: 38, max_lat: 39, max_zoom: 18 };
+  const serve = await provider([region, { ...region, max_zoom: 16 }]);
+  let offline = false;
+  const { url } = await fixture(t).start(true, {
+    mapFetch: async (url) => {
+      if (offline) throw Error("Offline");
+      return serve(url);
+    },
+  });
+  const admin = await connect(url, desk);
+  t.after(admin.close);
+  const updates = [];
+  const stop = admin.watchArea((a) => updates.push(a));
+  await selectArea(admin);
+  await untilArea(admin, "ready");
+  stop();
+  // One vector per zoom 0..14 and one terrain tile per zoom 0..18.
+  assert.equal(updates.length, 1 + 15 + 19);
+  const replacement = { ...outline, west: 20.01, east: 20.011 };
+  await selectArea(admin, replacement);
+  await untilArea(admin, "ready");
+  offline = true;
+  const other = await connect(url, { ...desk, deviceId: "east" });
+  t.after(other.close);
+  assert.deepEqual(other.picture().area, { outline: replacement, percent: 100, status: "ready" });
+  assert.deepEqual(await other.vectorTile(14, 3618, 6290), vector);
+  assert.equal(await other.heightAt({ latitude: 38.5, longitude: -100.5 }), 100.5);
+  assert.equal(await other.heightAt({ latitude: 38.5, longitude: 20.01 }), 100.5);
+});
+
+test("An interrupted selection resumes in the same Run without repeating cached vectors or progress", async (t) => {
+  const f = fixture(t);
+  const serve = await provider();
+  const interrupted = Promise.withResolvers();
+  const pending = Promise.withResolvers();
+  const mapFetch = async (url) => {
+    if (url.endsWith("/14/3618/6290.pbf")) {
+      interrupted.resolve();
+      return pending.promise;
+    }
+    return serve(url);
+  };
+  const core = await f.start(true, { mapFetch });
+  const admin = await connect(core.url, desk);
+  t.after(admin.close);
+  await selectArea(admin);
+  await interrupted.promise;
+  admin.close();
+  await core.close();
+  pending.reject(Error("Connection lost"));
+  const vectors = [];
+  const restarted = await f.restart({
+    mapFetch: async (url) => {
+      if (url.endsWith(".pbf")) vectors.push(url);
+      return serve(url);
+    },
+  });
+  const next = await connect(restarted.url, desk);
+  t.after(next.close);
+  assert.equal(next.run, admin.run);
+  await untilArea(next, "ready");
+  assert.deepEqual(vectors, ["https://tiles.openfreemap.org/planet/edition/14/3618/6290.pbf"]);
+  const entries = readFileSync(join(f.data, next.run + ".jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map(JSON.parse);
+  assert.equal(entries.filter((e) => e.type === "areaSelected").length, 1);
+  assert.ok(!entries.some((e) => e.type === "areaFailed"));
+  const progress = entries.filter((e) => e.type === "areaProgress").map((e) => e.area.percent);
+  assert.ok(progress.every((percent, i) => percent > (progress[i - 1] ?? 0)));
+  assert.equal(progress.at(-1), 100);
+});
+
+test("Reselection clears failure and an older download cannot change the new outline", async (t) => {
+  const serve = await provider();
+  const blocked = Promise.withResolvers();
+  const stale = Promise.withResolvers();
+  let attempts = 0;
+  const { url } = await fixture(t).start(true, {
+    mapFetch: async (url) => {
+      if (url.endsWith("/14/3618/6290.pbf")) {
+        if (++attempts === 1) return new Response(null, { status: 503 });
+        blocked.resolve();
+        return stale.promise;
+      }
+      return serve(url);
+    },
+  });
+  const admin = await connect(url, desk);
+  t.after(admin.close);
+  await selectArea(admin);
+  await untilArea(admin, "failed");
+  await selectArea(admin);
+  await blocked.promise;
+  const replacement = { ...outline, west: 20.01, east: 20.011 };
+  await selectArea(admin, replacement);
+  const ready = await untilArea(admin, "ready");
+  stale.reject(Error("Old selection"));
+  const late = await connect(url, { kind: "gateway", name: "East" });
+  t.after(late.close);
+  assert.deepEqual(ready.outline, replacement);
+  assert.deepEqual(late.picture().area, ready);
+  assert.equal(attempts, 2);
+});

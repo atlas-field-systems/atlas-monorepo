@@ -2,6 +2,61 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://atlas-field-systems.github.io/api/api.json",
   "$defs": {
+    "AreaOutline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["west", "east", "south", "north"],
+      "properties": {
+        "west": { "type": "number", "minimum": -180, "maximum": 180 },
+        "east": { "type": "number", "minimum": -180, "maximum": 180 },
+        "south": { "type": "number", "minimum": -85.0511287798066, "maximum": 85.0511287798066 },
+        "north": { "type": "number", "minimum": -85.0511287798066, "maximum": 85.0511287798066 }
+      }
+    },
+    "OperatingArea": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outline", "status", "percent"],
+      "properties": {
+        "outline": { "$ref": "#/$defs/AreaOutline" },
+        "status": { "enum": ["downloading", "ready", "failed"] },
+        "percent": { "type": "integer", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "SelectAreaRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "outline"],
+      "properties": {
+        "type": { "const": "selectArea" },
+        "requestId": { "$ref": "#/$defs/RequestId" },
+        "outline": { "$ref": "#/$defs/AreaOutline" }
+      }
+    },
+    "AreaSelected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "decidedAt", "area"],
+      "properties": {
+        "type": { "const": "areaSelected" },
+        "source": { "const": "core" },
+        "actor": { "$ref": "#/$defs/InterfaceSession" },
+        "decidedAt": { "$ref": "#/$defs/Instant" },
+        "area": { "$ref": "#/$defs/OperatingArea" }
+      }
+    },
+    "AreaUpdate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "decidedAt", "area"],
+      "properties": {
+        "type": { "enum": ["areaProgress", "areaFailed"] },
+        "source": { "const": "core" },
+        "actor": { "const": "core" },
+        "decidedAt": { "$ref": "#/$defs/Instant" },
+        "area": { "$ref": "#/$defs/OperatingArea" }
+      }
+    },
     "GroundHeight": {
       "type": "object",
       "additionalProperties": false,
@@ -346,6 +401,7 @@
           }
         },
         "objects": { "type": "array", "items": { "$ref": "#/$defs/ObjectRecord" } },
+        "area": { "$ref": "#/$defs/OperatingArea" },
         "features": { "type": "array", "items": { "$ref": "#/$defs/FeatureRecord" } },
         "observations": {
           "type": "array",
@@ -544,6 +600,7 @@
     },
     "Request": {
       "oneOf": [
+        { "$ref": "#/$defs/SelectAreaRequest" },
         {
           "$ref": "#/$defs/EndRunRequest"
         },
@@ -765,6 +822,7 @@
         "type": {
           "const": "started"
         },
+        "area": { "$ref": "#/$defs/OperatingArea" },
         "source": {
           "const": "core"
         },
@@ -872,6 +930,8 @@
     },
     "Entry": {
       "oneOf": [
+        { "$ref": "#/$defs/AreaSelected" },
+        { "$ref": "#/$defs/AreaUpdate" },
         {
           "$ref": "#/$defs/Ended"
         },
@@ -2561,6 +2621,7 @@
     },
     "ActivityEvent": {
       "oneOf": [
+        { "$ref": "#/$defs/AreaSelected" },
         {
           "$ref": "#/$defs/AvailabilityReceived"
         },

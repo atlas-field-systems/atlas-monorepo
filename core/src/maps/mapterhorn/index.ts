@@ -1,3 +1,4 @@
+import { plan, pyramid, range, type Outline } from "../area.js";
 import sharp from "sharp";
 import { glo30Mask } from "./coverage.js";
 import { geoid } from "./geoid.js";
@@ -53,7 +54,7 @@ type Archive = {
 };
 export function detail(get: MapFetch, cached: Cache) {
   let archives: Archive[] | undefined;
-  return async (latitude: number, longitude: number) => {
+  async function index() {
     if (!archives) {
       const bytes = await cached("mapterhorn/download_urls.json", async () => {
         const response = await get("https://download.mapterhorn.com/download_urls.json");
@@ -62,6 +63,10 @@ export function detail(get: MapFetch, cached: Cache) {
       });
       archives = JSON.parse(bytes.toString()).items as Archive[];
     }
+    return archives;
+  }
+  async function at(latitude: number, longitude: number) {
+    const archives = await index();
     let zoom = 12;
     for (const a of archives) {
       if (
@@ -73,5 +78,48 @@ export function detail(get: MapFetch, cached: Cache) {
         zoom = Math.max(zoom, a.max_zoom);
     }
     return Math.min(zoom, terrain.maxZoom);
-  };
+  }
+  async function terrainPlan(outline: Outline) {
+    const ranges = pyramid(outline, 12);
+    for (const a of await index()) {
+      const clipped = {
+        west: Math.max(outline.west, a.min_lon),
+        east: Math.min(outline.east, a.max_lon),
+        south: Math.max(outline.south, a.min_lat),
+        north: Math.min(outline.north, a.max_lat),
+      };
+      if (clipped.west > clipped.east || clipped.south > clipped.north) continue;
+      for (let z = 13; z <= Math.min(a.max_zoom, terrain.maxZoom); z++)
+        ranges.push(range(clipped, z));
+    }
+    return plan(disjoint(ranges));
+  }
+  return { at, terrainPlan };
+}
+
+// Archive bounds overlap. Split at column boundaries, then merge the row spans
+// within each strip so shared tiles contribute to progress just once.
+function disjoint(ranges: ReturnType<typeof range>[]) {
+  const result: typeof ranges = [];
+  for (const z of new Set(ranges.map((r) => r.z))) {
+    const group = ranges.filter((r) => r.z === z);
+    const edges = [...new Set(group.flatMap((r) => [r.left, r.right + 1]))].sort((a, b) => a - b);
+    for (let i = 1; i < edges.length; i++) {
+      const left = edges[i - 1],
+        right = edges[i] - 1;
+      const spans = group
+        .filter((r) => r.left <= left && r.right >= right)
+        .sort((a, b) => a.top - b.top);
+      let current: ReturnType<typeof range> | undefined;
+      for (const span of spans) {
+        if (current && span.top <= current.bottom + 1)
+          current.bottom = Math.max(current.bottom, span.bottom);
+        else {
+          current = { ...span, left, right };
+          result.push(current);
+        }
+      }
+    }
+  }
+  return result;
 }

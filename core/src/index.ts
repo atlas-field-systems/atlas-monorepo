@@ -192,6 +192,7 @@ function view(
     };
   return {
     gateways,
+    area: records.area,
     plugins: records.plugins,
     jobs: records.jobs?.map((job) => {
       const { id, pluginId, type, target, options, execution, answer, resultCount, stale } = job;
@@ -283,6 +284,7 @@ export async function startCore(options: Options) {
       if (session.kind === "gateway") {
         if (
           !lateReport &&
+          !records.area &&
           !records.assets.length &&
           !records.gateways.length &&
           !records.plugins?.length &&
@@ -308,10 +310,23 @@ export async function startCore(options: Options) {
   const maps = openMaps(options.data, options.mapFetch);
   const heightAt = options.heightAt ?? maps.heightAt;
   let state = openRun(options.data, mode, clock, broadcast, heightAt, options.initialAdmin);
+  let download: AbortController | undefined;
+  function prepare(outline: Api["AreaOutline"]) {
+    download?.abort();
+    download = new AbortController();
+    const { signal } = download;
+    void maps
+      .prepare(outline, signal, (percent) => state.updateArea("downloading", percent))
+      .catch(() => {
+        if (!signal.aborted) state.updateArea("failed");
+      });
+  }
+  if (state.area?.status === "downloading") prepare(state.area.outline);
   const boot = Date.parse(state.startedAt);
   const initialLoad = performance.eventLoopUtilization();
   let closing: Promise<void> | undefined;
   async function shutdown(archived: boolean) {
+    download?.abort();
     const closed = Promise.all([once(sockets, "close"), once(server, "close")]);
     sockets.close();
     for (const socket of sockets.clients) socket.terminate();
@@ -327,7 +342,7 @@ export async function startCore(options: Options) {
       ready.clear();
       return (closing = shutdown(true));
     }
-    state = openRun(options.data, mode, clock, broadcast, heightAt);
+    state = openRun(options.data, mode, clock, broadcast, heightAt, undefined, false);
     acknowledge?.();
     for (const peer of sockets.clients)
       peer.close(state.auth && ready.get(peer)?.kind === "interface" ? 4001 : 4000, "Run ended");
@@ -809,7 +824,11 @@ export async function startCore(options: Options) {
           closeRevoked();
           return;
         }
-        if (input.type !== "endRun") return send(socket, state.request(session, input));
+        if (input.type !== "endRun") {
+          const reply = state.request(session, input);
+          if (input.type === "selectArea" && reply.type === "accepted") prepare(input.outline);
+          return send(socket, reply);
+        }
         const { requestId } = input;
         if (session.kind !== "interface" || session.role !== "admin")
           return send(socket, { type: "refused", requestId, reason: "Admin required" });

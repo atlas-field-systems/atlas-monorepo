@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isMapSelection, type Api } from "@atlas-field-systems/api";
 import { cache, type MapFetch } from "./cache.js";
-import { tiles, openFreeMap } from "./openfreemap/index.js";
+import { tiles, openFreeMap, tilePlan } from "./openfreemap/index.js";
 import { terrain, mapterhorn, detail } from "./mapterhorn/index.js";
 import { heights } from "./mapterhorn/heights.js";
 
@@ -14,6 +14,7 @@ export function openMaps(
 ) {
   const root = join(data, "maps");
   const cached = cache(root);
+  const { at, terrainPlan } = detail(get, cached);
   const elevation = mapterhorn(get, cached);
   const vector = openFreeMap(get);
   const path = (z: number, x: number, y: number) =>
@@ -24,6 +25,7 @@ export function openMaps(
   const tileProviders = {
     [tiles.provider]: {
       info: tiles,
+      plan: tilePlan,
       tile: (z: number, x: number, y: number) =>
         cached(tiles.provider + "/" + z + "/" + x + "/" + y + ".pbf", () => vector(z, x, y)),
     },
@@ -31,8 +33,9 @@ export function openMaps(
   const terrainProviders = {
     [terrain.provider]: {
       info: terrain,
+      plan: terrainPlan,
       tile: terrainTile,
-      heightAt: heights(detail(get, cached), terrainTile, stored),
+      heightAt: heights(at, terrainTile, stored),
     },
   };
 
@@ -53,6 +56,31 @@ export function openMaps(
     };
   }
   return {
+    async prepare(
+      outline: Api["AreaOutline"],
+      signal: AbortSignal,
+      progress: (percent: number) => void,
+    ) {
+      const base = tileProviders[selection.tiles.provider];
+      const ground = terrainProviders[selection.terrain.provider];
+      const vectors = base.plan(outline);
+      const surface = await ground.plan(outline);
+      const total = vectors.count + surface.count;
+      let done = 0;
+      for (const [source, work] of [
+        [base, vectors],
+        [ground, surface],
+      ] as const) {
+        for (const batch of work.batches()) {
+          for (const xyz of batch) {
+            if (signal.aborted) return;
+            await source.tile(...xyz);
+            if (signal.aborted) return;
+            progress(Math.floor((++done * 100) / total));
+          }
+        }
+      }
+    },
     get terrainTile() {
       return terrainProviders[selection.terrain.provider].tile;
     },

@@ -208,6 +208,8 @@ async function open(
   const observations = new Map<string, Api["Sighting"]>();
   const objects = new Map<string, Api["ObjectRecord"]>();
   const objectsChanged = watches<Api["ObjectRecord"]>();
+  let area: Api["OperatingArea"] | undefined;
+  const areaChanged = watches<Api["OperatingArea"]>();
   const features = new Map<string, Api["FeatureRecord"]>();
   const featuresChanged = watches<Api["FeatureRecord"]>();
   const tasks = new Map<string, Api["TaskRecord"]>();
@@ -232,6 +234,7 @@ async function open(
       .map((task) => task.id);
   }
   function apply(records: Records) {
+    if (records.area) area = records.area;
     for (const sighting of records.observations ?? []) {
       const { sourceId, thread } = sighting.measurement;
       observations.set(sourceId + "." + thread, sighting);
@@ -244,6 +247,7 @@ async function open(
     for (const job of records.jobs ?? []) jobs.set(job.id, job);
     for (const plugin of records.plugins ?? []) plugins.set(plugin.id, plugin);
     for (const gateway of records.gateways) gateways.set(gateway.id, gateway);
+    if (records.area) areaChanged.notify("area", records.area);
     for (const sighting of records.observations ?? []) {
       const { sourceId, thread } = sighting.measurement;
       observationsChanged.notify(sourceId + "." + thread, sighting);
@@ -493,6 +497,7 @@ async function open(
             snapshot = message;
             observations.clear();
             objects.clear();
+            area = undefined;
             features.clear();
             tasks.clear();
             assets.clear();
@@ -683,7 +688,10 @@ async function open(
     },
     feature: (id: string) => features.get(id),
     watchFeature: featuresChanged.watch,
+    watchArea: (callback: (value: Api["OperatingArea"]) => void) =>
+      areaChanged.watch("area", callback),
     picture: (): Records => ({
+      ...(area && { area }),
       ...(objects.size && { objects: [...objects.values()] }),
       ...(features.size && { features: [...features.values()] }),
       ...(observations.size && { observations: [...observations.values()] }),

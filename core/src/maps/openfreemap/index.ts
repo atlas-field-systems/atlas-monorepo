@@ -1,3 +1,4 @@
+import { plan, pyramid, type Outline } from "../area.js";
 import type { MapFetch } from "../cache.js";
 
 export const tiles = {
@@ -32,4 +33,8 @@ export function openFreeMap(get: MapFetch) {
     }
     return Buffer.from(await response.arrayBuffer());
   };
+}
+
+export function tilePlan(outline: Outline) {
+  return plan(pyramid(outline, tiles.maxZoom), 3000);
 }

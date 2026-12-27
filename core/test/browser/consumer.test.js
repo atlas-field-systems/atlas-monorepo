@@ -300,6 +300,19 @@ test("A sandboxed tab reloads the same session, reconnects with a new ticket, an
     });
   });
   assert.deepEqual(maps.tiles, { provider: "openfreemap", keySet: true });
+  const failed = await page.evaluate(async () => {
+    const stopped = Promise.withResolvers();
+    desk.watchArea((area) => {
+      if (area.status === "failed") stopped.resolve(desk.picture().area);
+    });
+    await desk.request({
+      type: "selectArea",
+      requestId: "area",
+      outline: { west: 8, east: 8.001, south: 47, north: 47.001 },
+    });
+    return stopped.promise;
+  });
+  assert.equal(failed.status, "failed");
   const issued = await page.evaluate(() =>
     desk.request({ type: "createKey", requestId: "issue", kind: "gateway", label: "North fleet" }),
   );
@@ -314,6 +327,7 @@ test("A sandboxed tab reloads the same session, reconnects with a new ticket, an
     return desk.session;
   });
   assert.deepEqual(after, before);
+  assert.deepEqual(await page.evaluate(() => desk.picture().area), failed);
   const tablet = await resume(url, "Tablet", await login(url, "admin", "browser secret"));
   t.after(tablet.close);
   const service = { type: "service", requestId: "service" };

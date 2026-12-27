@@ -241,6 +241,7 @@ export function openRun(
   send: (records: Records, lateReport?: Api["LateReport"]) => void,
   heightAt?: HeightAt,
   initialAdmin?: Api["Login"],
+  restarting = true,
 ) {
   const now = () => clock().toISOString();
   const startedAt = now();
@@ -264,6 +265,13 @@ export function openRun(
   const tasks = new Map<string, Task>();
   const assetSources = new Map<string, string>();
   const objects = new Map<string, Api["FileEvent"]["object"]>();
+  let area: Api["OperatingArea"] | undefined;
+  // The active log owns progress. Carry the last value into the next Run at archive time.
+  db.exec("CREATE TABLE IF NOT EXISTS operatingArea(id INTEGER PRIMARY KEY, value TEXT NOT NULL)");
+  if (!active) {
+    const saved = db.prepare("SELECT value FROM operatingArea WHERE id=1").get();
+    if (saved) area = JSON.parse(String(saved.value));
+  }
   const features = new Map<string, Api["FeatureEvent"][]>();
   const terrain = new AbortController();
   const threads = new Map<
@@ -329,6 +337,7 @@ export function openRun(
     index(entry);
   }
   function index(entry: Api["Entry"]) {
+    if ("area" in entry && entry.area) area = entry.area;
     if (entry.type === "refined") {
       const timeline = threads.get(entry.sourceId + "." + entry.thread)!;
       timeline.sightings.get(entry.observedAt)!.region = entry.region;
@@ -535,7 +544,8 @@ export function openRun(
     }
   }
   const auth = mode === "normal" ? access(db, clock, initialAdmin) : undefined;
-  append({ type: "started", mode, source: "core", actor: "core", decidedAt: startedAt });
+  if (restarting && area?.status === "failed") area = { ...area, status: "downloading" };
+  append({ type: "started", mode, source: "core", actor: "core", decidedAt: startedAt, area });
   interruptManagement("Core restarted");
   for (const id of history.keys()) {
     const restored = assetAt(id)!;
@@ -794,6 +804,16 @@ export function openRun(
   ): Reply {
     const { requestId } = message;
     const refuse = (reason: string): Reply => ({ type: "refused", requestId, reason });
+    if (message.type === "selectArea") {
+      if (actor.kind !== "interface" || actor.role !== "admin") return refuse("Admin required");
+      const { outline } = message;
+      if (outline.west >= outline.east || outline.south >= outline.north)
+        return refuse("Expected a nonempty rectangle from west to east and south to north");
+      const selected: Api["OperatingArea"] = { outline, percent: 0, status: "downloading" };
+      append({ type: "areaSelected", source: "core", actor, decidedAt: now(), area: selected });
+      publish({ gateways: [], assets: [], area: selected });
+      return { type: "accepted", requestId };
+    }
     if (message.type === "observe") {
       const { measurement, reportId } = message;
       if (actor.kind !== "plugin" || measurement.sourceId !== actor.id)
@@ -1326,6 +1346,8 @@ export function openRun(
       terrain.abort();
       const folder = join(data, "archives", run);
       mkdirSync(folder, { recursive: true });
+      if (area)
+        db.prepare("INSERT OR REPLACE INTO operatingArea VALUES (1, ?)").run(JSON.stringify(area));
       interruptManagement("Run ended");
       append({ type: "ended", source: "core", actor, decidedAt: now(), stop });
       renameSync(uploads, join(folder, "uploads"));
@@ -1436,7 +1458,27 @@ export function openRun(
       return { type: "accepted", requestId, jobId };
     },
     featureHistory: (id: string) => features.get(id),
+    get area() {
+      return area;
+    },
+    updateArea(status: "failed" | "downloading", percent?: number) {
+      if (!area || (percent !== undefined && percent <= area.percent)) return;
+      const updated: Api["OperatingArea"] = {
+        outline: area.outline,
+        percent: percent ?? area.percent,
+        status: percent === 100 ? "ready" : status,
+      };
+      append({
+        type: status === "failed" ? "areaFailed" : "areaProgress",
+        source: "core",
+        actor: "core",
+        decidedAt: now(),
+        area: updated,
+      });
+      publish({ gateways: [], assets: [], area: updated });
+    },
     records: () => ({
+      ...(area && { area }),
       ...(objects.size && { objects: [...objects.values()] }),
       ...(features.size && {
         features: Array.from(features.values(), (events) => events.at(-1)!.feature),
