@@ -55,6 +55,18 @@ type Archive = {
   max_lat: number;
   max_zoom: number;
 };
+function validIndex(bytes: Buffer) {
+  try {
+    const { items } = JSON.parse(bytes.toString());
+    return Array.isArray(items) && items.every((a: Archive) =>
+      Number.isFinite(a.min_lon) && Number.isFinite(a.max_lon) &&
+      Number.isFinite(a.min_lat) && Number.isFinite(a.max_lat) &&
+      Number.isInteger(a.max_zoom));
+  } catch {
+    return false;
+  }
+}
+
 function detail(get: MapFetch, cached: Cache) {
   let archives: Archive[] | undefined;
   async function index() {
@@ -63,7 +75,7 @@ function detail(get: MapFetch, cached: Cache) {
         const response = await get("https://download.mapterhorn.com/download_urls.json");
         if (!response.ok) throw Error("Detail index unavailable");
         return Buffer.from(await response.arrayBuffer());
-      });
+      }, validIndex);
       archives = JSON.parse(bytes.toString()).items as Archive[];
     }
     return archives;

@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { connect, login, resume, ValidationError } from "@atlas-field-systems/client";
@@ -687,4 +687,34 @@ test("Blank map coordinates never request terrain at zero", async (t) => {
     assert.equal((await fetch(url + query)).status, 400);
   assert.deepEqual(asked, []);
   assert.equal((await fetch(url + "latitude=0&longitude=0")).status, 200);
+});
+
+test("Terrain retries invalid indexes and replaces a broken cached copy", async (t) => {
+  const f = fixture(t);
+  const serve = await provider();
+  const folder = join(f.data, "maps/mapterhorn");
+  const file = join(folder, "download_urls.json");
+  const point = { latitude: 38.5, longitude: -100.5 };
+  let calls = 0;
+  const mapFetch = async (url) => {
+    if (url.endsWith("download_urls.json")) {
+      calls++;
+      if (calls === 1) return new Response("bad");
+      if (calls === 2) return Response.json({ items: [{}] });
+    }
+    return serve(url);
+  };
+  const admin = await connect((await f.start(true, { mapFetch })).url, desk);
+  t.after(admin.close);
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(admin.heightAt(point), /503/);
+    assert.equal(existsSync(file), false);
+  }
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(file, "broken");
+  const next = await connect((await f.restart({ mapFetch })).url, desk);
+  t.after(next.close);
+  assert.equal(await next.heightAt(point), 100.5);
+  assert.equal(calls, 3);
+  assert.deepEqual(JSON.parse(readFileSync(file)), { items: [] });
 });
