@@ -112,10 +112,15 @@ function applyTask(
   };
   tasks.set(taskId, updated);
   if (update.state === "running") {
+    if (asset.running && asset.running.taskId !== taskId)
+      asset.wantedQueue = asset.wantedQueue.filter((id) => id !== asset.running!.taskId);
     asset.running = { ...update, state: "running" };
     asset.queue ??= { effectiveAt: update.eventTime, taskIds: [] };
-  } else if (asset.running?.taskId === taskId) delete asset.running;
-  asset.wantedQueue = ordered(asset, tasks, asset.wantedQueue);
+  } else {
+    // Done proves another Task ran, even before its start arrives during catch-up.
+    if (asset.running?.taskId === taskId || update.state === "done") delete asset.running;
+    asset.wantedQueue = asset.wantedQueue.filter((id) => id !== taskId);
+  }
   if (asset.queue) asset.queue.taskIds = ordered(asset, tasks, asset.queue.taskIds);
   return [updated];
 }
@@ -214,6 +219,7 @@ function reconcile(asset: Asset, changes: WorkChange[], at?: string) {
       });
     }
   }
+  if (asset.running) asset.wantedQueue = ordered(asset, tasks, asset.wantedQueue);
   return tasks;
 }
 

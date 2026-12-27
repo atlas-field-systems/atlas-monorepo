@@ -1447,3 +1447,35 @@ test("A running rover fills the maintenance gap and confirms cancellation under 
     );
   }
 });
+
+test("Newest-first catch-up keeps the confirmed queue while T1 awaits its outcome", async (t) => {
+  const reports = [confirm(["T3"], 14), execution("T2", "done", 13), execution("T1", "running", 10)];
+  for (const count of [1, 2, 3]) {
+    await t.test("after " + count + " reports", async (t) => {
+      const { desk, north, advance, open, restart } = await setup(t);
+      for (let i = 0; i < 3; i++) await desk.request(command({ command: "land" }));
+      advance(20000);
+      for (const report of reports.slice(0, count)) {
+        const seen = changed(desk);
+        assert.equal((await north.request(report)).type, "accepted");
+        await seen;
+      }
+      function check(client) {
+        const asset = client.asset("A1");
+        assert.equal(asset.running, undefined);
+        assert.deepEqual(asset.queue, reports[0].queue);
+        assert.equal(client.task("T1").execution.state, count === 3 ? "running" : "pending");
+        assert.equal(client.task("T2").execution.state, count >= 2 ? "done" : "pending");
+      }
+      check(desk);
+      check(north);
+      await checkViews(desk, await open({ ...deskId, deviceId: "fresh" }), atSecond(14));
+      const past = await desk.stateAt("A1", atSecond(14));
+      const resumed = await restart();
+      check(resumed);
+      assert.deepEqual(await resumed.stateAt("A1", atSecond(14)), past);
+      if (count === 3)
+        assert.equal((await resumed.request(reorder(["T3", "T1"]))).type, "accepted");
+    });
+  }
+});
