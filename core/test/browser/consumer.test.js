@@ -1,3 +1,5 @@
+import { createServer } from "node:https";
+import { once } from "node:events";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -42,36 +44,8 @@ test("A sandboxed browser follows late fixes, queue confirmation and atomic repl
     return measurement;
   }
   const current = await send(5);
-  const db = join(data, ".local/share/pki/nssdb");
-  mkdirSync(db, { recursive: true });
-  execFileSync("certutil", ["-d", "sql:" + db, "-N", "--empty-password"]);
-  execFileSync("certutil", [
-    "-d",
-    "sql:" + db,
-    "-A",
-    "-n",
-    "Core",
-    "-t",
-    "C,,",
-    "-i",
-    join(data, "cert"),
-  ]);
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome-stable",
-    env: { ...process.env, HOME: data },
-    chromiumSandbox: true,
-    headless: true,
-  });
-  t.after(() => browser.close());
-  const page = await browser.newPage();
+  const { page, bundle } = await browserConsumer(t, data);
   await page.goto(url + "/runs/" + north.run + "/assets/A1/trail");
-  const bundle = await build({
-    entryPoints: ["core/test/browser/consumer.js"],
-    platform: "browser",
-    bundle: true,
-    write: false,
-    globalName: "consumer",
-  });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   await page.clock.install({ time: new Date("2026-12-25T10:00:00Z") });
   await page.clock.pauseAt(new Date("2026-12-25T10:00:01Z"));
@@ -226,4 +200,109 @@ test("A sandboxed browser follows late fixes, queue confirmation and atomic repl
     [late, current],
   );
   assert.deepEqual(updated.reports, [newest]);
+});
+
+async function browserConsumer(t, data) {
+  const db = join(data, ".local/share/pki/nssdb");
+  mkdirSync(db, { recursive: true });
+  execFileSync("certutil", ["-d", "sql:" + db, "-N", "--empty-password"]);
+  execFileSync("certutil", [
+    "-d",
+    "sql:" + db,
+    "-A",
+    "-n",
+    "Core",
+    "-t",
+    "C,,",
+    "-i",
+    join(data, "cert"),
+  ]);
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome-stable",
+    env: { ...process.env, HOME: data },
+    chromiumSandbox: true,
+    headless: true,
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const bundle = await build({
+    entryPoints: ["core/test/browser/consumer.js"],
+    platform: "browser",
+    bundle: true,
+    write: false,
+    globalName: "consumer",
+  });
+  return { page, bundle };
+}
+
+test("A sandboxed tab reloads the same session, reconnects with a new ticket, and forgets it on logout", async (t) => {
+  const { start, data, advance, tls } = fixture(t);
+  const { page, bundle } = await browserConsumer(t, data);
+  const site = createServer(tls, (_, res) =>
+    res
+      .writeHead(200, { "Content-Type": "text/html" })
+      .end("<!doctype html><title>Atlas client</title>"),
+  );
+  site.listen(0, "127.0.0.1");
+  await once(site, "listening");
+  t.after(() => site.close());
+  const localInterface = "https://127.0.0.1:" + site.address().port;
+  const { url } = await start(true, {
+    mode: "normal",
+    localInterface,
+    initialAdmin: { username: "admin", password: "browser secret" },
+  });
+  await page.addInitScript({ content: bundle.outputFiles[0].text + "\nwindow.consumer=consumer;" });
+  await page.addInitScript((value) => (window.coreUrl = value), url);
+  await page.addInitScript(() => {
+    window.WebSocket = class extends WebSocket {
+      constructor(url) {
+        super(url);
+        window.wire = this;
+      }
+    };
+  });
+  await page.goto(localInterface);
+  const before = await page.evaluate(async () => {
+    await consumer.login(window.coreUrl, "ADMIN", "browser secret");
+    window.desk = await consumer.resume(window.coreUrl, "Browser");
+    return desk.session;
+  });
+  assert.equal(before.username, "admin");
+  advance(86400000);
+  await page.reload();
+  await page.clock.install({ time: new Date("2026-12-27T00:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-12-27T00:00:01Z"));
+  const after = await page.evaluate(async () => {
+    window.desk = await consumer.resume(window.coreUrl, "Browser");
+    return desk.session;
+  });
+  assert.deepEqual(after, before);
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        window.live = new Promise((back) =>
+          desk.watchStatus((status) => {
+            if (status === "stale") resolve();
+            if (status === "live") back();
+          }),
+        );
+        wire.close();
+      }),
+  );
+  await page.clock.fastForward(1000);
+  const restored = await page.evaluate(async () => {
+    await window.live;
+    return desk.request({ type: "devices", requestId: "presence" });
+  });
+  assert.equal(restored.devices.length, 1);
+  assert.equal(restored.devices[0].id, before.id);
+  assert.equal(restored.devices[0].contact.status, "yes");
+  await page.evaluate(() => consumer.logout(window.coreUrl));
+  await page.reload();
+  assert.equal(await page.evaluate(() => sessionStorage.length), 0);
+  await assert.rejects(
+    page.evaluate(() => consumer.resume(window.coreUrl, "Browser")),
+    /Sign in required/,
+  );
 });

@@ -1,3 +1,4 @@
+import { access } from "./access.js";
 import { appendFileSync, mkdirSync, renameSync, readdirSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
@@ -49,7 +50,7 @@ function applyCancellation(
     const updated: Task = {
       ...task,
       cancellation: {
-        requestedBy: actor.id,
+        requestedBy: actor.username ?? actor.id,
         requestedAt: decidedAt,
         ...(confirmedBy && { confirmedBy, confirmedAt: decidedAt }),
       },
@@ -218,8 +219,10 @@ function markStale(asset: Asset, tasks: Map<string, Task>) {
 
 export function openRun(
   data: string,
+  mode: Api["RunMode"],
   clock: () => Date,
   send: (records: Records, lateReport?: Api["LateReport"]) => void,
+  initialAdmin?: Api["Login"],
 ) {
   const now = () => clock().toISOString();
   const startedAt = now();
@@ -243,6 +246,7 @@ export function openRun(
   const tasks = new Map<string, Task>();
   const sent = new Set<string>();
   const handedOff = new Set<string>();
+  const devices = new Map<string, Api["Device"]>();
   const gateways = new Map<string, GatewayRecord>();
   const history = new Map<
     string,
@@ -275,11 +279,20 @@ export function openRun(
     if (entry.type === "dispatched") sent.add(entry.taskId);
     if (entry.type === "started") {
       for (const gateway of gateways.values()) gateway.contact.status = "no";
+      for (const device of devices.values()) device.contact.status = "no";
       for (const timeline of history.values()) timeline.connections.push(entry);
     }
     if (entry.type === "connected" || entry.type === "disconnected") {
       const session = entry.type === "connected" ? entry.actor : entry.session;
-      if (session.kind !== "gateway") return;
+      if (session.kind === "interface") {
+        if (entry.type === "connected")
+          devices.set(session.id, {
+            ...session,
+            contact: { status: "yes", lastContactAt: entry.decidedAt },
+          });
+        else devices.get(session.id)!.contact.status = "no";
+        return;
+      }
       const gateway = gateways.get(session.id) ?? {
         id: session.id,
         name: session.name,
@@ -335,7 +348,7 @@ export function openRun(
         type: entry.type,
         decidedAt: entry.decidedAt,
         targets: entry.targets,
-        requestedBy: entry.actor.id,
+        requestedBy: entry.actor.username ?? entry.actor.id,
       });
     }
     if (entry.type === "reordered") {
@@ -345,7 +358,7 @@ export function openRun(
         type: entry.type,
         decidedAt: entry.decidedAt,
         wantedQueue: entry.wantedQueue,
-        requestedBy: entry.actor.id,
+        requestedBy: entry.actor.username ?? entry.actor.id,
       });
     }
     if (entry.type === "taskRequested") {
@@ -362,7 +375,14 @@ export function openRun(
     }
     if (entry.type === "commandRefused") {
       const { assetId, action, reason, decidedAt, doItNow } = entry;
-      history.get(assetId)?.decisions.push({ type: "refused", action, reason, decidedAt, doItNow });
+      history.get(assetId)?.decisions.push({
+        type: "refused",
+        action,
+        reason,
+        decidedAt,
+        doItNow,
+        requestedBy: entry.actor.kind === "interface" ? entry.actor.username : undefined,
+      });
     }
     if (entry.type === "registered") {
       gateways.get(entry.source)!.assetIds.push(entry.asset.id);
@@ -387,10 +407,15 @@ export function openRun(
     for (const line of readFileSync(path, "utf8").trimEnd().split("\n")) {
       const entry: unknown = JSON.parse(line);
       if (!isEntry(entry)) throw Error("Invalid Run entry");
+      if (entry.type === "started" && (entry.mode ?? "open") !== mode) {
+        db.close();
+        throw Error("End the active Run before changing modes");
+      }
       index(entry);
     }
   }
-  append({ type: "started", source: "core", actor: "core", decidedAt: startedAt });
+  const auth = mode === "normal" ? access(db, clock, initialAdmin) : undefined;
+  append({ type: "started", mode, source: "core", actor: "core", decidedAt: startedAt });
   for (const id of history.keys()) {
     const restored = assetAt(id)!;
     assets.set(id, restored.asset);
@@ -409,25 +434,22 @@ export function openRun(
     });
     publish({ gateways: [gateway], assets: affected });
   }
-  function disconnect(session: Api["Session"]) {
+  function disconnect(session: Api["Session"], actor: Api["Disconnected"]["actor"] = "core") {
     const entry: Api["Disconnected"] = {
       type: "disconnected",
       source: "core",
-      actor: "core",
+      actor,
       session,
       decidedAt: now(),
     };
     if (session.kind === "gateway") connection(session.id, entry);
     else append(entry);
   }
-  function identify(input: Api["Connect"]): Api["Session"] | "busy" | "unknown" {
+  function identify(
+    input: Api["GatewayConnect"] | Api["InterfaceSession"],
+  ): Api["Session"] | "busy" | "unknown" {
     if (input.kind === "interface") {
-      const actor: Api["InterfaceSession"] = {
-        kind: input.kind,
-        id: input.deviceId,
-        name: input.name,
-        role: "admin",
-      };
+      const actor = input;
       append({ type: "connected", actor, source: "core", decidedAt: now() });
       return actor;
     }
@@ -469,13 +491,27 @@ export function openRun(
   }
   function request(
     actor: Api["Session"],
-    message: Exclude<Api["Request"], Api["EndRunRequest"]>,
+    message: Exclude<
+      Api["Request"],
+      Api["EndRunRequest"] | Api["AccountRequest"] | Api["DisconnectDeviceRequest"]
+    >,
   ): Reply {
     const { requestId } = message;
     const refuse = (reason: string): Reply => ({ type: "refused", requestId, reason });
+    if (message.type === "devices") {
+      if (actor.kind !== "interface" || actor.role === "observer")
+        return refuse("Operator required");
+      return { type: "accepted", requestId, devices: [...devices.values()] };
+    }
     if (message.type === "inspectRun") {
       if (actor.kind !== "interface" || actor.role !== "admin") return refuse("Admin required");
       return { type: "accepted", requestId, inspection: inspectRun() };
+    }
+    if (actor.kind === "interface" && actor.role === "observer") {
+      const reason = "Operator required";
+      if (message.type === "command")
+        refusedCommand(actor, message.assetId, message.action, reason, message.doItNow);
+      return refuse(reason);
     }
     if (message.type === "cancel") {
       if (actor.kind !== "interface") return refuse("Interface required");
@@ -554,7 +590,7 @@ export function openRun(
         id: id("T"),
         assetId,
         action,
-        attribution: { createdBy: actor.id, createdAt: decidedAt },
+        attribution: { createdBy: actor.username ?? actor.id, createdAt: decidedAt },
         execution: { state: "pending", eventTime: decidedAt, cancelRequested: false },
       };
       const targets = message.doItNow
@@ -775,6 +811,7 @@ export function openRun(
   }
   return {
     run,
+    auth,
     identify,
     inspectRun,
     archive(actor: Api["Ended"]["actor"], stop: boolean) {
@@ -802,7 +839,10 @@ export function openRun(
     },
     disconnect,
     heartbeat(session: Api["Session"]) {
-      if (session.kind !== "gateway") return;
+      if (session.kind === "interface") {
+        devices.get(session.id)!.contact.lastContactAt = now();
+        return;
+      }
       const gateway = gateways.get(session.id)!;
       gateway.contact.lastContactAt = now();
       publish({ gateways: [gateway], assets: [] });

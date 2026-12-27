@@ -415,6 +415,16 @@ test("A Gateway rejects attributed Tasks on the socket and in HTTPS work history
     { type: "cancelRequested", decidedAt: run, requestedBy: "west", targets: [{ taskId: "T1" }] },
   ];
   await assert.rejects(gateway.workHistory("A1"), ValidationError);
+  history.decisions = [
+    {
+      type: "refused",
+      decidedAt: run,
+      requestedBy: "pat",
+      action: task.action,
+      reason: "Operator required",
+    },
+  ];
+  await assert.rejects(gateway.workHistory("A1"), ValidationError);
   await assert.rejects(gateway.stateAt("A1", run), ValidationError);
   const status = new Promise((resolve) => gateway.watchStatus(resolve));
   peer.send(
@@ -447,5 +457,18 @@ test("A Gateway client rejects an attributed Admin inspection reply", async (t) 
     gateway.request({ type: "inspectRun", requestId: "inspect" }),
     TransportError,
   );
+  assert.equal(gateway.status(), "closed");
+});
+
+test("A Gateway client rejects Interface presence replies", async (t) => {
+  const url = await controlled(t, (socket) => {
+    welcome(socket, { kind: "gateway", id: "G1", name: "North" });
+    socket.once("message", () =>
+      socket.send(JSON.stringify({ type: "accepted", requestId: "devices", devices: [] })),
+    );
+  });
+  const gateway = await connect(url, { kind: "gateway", name: "North" });
+  t.after(gateway.close);
+  await assert.rejects(gateway.request({ type: "devices", requestId: "devices" }), TransportError);
   assert.equal(gateway.status(), "closed");
 });

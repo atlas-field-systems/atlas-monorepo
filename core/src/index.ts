@@ -2,10 +2,13 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:https";
 import { once } from "node:events";
 import { openRun } from "./run.js";
-import { WebSocketServer, type WebSocket } from "ws";
+import { WebSocketServer, WebSocket } from "ws";
 import {
   version,
   isTrail,
+  isLogin,
+  isSignedIn,
+  isLiveTicket,
   isWorkHistory,
   isTargetAsset,
   isAttemptedAction,
@@ -16,6 +19,7 @@ import {
   isRequestId,
   invalidRequest,
   isRequest,
+  isAccountRequest,
   isServerMessage,
   type Api,
 } from "@atlas-field-systems/api";
@@ -69,16 +73,51 @@ function view(session: Api["Session"], records: Api["Records"]): Api["Records"] 
   };
 }
 
-type Options = { data: string; key: Buffer; cert: string; now?: () => Date; port?: number };
+type Options = {
+  localInterface?: string;
+  mode?: Api["RunMode"];
+  initialAdmin?: Api["Login"];
+  data: string;
+  key: Buffer;
+  cert: string;
+  now?: () => Date;
+  port?: number;
+};
 export async function startCore(options: Options) {
   const server = createServer({ key: options.key, cert: options.cert });
+  function allowed(origin: string | undefined) {
+    return (
+      origin === undefined ||
+      origin === url ||
+      (origin.startsWith("https://") && origin === options.localInterface) ||
+      (mode === "normal" && origin === "https://atlasinterface.com")
+    );
+  }
   const sockets = new WebSocketServer({
     server,
-    verifyClient: ({ origin, req }: { origin: string; req: import("node:http").IncomingMessage }) =>
-      !origin || origin === "https://" + req.headers.host,
+    verifyClient: ({ req }: { req: import("node:http").IncomingMessage }) =>
+      allowed(req.headers.origin),
   });
-  const interfaceTokens = new Set<string>();
+  const interfaceTokens = new Map<string, WebSocket>();
   const ready = new Map<WebSocket, Api["Session"]>();
+  function detach(peer: WebSocket, actor?: Api["InterfaceSession"]) {
+    const session = ready.get(peer);
+    if (!session) return;
+    ready.delete(peer);
+    if (
+      session.kind === "interface" &&
+      [...ready.values()].some((user) => user.kind === "interface" && user.id === session.id)
+    )
+      return;
+    state.disconnect(session, actor);
+  }
+  function closeRevoked() {
+    for (const [peer, user] of ready)
+      if (user.kind === "interface" && state.auth && !state.auth.active(user.id)) {
+        detach(peer);
+        peer.close(4001, "Session ended");
+      }
+  }
   function send(socket: WebSocket, message: Api["ServerMessage"]) {
     if (!isServerMessage(message)) throw Error("Invalid Core message");
     socket.send(JSON.stringify(message));
@@ -91,7 +130,8 @@ export async function startCore(options: Options) {
       send(socket, { type: "update", records: view(session, records), lateReport });
     }
   }
-  let state = openRun(options.data, clock, broadcast);
+  const mode = options.mode ?? "open";
+  let state = openRun(options.data, mode, clock, broadcast, options.initialAdmin);
   let closing: Promise<void> | undefined;
   async function shutdown(archived: boolean) {
     const closed = Promise.all([once(sockets, "close"), once(server, "close")]);
@@ -106,18 +146,65 @@ export async function startCore(options: Options) {
     ready.clear();
     interfaceTokens.clear();
     if (stop) return (closing = shutdown(true));
-    state = openRun(options.data, clock, broadcast);
+    state = openRun(options.data, mode, clock, broadcast);
     acknowledge?.();
-    for (const peer of sockets.clients) peer.close(4000, "Run ended");
+    for (const peer of sockets.clients) peer.close(state.auth ? 4001 : 4000, "Run ended");
   }
-  server.on("request", (req, res) => {
+  server.on("request", async (req, res) => {
     const [path, query] = (req.url ?? "").split("?");
+    const origin = req.headers.origin;
+    if (!allowed(origin)) return res.writeHead(403).end();
+    if (origin) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      if (req.method === "OPTIONS")
+        return res
+          .writeHead(204, {
+            "Access-Control-Allow-Methods": "GET, POST",
+            "Access-Control-Allow-Headers": "Authorization, Content-Type",
+          })
+          .end();
+    }
+    const authorization = req.headers.authorization ?? "";
+    res.setHeader("Cache-Control", "no-store");
+    if (state.auth && req.method === "POST" && path === "/login") {
+      const current = state.auth;
+      let body = "";
+      req.setEncoding("utf8");
+      try {
+        for await (const chunk of req) {
+          body += chunk;
+          if (body.length > 16384) return res.writeHead(413).end();
+        }
+        const input: unknown = JSON.parse(body);
+        if (!isLogin(input)) return res.writeHead(400).end();
+        const result = await current.login(input);
+        if (!result) return res.writeHead(401).end();
+        if (!isSignedIn(result)) return res.writeHead(500).end();
+        return res
+          .writeHead(200, { "Content-Type": "application/json" })
+          .end(JSON.stringify(result));
+      } catch {
+        return res.writeHead(400).end();
+      }
+    }
+    if (state.auth && !state.auth.authenticated(authorization)) return res.writeHead(401).end();
+    if (state.auth && req.method === "POST" && path === "/logout") {
+      state.auth.logout(authorization);
+      closeRevoked();
+      return res.writeHead(204).end();
+    }
+    if (state.auth && req.method === "POST" && path === "/ticket") {
+      const result = state.auth.issue(authorization);
+      if (!isLiveTicket(result)) return res.writeHead(500).end();
+      return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
+    }
     const match = /^\/runs\/([^/]+)\/assets\/(A[0-9]+)\/(trail|state|work)$/.exec(path);
     if (req.method !== "GET" || match?.[1] !== state.run) return res.writeHead(404).end();
     const [, , assetId, resource] = match;
     const at = new URLSearchParams(query).get("at");
     if (resource === "state" && !isInstant(at)) return res.writeHead(400).end();
-    const full = interfaceTokens.has(req.headers.authorization ?? "");
+    const full = !!state.auth || interfaceTokens.get(authorization)?.readyState === WebSocket.OPEN;
     let body;
     if (resource === "work") {
       const decisions = state.workHistory(assetId);
@@ -145,6 +232,7 @@ export async function startCore(options: Options) {
               decidedAt,
               action: decision.action,
               reason: decision.reason,
+              requestedBy: full ? decision.requestedBy : undefined,
               doItNow: decision.doItNow,
             };
           return {
@@ -179,7 +267,7 @@ export async function startCore(options: Options) {
       if (historyToken) interfaceTokens.delete("Bearer " + historyToken);
       clearInterval(pulse);
       clearTimeout(silence);
-      if (ready.delete(socket) && session) state.disconnect(session);
+      detach(socket);
     });
     socket.on("error", () => socket.terminate());
     socket.on("message", (bytes, binary) => {
@@ -197,13 +285,26 @@ export async function startCore(options: Options) {
           return socket.close(1008);
         }
         if (!isConnect(input)) return socket.close(1008);
-        const result = state.identify(input);
+        let identity: Api["GatewayConnect"] | Api["InterfaceSession"];
+        if (state.auth) {
+          if (!("ticket" in input)) return socket.close(4001, "Sign in required");
+          const user = state.auth.consume(input.ticket);
+          if (!user) return socket.close(4001, "Invalid live ticket");
+          identity = { kind: "interface", name: input.name, ...user };
+        } else {
+          if ("ticket" in input) return socket.close(4001, "Open Run");
+          identity =
+            input.kind === "gateway"
+              ? input
+              : { kind: "interface", name: input.name, id: input.deviceId, role: "admin" };
+        }
+        const result = state.identify(identity);
         if (result === "busy") return socket.close(4009, "Gateway still connected");
         if (result === "unknown") return socket.close(4004, "Unknown Gateway");
         session = result;
-        if (session.kind === "interface") {
+        if (!state.auth && session.kind === "interface") {
           historyToken = randomUUID();
-          interfaceTokens.add("Bearer " + historyToken);
+          interfaceTokens.set("Bearer " + historyToken, socket);
         }
         const records = state.records();
         if (session.kind === "gateway") state.recordDispatch(session.id, records);
@@ -211,7 +312,7 @@ export async function startCore(options: Options) {
           type: "snapshot",
           historyToken,
           version,
-          mode: "open",
+          mode,
           run: state.run,
           session,
           records: view(session, records),
@@ -219,10 +320,44 @@ export async function startCore(options: Options) {
         ready.set(socket, session);
         silence.refresh();
         pulse = setInterval(() => send(socket, { type: "heartbeat" }), 1000);
+      } else if (state.auth && !state.auth.active(session.id)) {
+        socket.close(4001, "Session ended");
       } else if (isHeartbeat(input)) {
         silence.refresh();
         state.heartbeat(session);
       } else if (isRequest(input)) {
+        if (input.type === "disconnectDevice") {
+          const { requestId, deviceId } = input;
+          if (session.kind !== "interface" || session.role !== "admin")
+            return send(socket, { type: "refused", requestId, reason: "Admin required" });
+          const peers = [...ready].filter(
+            ([, user]) => user.kind === "interface" && user.id === deviceId,
+          );
+          if (state.auth ? !state.auth.disconnect(deviceId) : !peers.length)
+            return send(socket, { type: "refused", requestId, reason: "Unknown device" });
+          for (const [peer] of peers) detach(peer, session);
+          send(socket, { type: "accepted", requestId });
+          for (const [peer] of peers) peer.close(4001, "Disconnected by Admin");
+          return;
+        }
+        if (isAccountRequest(input)) {
+          const { requestId } = input;
+          if (
+            !state.auth ||
+            session.kind !== "interface" ||
+            (input.type !== "changePassword" && session.role !== "admin")
+          )
+            return send(socket, {
+              type: "refused",
+              requestId,
+              reason: "Signed-in account and appropriate role required",
+            });
+          const reason = state.auth.change(session, input);
+          if (reason) return send(socket, { type: "refused", requestId, reason });
+          send(socket, { type: "accepted", requestId });
+          closeRevoked();
+          return;
+        }
         if (input.type !== "endRun") return send(socket, state.request(session, input));
         const { requestId } = input;
         if (session.kind !== "interface" || session.role !== "admin")
@@ -251,8 +386,9 @@ export async function startCore(options: Options) {
   await once(server, "listening");
   const address = server.address();
   if (!address || typeof address === "string") throw Error("Expected TCP address");
+  const url = "https://127.0.0.1:" + address.port;
   return {
-    url: "https://127.0.0.1:" + address.port,
+    url,
     inspectRun() {
       if (closing) throw Error("Core has no active Run connection");
       return state.inspectRun();

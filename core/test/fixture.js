@@ -37,17 +37,17 @@ export function fixture(t) {
   setDefaultCACertificates([cert]);
   let tick = Date.parse("2026-12-25T10:00:00.000Z");
   const tls = { key: readFileSync(join(data, "key")), cert };
-  async function start(cleanup = true) {
-    const core = await startCore({ data, ...tls, now: () => new Date((tick += 1000)) });
+  async function start(cleanup = true, options = {}) {
+    const core = await startCore({ data, ...tls, now: () => new Date((tick += 1000)), ...options });
     if (cleanup) servers.push(core);
     return core;
   }
   return {
     start,
-    async restart() {
+    async restart(options) {
       await servers.pop().close();
       tick += 60000;
-      return start();
+      return start(true, options);
     },
     data,
     tls,

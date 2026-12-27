@@ -178,3 +178,31 @@ Each unfinished Task shows its latest execution, even when absent from both queu
 After an explicit decision, send `desk.request({ type: "endRun", requestId: "end", run })` with the reviewed Run ID. Core can accept with unfinished work. Connections close and open Run clients retry with a fresh snapshot.
 
 Gateway retries include the last Run and Gateway ID. A new Gateway process can supply both `previousRun` and `gatewayId` to `connect`. A Core restart within the same Run preserves the registration. When the Run changes, Core assigns a new Gateway ID. Discard buffered reports for the old Run and register Assets again. Core rejects old Asset and Task IDs. Keep original IDs on buffered reports so they remain tied to their registration.
+
+## Sign in to a normal Run
+
+Use one login per device. The browser keeps the bearer token in tab session storage under the Core origin. It survives reload. In Node, keep the token returned by `login` and pass it as the last argument to `resume` and `logout`.
+
+```ts
+import { login, resume, logout } from "@atlas-field-systems/client"
+
+await login(url, username, password)
+const desk = await resume(url, "West tablet")
+const presence = await desk.request({ type: "devices", requestId: "who" })
+if ("devices" in presence) console.log(presence.devices)
+await logout(url)
+```
+
+After reload call `resume` directly. Each connection uses a fresh single-use ticket. `desk.close()` closes the socket and leaves the login available. An invalid session raises `AuthenticationError` on resume. A revoked live connection reports `closed`. Sign in again after logout, an Admin disconnect, an account change, Core restart or Run end.
+
+Operators and Admins can inspect devices. An Admin sends `disconnectDevice` with `deviceId` from the selected record's `id`. Names can repeat. Use `desk.request` with a unique request ID for each account action.
+
+| Request type | Fields besides type and request ID | Who |
+| --- | --- | --- |
+| `changePassword` | New `password` | Any signed-in user for their own account |
+| `createAccount` | `username`, `password`, `role` | Admin |
+| `resetPassword` | `username`, `password` | Admin |
+| `changeRole` | `username`, `role` | Admin |
+| `deleteAccount` | `username` | Admin |
+
+Role values are `observer`, `operator` and `admin`. Core lowercases usernames and retains them on past work.

@@ -126,3 +126,20 @@ The [work checks](test/work.test.js) compare live watches, new clients and HTTPS
 - The first accepted final outcome stands. A displaced Task keeps its last execution until its own outcome arrives. Only the Asset’s current `running` record pins a queue head. Before any queue report, the first start supplies the effective time. Once reports exist, the latest queue’s effective time survives changes to the displayed order.
 - The Run log retains acceptance order. `WorkHistory.decisions` sorts by original event, decision or receipt time with acceptance order breaking ties. Raw reports keep their times, reasons, orders and receipt times, including reports that leave the picture unchanged.
 - Protocol’s closed Asset and Task records have no field for stale work. [API version 1](../packages/atlas-api/api.json) uses `AssetRecord` in snapshots, updates and HTTPS state. It references Protocol Asset fields and adds optional `staleWork`. On loss of Asset or Gateway contact, `queues: true` covers both orders and `taskIds` lists all unfinished Tasks, including displaced work. Returning contact removes the marker. Registration and Run entry shapes stay unchanged.
+
+## Sign in and govern devices
+
+For a normal Run pass `mode: "normal"` to `startCore`. The first normal start also requires `initialAdmin: { username, password }` from trusted local setup. Supply it once. SQLite stores lowercase usernames, roles and independently salted scrypt hashes. Repeating startup cannot reset or recreate an account. Local Admin recovery belongs to the CLI.
+
+Core still listens on loopback. Omitting the mode starts an open Run for local tests. Each new `Started` entry records the mode and Core refuses a different mode until Run end. Earlier logs without a mode are open. Open Interfaces retain device attribution and Run administration. Only signed-in users can change accounts. Normal Runs refuse Gateway connections pending key authentication.
+
+[API version 1](../packages/atlas-api/api.json) adds the following [client flow](../packages/atlas-client/README.md#sign-in-to-a-normal-run).
+
+- HTTPS and WebSocket accept the Core origin and the exact HTTPS origin configured as `localInterface`. Normal Runs also accept `https://atlasinterface.com`. Node clients can omit Origin. Authentication applies independently.
+- HTTPS `POST /login` takes `Login` and returns `SignedIn`. Use its bearer token for all history, `POST /ticket` and `POST /logout` (204). Missing or invalid authorization returns 401. Each login has its own untimed in-memory session and public device ID.
+- `LiveTicket` authorizes one `TicketConnect` before 30 seconds elapse. The snapshot gives the mode and `InterfaceSession` with device ID, name, role and signed-in username. A network retry obtains another ticket. Close code 4001 stops retries. Restart and Run end discard all sessions and tickets.
+- Operators and Admins request `devices` for a `Devices` reply with each Interface's identity, contact and last contact. Admins can send `disconnectDevice` with its ID. The `Disconnected` entry credits the Admin. Logout and disconnect revoke only that session.
+- All signed-in users can inspect operational data and history. Operators and Admins also manage work. Only Admins inspect or end the Run. Core checks each request in arrival order. Task creators, cancellation and reorder requesters and normal Interface Command refusals carry the username. The log keeps actor credit after deletion. Account changes and credentials stay out of logs.
+- Account requests use the existing accepted and refused replies. Every change ends the affected user's sessions. Devices and accounts are outside Atlas Protocol. No Protocol change is needed.
+
+The [access tests](test/access.test.js) replay a schema-checked offline rover registration through the Run log for normal work tests. The [browser checks](test/browser/consumer.test.js) include reload and outage recovery across two trusted HTTPS origins.

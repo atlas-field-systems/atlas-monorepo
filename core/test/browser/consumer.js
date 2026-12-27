@@ -108,3 +108,5 @@ export async function inspect() {
     close: desk.close,
   };
 }
+
+export { login, resume, logout } from "@atlas-field-systems/client";

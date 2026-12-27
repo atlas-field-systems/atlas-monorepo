@@ -52,6 +52,9 @@
         },
         {
           "$ref": "#/$defs/InterfaceConnect"
+        },
+        {
+          "$ref": "#/$defs/TicketConnect"
         }
       ]
     },
@@ -158,10 +161,7 @@
         "staleWork": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "queues",
-            "taskIds"
-          ],
+          "required": ["queues", "taskIds"],
           "properties": {
             "queues": {
               "const": true
@@ -210,7 +210,7 @@
           "$ref": "#/$defs/Version"
         },
         "mode": {
-          "const": "open"
+          "$ref": "#/$defs/RunMode"
         },
         "run": {
           "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
@@ -361,6 +361,15 @@
         },
         {
           "$ref": "#/$defs/HandedOffRequest"
+        },
+        {
+          "$ref": "#/$defs/AccountRequest"
+        },
+        {
+          "$ref": "#/$defs/DevicesRequest"
+        },
+        {
+          "$ref": "#/$defs/DisconnectDeviceRequest"
         }
       ]
     },
@@ -418,6 +427,9 @@
         },
         {
           "$ref": "#/$defs/TaskAccepted"
+        },
+        {
+          "$ref": "#/$defs/Devices"
         }
       ]
     },
@@ -456,6 +468,9 @@
         },
         "decidedAt": {
           "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+        },
+        "mode": {
+          "$ref": "#/$defs/RunMode"
         }
       }
     },
@@ -527,9 +542,15 @@
       "additionalProperties": false,
       "required": ["type", "source", "actor", "gatewayId", "taskId", "decidedAt"],
       "properties": {
-        "type": { "const": "dispatched" },
-        "source": { "const": "core" },
-        "actor": { "const": "core" },
+        "type": {
+          "const": "dispatched"
+        },
+        "source": {
+          "const": "core"
+        },
+        "actor": {
+          "const": "core"
+        },
         "gatewayId": {
           "$ref": "#/$defs/GatewaySession/properties/id"
         },
@@ -650,7 +671,10 @@
           "minLength": 1
         },
         "role": {
-          "const": "admin"
+          "$ref": "#/$defs/Role"
+        },
+        "username": {
+          "$ref": "#/$defs/RequestId"
         }
       }
     },
@@ -919,7 +943,14 @@
           "const": "core"
         },
         "actor": {
-          "const": "core"
+          "oneOf": [
+            {
+              "const": "core"
+            },
+            {
+              "$ref": "#/$defs/InterfaceSession"
+            }
+          ]
         },
         "session": {
           "$ref": "#/$defs/Session"
@@ -1188,6 +1219,9 @@
             },
             "doItNow": {
               "const": true
+            },
+            "requestedBy": {
+              "$ref": "#/$defs/RequestId"
             }
           }
         },
@@ -1777,13 +1811,272 @@
           "const": "core"
         },
         "actor": {
-          "oneOf": [{ "$ref": "#/$defs/InterfaceSession" }, { "const": "local" }]
+          "oneOf": [
+            {
+              "$ref": "#/$defs/InterfaceSession"
+            },
+            {
+              "const": "local"
+            }
+          ]
         },
         "decidedAt": {
           "$ref": "#/$defs/Instant"
         },
         "stop": {
           "type": "boolean"
+        }
+      }
+    },
+    "RunMode": {
+      "enum": ["open", "normal"]
+    },
+    "Role": {
+      "enum": ["observer", "operator", "admin"]
+    },
+    "Login": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["username", "password"],
+      "properties": {
+        "username": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "password": {
+          "$ref": "#/$defs/RequestId"
+        }
+      }
+    },
+    "SignedIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["token"],
+      "properties": {
+        "token": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "LiveTicket": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ticket"],
+      "properties": {
+        "ticket": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "TicketConnect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "version", "kind", "name", "ticket"],
+      "properties": {
+        "type": {
+          "const": "connect"
+        },
+        "version": {
+          "$ref": "#/$defs/Version"
+        },
+        "kind": {
+          "const": "interface"
+        },
+        "name": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "ticket": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "CreateAccountRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "username", "password", "role"],
+      "properties": {
+        "type": {
+          "const": "createAccount"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "username": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "password": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        }
+      }
+    },
+    "ResetPasswordRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "username", "password"],
+      "properties": {
+        "type": {
+          "const": "resetPassword"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "username": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "password": {
+          "$ref": "#/$defs/RequestId"
+        }
+      }
+    },
+    "ChangeRoleRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "username", "role"],
+      "properties": {
+        "type": {
+          "const": "changeRole"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "username": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        }
+      }
+    },
+    "DeleteAccountRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "username"],
+      "properties": {
+        "type": {
+          "const": "deleteAccount"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "username": {
+          "$ref": "#/$defs/RequestId"
+        }
+      }
+    },
+    "ChangePasswordRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "password"],
+      "properties": {
+        "type": {
+          "const": "changePassword"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "password": {
+          "$ref": "#/$defs/RequestId"
+        }
+      }
+    },
+    "AccountRequest": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/CreateAccountRequest"
+        },
+        {
+          "$ref": "#/$defs/ResetPasswordRequest"
+        },
+        {
+          "$ref": "#/$defs/ChangeRoleRequest"
+        },
+        {
+          "$ref": "#/$defs/DeleteAccountRequest"
+        },
+        {
+          "$ref": "#/$defs/ChangePasswordRequest"
+        }
+      ]
+    },
+    "Device": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name", "role", "contact"],
+      "properties": {
+        "kind": {
+          "const": "interface"
+        },
+        "id": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "username": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "contact": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Contact"
+        }
+      }
+    },
+    "Devices": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "devices"],
+      "properties": {
+        "type": {
+          "const": "accepted"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "devices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Device"
+          }
+        }
+      }
+    },
+    "DevicesRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId"],
+      "properties": {
+        "type": {
+          "const": "devices"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        }
+      }
+    },
+    "DisconnectDeviceRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "deviceId"],
+      "properties": {
+        "type": {
+          "const": "disconnectDevice"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "deviceId": {
+          "$ref": "#/$defs/RequestId"
         }
       }
     }

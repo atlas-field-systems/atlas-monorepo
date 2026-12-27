@@ -1,6 +1,9 @@
 import {
   version,
   isTrail,
+  isLogin,
+  isSignedIn,
+  isLiveTicket,
   isWorkHistory,
   isOperationalTask,
   isAssetState,
@@ -8,6 +11,7 @@ import {
   isConnect,
   isRequest,
   isRunInspected,
+  isDevices,
   invalidRequest,
   isServerMessage,
   type Api,
@@ -42,8 +46,55 @@ export class VersionError extends Error {
   }
 }
 
+export class AuthenticationError extends Error {}
+function endpoint(url: string, path: string) {
+  const target = new URL(path, url);
+  if (target.protocol !== "https:") throw new ValidationError("HTTPS required");
+  return target;
+}
+async function post(url: string, path: string, token?: string, body?: Api["Login"]) {
+  const response = await fetch(endpoint(url, path), {
+    method: "POST",
+    redirect: "error",
+    headers: token ? { Authorization: "Bearer " + token } : { "Content-Type": "application/json" },
+    body: body && JSON.stringify(body),
+  });
+  if (response.status === 401) throw new AuthenticationError("Sign in required");
+  if (!response.ok) throw new TransportError("HTTP " + response.status);
+  return response;
+}
+function sessionKey(url: string) {
+  return "atlas:" + endpoint(url, "/").origin;
+}
+function savedSession(url: string) {
+  return globalThis.window?.sessionStorage.getItem(sessionKey(url)) ?? undefined;
+}
+function forget(url: string, token: string) {
+  if (savedSession(url) === token) window.sessionStorage.removeItem(sessionKey(url));
+}
+export async function login(url: string, username: string, password: string) {
+  const input = { username, password };
+  if (!isLogin(input)) throw new ValidationError("Invalid credentials");
+  const result: unknown = await (await post(url, "/login", undefined, input)).json();
+  if (!isSignedIn(result)) throw new ValidationError("Invalid login reply");
+  globalThis.window?.sessionStorage.setItem(sessionKey(url), result.token);
+  return result.token;
+}
+export async function logout(url: string, token = savedSession(url)) {
+  if (!token) throw new AuthenticationError("Sign in required");
+  await post(url, "/logout", token);
+  forget(url, token);
+}
+export async function resume(url: string, name: string, token = savedSession(url)) {
+  if (!token) throw new AuthenticationError("Sign in required");
+  return connect(url, { kind: "interface", name, token });
+}
+
 export type Status = "live" | "stale" | "closed";
-type Identity<T = Api["Connect"]> = T extends unknown ? Omit<T, "version" | "type"> : never;
+type Identity =
+  | Omit<Api["InterfaceConnect"], "version" | "type">
+  | Omit<Api["GatewayConnect"], "version" | "type">
+  | { kind: "interface"; name: string; token: string };
 export async function connect(
   url: string,
   identity: Identity,
@@ -97,8 +148,12 @@ async function open(
   signal?: AbortSignal,
   onMismatch?: (error: VersionError) => void,
 ) {
-  const hello = { ...identity, type: "connect", version };
-  if (!isConnect(hello)) throw new ValidationError("Invalid identification");
+  const token = "token" in identity ? identity.token : undefined;
+  const hello =
+    "token" in identity
+      ? { kind: identity.kind, name: identity.name, type: "connect", version }
+      : { ...identity, type: "connect", version };
+  if (!token && !isConnect(hello)) throw new ValidationError("Invalid identification");
   const endpoint = new URL(url);
   if (endpoint.protocol !== "https:") throw new ValidationError("HTTPS required");
   endpoint.protocol = "wss:";
@@ -181,20 +236,38 @@ async function open(
       }
       end = () => fail(new TransportError("Closed."), true);
       reset();
-      peer.onopen = () => {
+      peer.onopen = async () => {
+        if (token) {
+          try {
+            const result: unknown = await (await post(url, "/ticket", token)).json();
+            const identification = { ...hello, ...(isLiveTicket(result) ? result : {}) };
+            if (!isConnect(identification))
+              return fail(new ValidationError("Invalid live ticket or identification"));
+            if (!ended) peer.send(JSON.stringify(identification));
+          } catch (error) {
+            if (error instanceof AuthenticationError) forget(url, token);
+            fail(
+              error instanceof Error ? error : new TransportError("Ticket failed"),
+              error instanceof AuthenticationError,
+            );
+          }
+          return;
+        }
         if (ended) return;
         const gatewayId = snapshot?.session.kind === "gateway" ? snapshot.session.id : undefined;
         peer.send(
           JSON.stringify(gatewayId ? { ...hello, gatewayId, previousRun: snapshot.run } : hello),
         );
       };
-      peer.onclose = (event) =>
+      peer.onclose = (event) => {
+        if (token && event.code === 4001) forget(url, token);
         fail(
           event.code === 4009
             ? new GatewayBusy(event.reason)
             : new TransportError(event.reason || "Connection lost."),
-          event.code === 4004,
+          event.code === 4004 || event.code === 4001,
         );
+      };
       peer.onerror = () => fail(new TransportError("Connection failed."));
       peer.onmessage = (event) => {
         if (ended) return;
@@ -219,8 +292,15 @@ async function open(
         )
           return fail(new ValidationError("Unexpected Task view"));
         if (
+          isDevices(message) &&
+          (snapshot.session.kind !== "interface" || snapshot.session.role === "observer")
+        )
+          return fail(new ValidationError("Unexpected device list"));
+        if (
           isRunInspected(message) &&
-          (identity.kind !== "interface" || message.inspection.run !== snapshot.run)
+          (snapshot.session.kind !== "interface" ||
+            snapshot.session.role !== "admin" ||
+            message.inspection.run !== snapshot.run)
         )
           return fail(new ValidationError("Unexpected Run inspection"));
         switch (message.type) {
@@ -262,7 +342,8 @@ async function open(
   async function history(assetId: string, resource: string): Promise<unknown> {
     const path = "/runs/" + snapshot.run + "/assets/" + encodeURIComponent(assetId);
     const headers = new Headers();
-    if (resource !== "trail" && snapshot.historyToken)
+    if (token) headers.set("Authorization", "Bearer " + token);
+    else if (resource !== "trail" && snapshot.historyToken)
       headers.set("Authorization", "Bearer " + snapshot.historyToken);
     const response = await fetch(new URL(path + "/" + resource, url), { headers });
     if (!response.ok) throw new TransportError("History HTTP " + response.status);
@@ -281,7 +362,9 @@ async function open(
       body.decisions.some((d) =>
         d.type === "reordered" || d.type === "cancelRequested"
           ? "requestedBy" in d !== (identity.kind === "interface")
-          : d.type === "accepted" && (d.task.assetId !== assetId || !allowedTask(d.task)),
+          : d.type === "refused"
+            ? identity.kind === "gateway" && "requestedBy" in d
+            : d.type === "accepted" && (d.task.assetId !== assetId || !allowedTask(d.task)),
       )
     )
       throw new ValidationError("Invalid work history");
