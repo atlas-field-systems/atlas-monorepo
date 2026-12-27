@@ -52,4 +52,17 @@ console.log(core.url)
 JS
 ```
 
-This checkpoint starts a fresh Run each time. SQLite keeps the Gateway and Asset counters across starts. Active Run recovery and contact tracking come later.
+This checkpoint starts a fresh Run each time. SQLite keeps the Gateway and Asset counters across starts. Restoring a Run after Core restarts comes later.
+
+## Recover contact
+
+The [contact checks](test/contact.test.js) use isolated TLS connections. The timeout check drops heartbeat traffic in each direction after two exchanges and measures silence in real time. The retry check advances timers while the original Gateway connection survives. The [browser check](test/browser/consumer.test.js) drops the live connection and advances Chrome's clock through a retry.
+
+The [API schema](../packages/atlas-api/api.json) stays at version 1 until release.
+
+- Both sides use `Heartbeat` over the live socket. Only a heartbeat resets the five-second timer after identification. Core updates the Gateway's last contact in the live picture. The Run records `Connected` and Core's `Disconnected` decision once per session.
+- In an open Run, `GatewayConnect.gatewayId` resumes an existing registration. WebSocket close code 4009 means the previous connection is still live. Code 4004 means the ID is unknown. Neither creates a registration.
+- `GatewayRecord` uses Protocol's contact and health definitions. Protocol's full Gateway requires health and a Fieldlink on arrival. Here the Gateway can connect before it reports health. The API omits unknown health and leaves Fieldlink details for management.
+- `HealthRequest`, `ContactRequest` and `BacklogRequest` use the existing accepted and refused replies. Core records changes to health, verdict and per-Asset catch-up with the reporting Gateway and receipt time. Historical Asset reads apply the saved verdict unless the Gateway was disconnected at the selected instant.
+
+See the [client recovery guide](../packages/atlas-client/README.md#recover-a-connection) for the caller's responsibilities.

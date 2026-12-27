@@ -5,6 +5,9 @@ const validators = new Map([
   ["register", checks.isRegister],
   ["availability", checks.isAvailabilityRequest],
   ["report", checks.isReportRequest],
+  ["health", checks.isHealthRequest],
+  ["contact", checks.isContactRequest],
+  ["backlog", checks.isBacklogRequest],
 ]);
 
 export function invalidRequest(input) {

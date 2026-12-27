@@ -67,11 +67,35 @@ test("A sandboxed browser inspects a late fix while the marker stays live", asyn
     globalName: "consumer",
   });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.clock.install({ time: new Date("2026-12-25T10:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-12-25T10:00:01Z"));
+  await page.evaluate(() => {
+    window.WebSocket = class extends WebSocket {
+      constructor(url) {
+        super(url);
+        window.wire = this;
+      }
+    };
+  });
   const consumer = await page.evaluateHandle(() => window.consumer.inspect());
   const late = await send(4);
   const result = await consumer.evaluate((view) => view.history());
   const newest = await send(6);
   const updated = await consumer.evaluate((view) => view.next);
+  const stale = await consumer.evaluate((view) => {
+    const status = view.nextStatus();
+    window.wire.close();
+    return status;
+  });
+  assert.deepEqual(stale, { status: "stale", asset: updated });
+  const missed = await send(7);
+  await consumer.evaluate((view) => {
+    window.reconnected = view.nextStatus();
+  });
+  await page.clock.fastForward(1000);
+  const restored = await page.evaluate(() => window.reconnected);
+  assert.equal(restored.status, "live");
+  assert.deepEqual(restored.asset.reports, [missed]);
   await consumer.evaluate((view) => view.close());
   assert.deepEqual(result.initial.reports, [current]);
   assert.deepEqual(result.marker, result.initial);

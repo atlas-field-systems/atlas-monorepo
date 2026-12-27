@@ -7,7 +7,11 @@ import { startCore } from "@atlas-field-systems/core";
 
 export function fixture(t) {
   const data = mkdtempSync(join(tmpdir(), "atlas-"));
-  t.after(() => rmSync(data, { recursive: true, force: true }));
+  const servers = [];
+  t.after(async () => {
+    for (const core of servers) await core.close();
+    rmSync(data, { recursive: true, force: true });
+  });
   execFileSync(
     "openssl",
     [
@@ -35,7 +39,7 @@ export function fixture(t) {
   const tls = { key: readFileSync(join(data, "key")), cert };
   async function start(cleanup = true) {
     const core = await startCore({ data, ...tls, now: () => new Date((tick += 1000)) });
-    if (cleanup) t.after(core.close);
+    if (cleanup) servers.push(core);
     return core;
   }
   return { start, data, tls };

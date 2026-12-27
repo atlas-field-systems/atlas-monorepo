@@ -22,5 +22,13 @@ export async function inspect() {
     if (!isPoint(point)) throw Error("Invalid GeoJSON point");
     return { initial, marker, measurement, past, point, trail };
   }
-  return { history, next: changed.promise, close: desk.close };
+  function nextStatus() {
+    return new Promise((resolve) => {
+      const stop = desk.watchStatus((status) => {
+        stop();
+        resolve({ status, asset: desk.asset("A1") });
+      });
+    });
+  }
+  return { history, next: changed.promise, nextStatus, close: desk.close };
 }

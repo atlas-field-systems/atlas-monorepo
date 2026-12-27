@@ -8,6 +8,7 @@ import {
   isAssetState,
   isInstant,
   isConnect,
+  isHeartbeat,
   isRequestId,
   invalidRequest,
   isRequest,
@@ -48,9 +49,16 @@ export async function startCore(options: Options) {
   });
   sockets.on("connection", (socket) => {
     let session: Api["Session"] | undefined;
-    socket.on("close", () => ready.delete(socket));
+    let pulse: ReturnType<typeof setInterval>;
+    const silence = setTimeout(() => socket.terminate(), 5000);
+    socket.on("close", () => {
+      clearInterval(pulse);
+      clearTimeout(silence);
+      if (ready.delete(socket) && session) state.disconnect(session);
+    });
     socket.on("error", () => socket.terminate());
     socket.on("message", (bytes, binary) => {
+      if (socket.readyState !== socket.OPEN) return;
       if (binary) return socket.close(1003);
       let input;
       try {
@@ -64,7 +72,10 @@ export async function startCore(options: Options) {
           return socket.close(1008);
         }
         if (!isConnect(input)) return socket.close(1008);
-        session = state.identify(input);
+        const result = state.identify(input);
+        if (result === "busy") return socket.close(4009, "Gateway still connected");
+        if (result === "unknown") return socket.close(4004, "Unknown Gateway");
+        session = result;
         send(socket, {
           type: "snapshot",
           version,
@@ -74,6 +85,11 @@ export async function startCore(options: Options) {
           records: state.records(),
         });
         ready.add(socket);
+        silence.refresh();
+        pulse = setInterval(() => send(socket, { type: "heartbeat" }), 1000);
+      } else if (isHeartbeat(input)) {
+        silence.refresh();
+        state.heartbeat(session);
       } else if (isRequest(input)) {
         send(socket, state.request(session, input));
       } else if (isRequestId(input?.requestId)) {
@@ -92,9 +108,11 @@ export async function startCore(options: Options) {
   return {
     url: "https://127.0.0.1:" + address.port,
     async close() {
+      const closed = once(sockets, "close");
+      sockets.close();
       for (const socket of sockets.clients) socket.terminate();
       server.close();
-      await once(server, "close");
+      await Promise.all([closed, once(server, "close")]);
       state.close();
     },
   };

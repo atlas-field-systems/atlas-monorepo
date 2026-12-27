@@ -55,3 +55,28 @@ const reply = await gateway.request({
 ## API version mismatch
 
 Gateways receive a `VersionError`. Interfaces automatically retry every second. Pass `{ onVersionMismatch, signal }` as the third argument to `connect` to display the error and let the operator abort while connecting. The error exposes `coreVersion`, `clientVersion` and `update` identifying the component to update.
+
+## Recover a connection
+
+Read `client.status()` or subscribe with `client.watchStatus(callback)`. Each watch returns an unsubscribe function.
+
+- `live` means the complete snapshot is ready. Asset and Gateway watches see the replacement records together. Late report watches continue on the same client.
+- `stale` keeps local reads available. An established client retries every second with its original identity, including while Core still sees the previous Gateway connection. It queues and replays nothing.
+- `closed` stops retries. Call `client.close()` to stop even during an outage.
+
+Use `client.watchGateway(id, callback)` to follow contact, last contact time and reported health. Check each measurement's `measuredAt` for its age. A radio fault can coexist with a live Gateway connection.
+
+The client remembers the assigned Gateway ID across retries. A new process can supply the saved `gatewayId` to `connect` in the same open Run. On return, the Gateway sends fresh availability for its Assets using the [availability request](#register-a-rover-and-refresh-availability). Read current values from the Fieldlink. The client cannot infer them from its stale copy.
+
+Only the registering Gateway sends Asset verdicts and backlog updates. Example requests for an online Gateway with older reports waiting at its Fieldlink follow.
+
+```ts
+await gateway.request({ type: "health", requestId: "h1", health: "healthy" })
+await gateway.request({ type: "contact", requestId: "c1", assetId: "A1", status: "yes" })
+await gateway.request({
+  type: "backlog", requestId: "b1", assetId: "A1",
+  gatewayPending: false, fieldlinkPending: true,
+})
+```
+
+Send the newest measurements first, then the missing earlier ones. Send both backlog flags together for each Asset. Only two false values clear its `catchingUp` flag. Contact starts unknown and follows the Gateway's yes or no verdict. While the Gateway is offline, Core shows no and keeps the verdict for its return.

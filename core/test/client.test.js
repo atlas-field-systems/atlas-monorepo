@@ -247,7 +247,10 @@ test("Watches read the whole batch by identity in acceptance order, then reject 
     peer.send(
       JSON.stringify({
         type: "update",
-        records: { assets, gateways: [{ id: "G1", name: "North", assetIds }] },
+        records: {
+          assets,
+          gateways: [{ id: "G1", name: "North", assetIds, contact: { status: "yes" } }],
+        },
       }),
     );
   update([example("A1", "one"), example("A2", "two")], ["A1", "A2"]);
@@ -315,4 +318,61 @@ test("Historical replies must match the Run, Asset and instant and never populat
   for (let i = 0; i < 5; i++) await assert.rejects(client.assetAt("A1", at), ValidationError);
   assert.deepEqual(await client.assetAt("A1", at), asset);
   assert.equal(client.asset("A1"), undefined);
+});
+
+test("Interface replaces the stale snapshot before notifying restored Gateway and Asset watches", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const peers = [];
+  const run = "2026-12-25T10:00:01.000Z";
+  const url = await controlled(t, (socket) => {
+    peers.push(socket);
+    const assets =
+      peers.length === 1
+        ? [example("A1", "before"), example("A2", "removed")]
+        : [example("A1", "after")];
+    socket.send(
+      JSON.stringify({
+        type: "snapshot",
+        version: 1,
+        mode: "open",
+        run,
+        session: { kind: "interface", name: "Desk", id: "west", role: "admin" },
+        records: {
+          assets,
+          gateways: [
+            {
+              id: "G1",
+              name: "North",
+              assetIds: assets.map((a) => a.id),
+              contact: { status: "yes", lastContactAt: run },
+            },
+          ],
+        },
+      }),
+    );
+  });
+  const client = await connect(url, { kind: "interface", deviceId: "west", name: "Desk" });
+  t.after(client.close);
+  const seen = [];
+  client.watchGateway("G1", (g) =>
+    seen.push([g.assetIds, client.asset("A1").name, client.asset("A2")]),
+  );
+  const next = new Promise((resolve) => client.watchAsset("A1", resolve));
+  const late = new Promise((resolve) => client.watchLateReport("A1", resolve));
+  const stale = new Promise((resolve) => client.watchStatus(resolve));
+  peers[0].terminate();
+  assert.equal(await stale, "stale");
+  assert.equal(client.asset("A2").name, "removed");
+  t.mock.timers.tick(1000);
+  assert.equal((await next).name, "after");
+  assert.deepEqual(seen, [[["A1"], "after", undefined]]);
+  const lateReport = {
+    assetId: "A1",
+    receivedAt: run,
+    measurement: { report: "battery", percentage: 30, measuredAt: run },
+  };
+  peers[1].send(
+    JSON.stringify({ type: "update", records: { assets: [], gateways: [] }, lateReport }),
+  );
+  assert.deepEqual(await late, lateReport);
 });

@@ -38,6 +38,7 @@ export class VersionError extends Error {
   }
 }
 
+export type Status = "live" | "stale" | "closed";
 type Identity<T = Api["Connect"]> = T extends unknown ? Omit<T, "version" | "type"> : never;
 export async function connect(
   url: string,
@@ -47,7 +48,7 @@ export async function connect(
   for (;;) {
     options.signal?.throwIfAborted();
     try {
-      return await open(url, identity, options.signal);
+      return await open(url, identity, options.signal, options.onVersionMismatch);
     } catch (error) {
       if (!(error instanceof VersionError) || identity.kind !== "interface") throw error;
       options.onVersionMismatch?.(error);
@@ -84,20 +85,35 @@ function watches<T>() {
   };
 }
 
-async function open(url: string, identity: Identity, signal?: AbortSignal) {
+async function open(
+  url: string,
+  identity: Identity,
+  signal?: AbortSignal,
+  onMismatch?: (error: VersionError) => void,
+) {
   const hello = { ...identity, type: "connect", version };
   if (!isConnect(hello)) throw new ValidationError("Invalid identification");
   const endpoint = new URL(url);
   if (endpoint.protocol !== "https:") throw new ValidationError("HTTPS required");
   endpoint.protocol = "wss:";
-  const socket = new WebSocket(endpoint);
+  let socket: WebSocket;
+  let retry: ReturnType<typeof setTimeout>;
+  let end: () => void;
+  let status: Status = "stale";
+  const listeners = new Set<(status: Status) => void>();
+  function change(next: Status) {
+    status = next;
+    for (const listener of listeners) listener(next);
+  }
   const assets = new Map<string, Asset>();
   const gateways = new Map<string, GatewayRecord>();
   const assetsChanged = watches<Asset>();
+  const gatewaysChanged = watches<GatewayRecord>();
   const lateReports = watches<Api["LateReport"]>();
   function apply(records: Records) {
     for (const asset of records.assets) assets.set(asset.id, asset);
     for (const gateway of records.gateways) gateways.set(gateway.id, gateway);
+    for (const gateway of records.gateways) gatewaysChanged.notify(gateway.id, gateway);
     for (const asset of records.assets) assetsChanged.notify(asset.id, asset);
   }
   const pending = new Map<
@@ -108,59 +124,98 @@ async function open(url: string, identity: Identity, signal?: AbortSignal) {
     return new Promise((resolve, reject) => {
       if (!isRequest(input)) throw new ValidationError(invalidRequest(input));
       if (pending.has(input.requestId)) throw new ValidationError("Duplicate request ID");
-      if (socket.readyState !== WebSocket.OPEN)
+      if (status !== "live" || socket.readyState !== WebSocket.OPEN)
         throw new TransportError("Disconnected", "unsent", input.requestId);
       pending.set(input.requestId, { resolve, reject });
       socket.send(JSON.stringify(input));
     });
   }
-  const snapshot = await new Promise<Api["Snapshot"]>((resolve, reject) => {
-    const stop = () => {
-      reject(signal?.reason);
-      socket.close();
-    };
-    signal?.addEventListener("abort", stop, { once: true });
-    function fail(error: Error) {
-      signal?.removeEventListener("abort", stop);
-      reject(error);
-      for (const [id, call] of pending)
-        call.reject(new TransportError(`${error.message} Request outcome unknown.`, "unknown", id));
-      pending.clear();
-      socket.close();
+  let snapshot: Api["Snapshot"];
+  await new Promise<void>((resolve, reject) => {
+    function attempt() {
+      const peer = new WebSocket(endpoint);
+      socket = peer;
+      let initialized = false;
+      let ended = false;
+      let silence: ReturnType<typeof setTimeout>;
+      const stop = () => fail(signal?.reason);
+      if (!snapshot) signal?.addEventListener("abort", stop, { once: true });
+      function reset() {
+        clearTimeout(silence);
+        silence = setTimeout(() => fail(new TransportError("Heartbeat lost.")), 5000);
+      }
+      function fail(error: Error, terminal = false) {
+        if (ended) return;
+        ended = true;
+        clearTimeout(silence);
+        signal?.removeEventListener("abort", stop);
+        peer.close();
+        for (const [id, call] of pending)
+          call.reject(
+            new TransportError(`${error.message} Request outcome unknown.`, "unknown", id),
+          );
+        pending.clear();
+        if (!snapshot) return reject(error);
+        if (status === "closed") return;
+        if (terminal || error instanceof ValidationError) return change("closed");
+        retry = setTimeout(attempt, 1000);
+        if (status === "live") change("stale");
+      }
+      end = () => fail(new TransportError("Closed."), true);
+      reset();
+      peer.onopen = () => {
+        if (ended) return;
+        const gatewayId = snapshot?.session.kind === "gateway" ? snapshot.session.id : undefined;
+        peer.send(JSON.stringify(gatewayId ? { ...hello, gatewayId } : hello));
+      };
+      peer.onclose = (event) =>
+        fail(new TransportError(event.reason || "Connection lost."), event.code === 4004);
+      peer.onerror = () => fail(new TransportError("Connection failed."));
+      peer.onmessage = (event) => {
+        if (ended) return;
+        let message: unknown;
+        try {
+          message = JSON.parse(event.data);
+        } catch {
+          return fail(new ValidationError("Invalid JSON"));
+        }
+        if (!isServerMessage(message)) return fail(new ValidationError("Invalid response"));
+        if (!initialized && message.type !== "snapshot" && message.type !== "versionMismatch")
+          return fail(new ValidationError("Expected initial snapshot"));
+        switch (message.type) {
+          case "heartbeat":
+            reset();
+            peer.send(JSON.stringify({ type: "heartbeat" }));
+            return;
+          case "versionMismatch": {
+            const error = new VersionError(message.version, identity.kind);
+            if (snapshot) onMismatch?.(error);
+            return fail(error, identity.kind !== "interface");
+          }
+          case "snapshot":
+            if (initialized) return fail(new ValidationError("Duplicate snapshot"));
+            initialized = true;
+            signal?.removeEventListener("abort", stop);
+            reset();
+            snapshot = message;
+            assets.clear();
+            gateways.clear();
+            status = "live";
+            apply(message.records);
+            if (status === "live") change("live");
+            return resolve();
+          case "update":
+            apply(message.records);
+            if (message.lateReport)
+              lateReports.notify(message.lateReport.assetId, message.lateReport);
+            return;
+          default:
+            pending.get(message.requestId)?.resolve(message);
+            pending.delete(message.requestId);
+        }
+      };
     }
-    socket.onopen = () => socket.send(JSON.stringify(hello));
-    socket.onclose = () => fail(new TransportError("Connection lost."));
-    socket.onerror = () => fail(new TransportError("Connection failed."));
-    let initialized = false;
-    socket.onmessage = (event) => {
-      let message: unknown;
-      try {
-        message = JSON.parse(event.data);
-      } catch {
-        return fail(new ValidationError("Invalid JSON"));
-      }
-      if (!isServerMessage(message)) return fail(new ValidationError("Invalid response"));
-      if (!initialized && message.type !== "snapshot" && message.type !== "versionMismatch")
-        return fail(new ValidationError("Expected initial snapshot"));
-      switch (message.type) {
-        case "versionMismatch":
-          return fail(new VersionError(message.version, identity.kind));
-        case "snapshot":
-          if (initialized) return fail(new ValidationError("Duplicate snapshot"));
-          initialized = true;
-          signal?.removeEventListener("abort", stop);
-          apply(message.records);
-          return resolve(message);
-        case "update":
-          apply(message.records);
-          if (message.lateReport)
-            lateReports.notify(message.lateReport.assetId, message.lateReport);
-          return;
-        default:
-          pending.get(message.requestId)?.resolve(message);
-          pending.delete(message.requestId);
-      }
-    };
+    attempt();
   });
   async function history(assetId: string, resource: string): Promise<unknown> {
     const path = "/runs/" + snapshot.run + "/assets/" + encodeURIComponent(assetId);
@@ -195,13 +250,32 @@ async function open(url: string, identity: Identity, signal?: AbortSignal) {
     trail,
     assetAt,
     watchAsset: assetsChanged.watch,
+    watchGateway: gatewaysChanged.watch,
     watchLateReport: lateReports.watch,
-    session: snapshot.session,
-    run: snapshot.run,
-    mode: snapshot.mode,
+    get session() {
+      return snapshot.session;
+    },
+    get run() {
+      return snapshot.run;
+    },
+    get mode() {
+      return snapshot.mode;
+    },
     asset: (id: string) => assets.get(id),
     gateway: (id: string) => gateways.get(id),
     request,
-    close: () => socket.close(),
+    status: (): Status => status,
+    watchStatus(callback: (status: Status) => void) {
+      listeners.add(callback);
+      return () => {
+        listeners.delete(callback);
+      };
+    },
+    close: () => {
+      if (status === "closed") return;
+      clearTimeout(retry);
+      change("closed");
+      end();
+    },
   };
 }

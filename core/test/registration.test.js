@@ -90,6 +90,8 @@ test("Fresh Runs in one data folder keep independent Gateway and Asset counters"
   const south = await connect(first.url, { kind: "gateway", name: "South" });
   assert.equal(south.session.id, "G2");
   assert.equal((await north.request(registration)).assetId, "A1");
+  north.close();
+  south.close();
   await first.close();
   const second = await start();
   const gateway = await connect(second.url, { kind: "gateway", name: "North" });

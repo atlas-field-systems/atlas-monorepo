@@ -51,7 +51,14 @@ export function openRun(
     string,
     {
       registration: Api["AssetRegistered"];
-      changes: (Api["AvailabilityReceived"] | Api["Measured"])[];
+      verdict: Asset["contact"];
+      connections: (Api["Connected"] | Api["Disconnected"])[];
+      changes: (
+        | Api["BacklogReceived"]
+        | Api["ContactReceived"]
+        | Api["AvailabilityReceived"]
+        | Api["Measured"]
+      )[];
     }
   >();
   const assets = new Map<string, Asset>();
@@ -59,13 +66,49 @@ export function openRun(
     if (!isEntry(entry)) throw Error("Invalid Run entry");
     appendFileSync(path, JSON.stringify(entry) + "\n");
     if (entry.type === "registered")
-      history.set(entry.asset.id, { registration: structuredClone(entry), changes: [] });
-    if (entry.type === "availability" || entry.type === "measured")
+      history.set(entry.asset.id, {
+        registration: structuredClone(entry),
+        changes: [],
+        verdict: entry.asset.contact,
+        connections: [],
+      });
+    if (
+      entry.type === "backlog" ||
+      entry.type === "contact" ||
+      entry.type === "availability" ||
+      entry.type === "measured"
+    )
       history.get(entry.source)!.changes.push(entry);
   }
   append({ type: "started", source: "core", actor: "core", decidedAt: run });
 
-  function identify(input: Api["Connect"]): Api["Session"] {
+  function connection(gateway: GatewayRecord, entry: Api["Connected"] | Api["Disconnected"]) {
+    append(entry);
+    const online = entry.type === "connected";
+    gateway.contact = online
+      ? { status: "yes", lastContactAt: entry.decidedAt }
+      : { ...gateway.contact, status: "no" };
+    const affected = gateway.assetIds.map((id) => {
+      const timeline = history.get(id)!;
+      timeline.connections.push(entry);
+      const asset = assets.get(id)!;
+      asset.contact = online ? timeline.verdict : { status: "no" };
+      return asset;
+    });
+    publish({ gateways: [gateway], assets: affected });
+  }
+  function disconnect(session: Api["Session"]) {
+    const entry: Api["Disconnected"] = {
+      type: "disconnected",
+      source: "core",
+      actor: "core",
+      session,
+      decidedAt: now(),
+    };
+    if (session.kind === "gateway") connection(gateways.get(session.id)!, entry);
+    else append(entry);
+  }
+  function identify(input: Api["Connect"]): Api["Session"] | "busy" | "unknown" {
     if (input.kind === "interface") {
       const actor: Api["InterfaceSession"] = {
         kind: input.kind,
@@ -76,11 +119,16 @@ export function openRun(
       append({ type: "connected", actor, source: "core", decidedAt: now() });
       return actor;
     }
-    const actor = { kind: input.kind, id: id("G"), name: input.name };
-    append({ type: "connected", actor, source: "core", decidedAt: now() });
-    const gateway = { id: actor.id, name: actor.name, assetIds: [] };
+    const existing = input.gatewayId ? gateways.get(input.gatewayId) : undefined;
+    if (input.gatewayId && !existing) return "unknown";
+    if (existing && existing.contact.status === "yes") return "busy";
+    const actor = { kind: input.kind, id: input.gatewayId ?? id("G"), name: input.name };
+    const gateway: GatewayRecord = {
+      ...(existing ?? { id: actor.id, assetIds: [], contact: { status: "unknown" } }),
+      name: actor.name,
+    };
+    connection(gateway, { type: "connected", actor, source: "core", decidedAt: now() });
     gateways.set(actor.id, gateway);
-    publish({ gateways: [gateway], assets: [] });
     return actor;
   }
   function request(actor: Api["Session"], message: Api["Request"]): Reply {
@@ -89,11 +137,47 @@ export function openRun(
     if (actor.kind !== "gateway") return refuse("Gateway required");
 
     const gateway = gateways.get(actor.id)!;
+    if (message.type === "health") {
+      const { health } = message;
+      if (gateway.health !== health) {
+        append({ type: "health", source: actor.id, actor, health, receivedAt: now() });
+        gateway.health = health;
+        publish({ gateways: [gateway], assets: [] });
+      }
+      return { type: "accepted", requestId };
+    }
     if (message.type !== "register") {
       const { assetId } = message;
       if (!gateway.assetIds.includes(assetId))
         return refuse("Asset is not registered to this Gateway");
       const asset = assets.get(assetId)!;
+      if (message.type === "backlog") {
+        const { gatewayPending, fieldlinkPending } = message;
+        const catchingUp = gatewayPending || fieldlinkPending;
+        if (asset.catchingUp !== catchingUp) {
+          append({
+            type: "backlog",
+            source: assetId,
+            actor,
+            gatewayPending,
+            fieldlinkPending,
+            receivedAt: now(),
+          });
+          asset.catchingUp = catchingUp;
+          publish({ gateways: [], assets: [asset] });
+        }
+        return { type: "accepted", requestId };
+      }
+      if (message.type === "contact") {
+        const { status } = message;
+        if (asset.contact.status !== status) {
+          append({ type: "contact", source: assetId, actor, status, receivedAt: now() });
+          asset.contact = { status };
+          history.get(assetId)!.verdict = asset.contact;
+          publish({ gateways: [], assets: [asset] });
+        }
+        return { type: "accepted", requestId };
+      }
       if (message.type === "availability") {
         const { availableCommands } = message;
         const command = unsupported(availableCommands, asset.description.commands);
@@ -158,10 +242,17 @@ export function openRun(
     if (!timeline || timeline.registration.decidedAt > at) return;
     const asset = structuredClone(timeline.registration.asset);
     for (const change of timeline.changes) {
-      if (change.type === "availability") {
+      if (change.type === "backlog") {
+        if (change.receivedAt <= at)
+          asset.catchingUp = change.gatewayPending || change.fieldlinkPending;
+      } else if (change.type === "contact") {
+        if (change.receivedAt <= at) asset.contact = { status: change.status };
+      } else if (change.type === "availability") {
         if (change.receivedAt <= at) asset.availability = change.availableCommands;
       } else if (change.measurement.measuredAt <= at) applyReport(asset, change.measurement);
     }
+    const connection = timeline.connections.findLast((event) => event.decidedAt <= at);
+    if (connection?.type === "disconnected") asset.contact = { status: "no" };
     return { run, at, asset };
   }
   function trail(assetId: string) {
@@ -178,6 +269,13 @@ export function openRun(
   return {
     run,
     identify,
+    disconnect,
+    heartbeat(session: Api["Session"]) {
+      if (session.kind !== "gateway") return;
+      const gateway = gateways.get(session.id)!;
+      gateway.contact.lastContactAt = now();
+      publish({ gateways: [gateway], assets: [] });
+    },
     request,
     trail,
     assetAt,

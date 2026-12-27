@@ -36,6 +36,9 @@
           "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
           "type": "string",
           "minLength": 1
+        },
+        "gatewayId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/id"
         }
       }
     },
@@ -80,7 +83,7 @@
     "GatewayRecord": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "assetIds"],
+      "required": ["id", "name", "assetIds", "contact"],
       "properties": {
         "id": {
           "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/id"
@@ -92,6 +95,12 @@
         },
         "assetIds": {
           "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/assetIds"
+        },
+        "contact": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Contact"
+        },
+        "health": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/health"
         }
       }
     },
@@ -234,6 +243,15 @@
         },
         {
           "$ref": "#/$defs/ReportRequest"
+        },
+        {
+          "$ref": "#/$defs/HealthRequest"
+        },
+        {
+          "$ref": "#/$defs/ContactRequest"
+        },
+        {
+          "$ref": "#/$defs/BacklogRequest"
         }
       ]
     },
@@ -301,6 +319,9 @@
         },
         {
           "$ref": "#/$defs/VersionMismatch"
+        },
+        {
+          "$ref": "#/$defs/Heartbeat"
         }
       ]
     },
@@ -402,6 +423,18 @@
         },
         {
           "$ref": "#/$defs/Measured"
+        },
+        {
+          "$ref": "#/$defs/HealthReceived"
+        },
+        {
+          "$ref": "#/$defs/ContactReceived"
+        },
+        {
+          "$ref": "#/$defs/BacklogReceived"
+        },
+        {
+          "$ref": "#/$defs/Disconnected"
         }
       ]
     },
@@ -535,8 +568,12 @@
       "additionalProperties": false,
       "required": ["run", "at", "asset"],
       "properties": {
-        "run": { "$ref": "#/$defs/Instant" },
-        "at": { "$ref": "#/$defs/Instant" },
+        "run": {
+          "$ref": "#/$defs/Instant"
+        },
+        "at": {
+          "$ref": "#/$defs/Instant"
+        },
         "asset": {
           "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset"
         }
@@ -571,6 +608,164 @@
           "items": {
             "$ref": "#/$defs/TrailPoint"
           }
+        }
+      }
+    },
+    "HealthRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "health"],
+      "properties": {
+        "type": {
+          "const": "health"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "health": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/health"
+        }
+      }
+    },
+    "HealthReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "receivedAt", "health"],
+      "properties": {
+        "type": {
+          "const": "health"
+        },
+        "source": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/id"
+        },
+        "actor": {
+          "$ref": "#/$defs/GatewaySession"
+        },
+        "receivedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "health": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/health"
+        }
+      }
+    },
+    "ContactRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "assetId", "status"],
+      "properties": {
+        "type": {
+          "const": "contact"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "assetId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        },
+        "status": {
+          "enum": ["yes", "no"]
+        }
+      }
+    },
+    "ContactReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "receivedAt", "status"],
+      "properties": {
+        "type": {
+          "const": "contact"
+        },
+        "source": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        },
+        "actor": {
+          "$ref": "#/$defs/GatewaySession"
+        },
+        "receivedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "status": {
+          "enum": ["yes", "no"]
+        }
+      }
+    },
+    "BacklogRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "assetId", "gatewayPending", "fieldlinkPending"],
+      "properties": {
+        "type": {
+          "const": "backlog"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "assetId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        },
+        "gatewayPending": {
+          "type": "boolean"
+        },
+        "fieldlinkPending": {
+          "type": "boolean"
+        }
+      }
+    },
+    "BacklogReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "receivedAt", "gatewayPending", "fieldlinkPending"],
+      "properties": {
+        "type": {
+          "const": "backlog"
+        },
+        "source": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        },
+        "actor": {
+          "$ref": "#/$defs/GatewaySession"
+        },
+        "receivedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "gatewayPending": {
+          "type": "boolean"
+        },
+        "fieldlinkPending": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Disconnected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "session", "decidedAt"],
+      "properties": {
+        "type": {
+          "const": "disconnected"
+        },
+        "source": {
+          "const": "core"
+        },
+        "actor": {
+          "const": "core"
+        },
+        "session": {
+          "$ref": "#/$defs/Session"
+        },
+        "decidedAt": {
+          "$ref": "#/$defs/Instant"
+        }
+      }
+    },
+    "Heartbeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "const": "heartbeat"
         }
       }
     }
