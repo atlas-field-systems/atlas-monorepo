@@ -514,8 +514,8 @@ export async function startCore(options: Options) {
     if (req.method === "GET" && path.startsWith(mapsPath + "/")) {
       if (path === mapsPath + "/height") {
         const params = new URLSearchParams(query);
-        const latitude = Number(params.get("latitude") || NaN),
-          longitude = Number(params.get("longitude") || NaN);
+        const latitude = Number(params.get("latitude")?.trim() || NaN),
+          longitude = Number(params.get("longitude")?.trim() || NaN);
         if (!(Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180))
           return res.writeHead(400).end();
         try {

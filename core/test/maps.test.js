@@ -675,3 +675,16 @@ test("Reselection clears failure and an older download cannot change the new out
   assert.deepEqual(late.picture().area, ready);
   assert.equal(attempts, 2);
 });
+
+test("Blank map coordinates never request terrain at zero", async (t) => {
+  const asked = [];
+  const core = await fixture(t).start(true, { heightAt: async (point) => {
+    asked.push(point);
+    return 0;
+  } });
+  const url = core.url + "/runs/" + core.inspectRun().run + "/maps/height?";
+  for (const query of ["latitude=%20&longitude=0", "latitude=0&longitude=%09"])
+    assert.equal((await fetch(url + query)).status, 400);
+  assert.deepEqual(asked, []);
+  assert.equal((await fetch(url + "latitude=0&longitude=0")).status, 200);
+});
