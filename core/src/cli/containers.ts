@@ -12,6 +12,8 @@ export type Core = {
   ca: string;
   tls?: string;
   address?: string;
+  interfaces?: string[];
+  image?: string;
   data?: string;
 };
 export const containerName = (plugin: Installation) => "atlas-plugin-" + plugin.id;
@@ -28,7 +30,7 @@ export function start(core: Core, plugin: Installation) {
   if (api !== version || running(containerName(plugin))) return;
   const ca = "/atlas/ca.pem";
   const open = core.mode === "open";
-  if (!open && !plugin.key) throw Error(plugin.settings.name + " needs a Plugin API key");
+  if (!open && !plugin.key) return;
   const address = "https://" + (open ? "127.0.0.1" : core.container) + ":" + core.port;
   const environment = [
     "ATLAS_CORE=" + address,

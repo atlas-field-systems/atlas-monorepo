@@ -6,11 +6,15 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { build } from "esbuild";
 
-// Serve a private, pull-only OCI repository from the local Node image and a test worker.
-export async function registry(t, folder, env) {
+// Serve a private, pull-only OCI repository from a local Core image or Node with a test worker.
+export async function registry(t, folder, env, coreImage) {
   const file = (name) => join(folder, name);
   if (!existsSync(file("node.tar")))
-    execFileSync("sh", ["-ec", "docker save node:26-slim > node.tar"], { cwd: folder, env });
+    execFileSync(
+      "sh",
+      ["-ec", 'docker save "$1" > node.tar', "save", coreImage ?? "node:26-slim"],
+      { cwd: folder, env },
+    );
   execFileSync("tar", ["xf", "node.tar"], { cwd: folder });
   const read = (name) => JSON.parse(readFileSync(file(name)));
   const [{ Config, Layers }] = read("manifest.json");
@@ -29,19 +33,23 @@ export async function registry(t, folder, env) {
       mediaType: "application/vnd.oci.image." + type,
     };
   }
-  await build({
-    entryPoints: ["core/test/docker/worker.js"],
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    outfile: file("worker.mjs"),
-  });
-  const worker = blob(
-    execFileSync("tar", ["cf", "-", "worker.mjs"], { cwd: folder, maxBuffer: 16000000 }),
-    "layer.v1.tar",
-  );
-  layers.push(worker);
-  const repo = "worker-" + randomUUID();
+  if (!coreImage) {
+    await build({
+      entryPoints: ["core/test/docker/worker.js"],
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      outfile: file("worker.mjs"),
+    });
+    const worker = blob(
+      execFileSync("tar", ["cf", "-", "worker.mjs"], { cwd: folder, maxBuffer: 16000000 }),
+      "layer.v1.tar",
+    );
+    layers.push(worker);
+    base.rootfs.diff_ids.push(worker.digest);
+    base.config.Cmd = ["node", "/worker.mjs"];
+  }
+  const repo = (coreImage ? "core-" : "worker-") + randomUUID();
   let manifest;
   const ids = new Set();
   function release(version) {
@@ -56,23 +64,15 @@ export async function registry(t, folder, env) {
         default: "point",
       },
     ];
+    const labels = coreImage
+      ? { ...base.config.Labels, fixture: repo }
+      : {
+          fixture: repo,
+          "org.atlas.api": String(version),
+          "org.atlas.settings": JSON.stringify(settings),
+        };
     const config = blob(
-      Buffer.from(
-        JSON.stringify({
-          architecture: base.architecture,
-          os: base.os,
-          config: {
-            ...base.config,
-            Cmd: ["node", "/worker.mjs"],
-            Labels: {
-              fixture: repo,
-              "org.atlas.api": String(version),
-              "org.atlas.settings": JSON.stringify(settings),
-            },
-          },
-          rootfs: { type: "layers", diff_ids: [...base.rootfs.diff_ids, worker.digest] },
-        }),
-      ),
+      Buffer.from(JSON.stringify({ ...base, config: { ...base.config, Labels: labels } })),
       "config.v1+json",
     );
     manifest = blob(
@@ -89,7 +89,9 @@ export async function registry(t, folder, env) {
     ids.add(manifest.digest);
   }
   release(1);
+  const requests = [];
   const server = createServer((req, res) => {
+    requests.push(req.url);
     if (req.url === "/v2/") return res.end("{}");
     const [, , , kind, id] = req.url.split("/");
     const entry =
@@ -110,5 +112,11 @@ export async function registry(t, folder, env) {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => server.close());
-  return { ids, image: "127.0.0.1:" + server.address().port + "/" + repo + ":latest", release };
+  return {
+    beforeNextRequest: (callback) => server.prependOnceListener("request", callback),
+    requests,
+    ids,
+    image: "127.0.0.1:" + server.address().port + "/" + repo + ":latest",
+    release,
+  };
 }

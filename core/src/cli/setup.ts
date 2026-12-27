@@ -1,3 +1,4 @@
+import { activeRun } from "../active.js";
 import { request } from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -66,37 +67,15 @@ export function setup(
   const image = options.image ?? "ghcr.io/atlas-field-systems/atlas-core";
   const container = "atlas-core-" + randomUUID();
   const network = container + "-net";
-  const mode = options.open ? "open" : "normal";
+  const mode: Core["mode"] = options.open ? "open" : "normal";
   mkdirSync(home, { recursive: true, mode: 0o700 });
   mkdirSync(data, { recursive: true, mode: 0o700 });
   const ca = createAuthority(home);
-  const config = { container, network, data, tls, ca, mode, port, address, interfaces };
-  const bindings = ["--network", "host"];
-  if (!options.open) {
-    docker(["network", "create", network]);
-    bindings.splice(0, 2, "--network", network);
-    for (const ip of new Set(["127.0.0.1", address]))
-      if (ip) bindings.push("-p", ip + ":" + port + ":" + port);
-  }
+  const config = { container, network, image, data, tls, ca, mode, port, address, interfaces };
+  if (!options.open) docker(["network", "create", network]);
   try {
     machineCertificate(config);
-    docker([
-      "create",
-      "--pull=never",
-      "--name",
-      container,
-      "--init",
-      "--user",
-      process.getuid!() + ":" + process.getgid!(),
-      ...bindings,
-      "-v",
-      data + ":/data",
-      "-v",
-      tls + ":/tls:ro",
-      "-e",
-      "ATLAS_CONFIG=" + JSON.stringify({ mode, port, interfaces }),
-      image,
-    ]);
+    createContainer(config, image);
   } catch (error) {
     if (!options.open) docker(["network", "rm", network]);
     throw error;
@@ -114,6 +93,72 @@ export function setup(
       "\nAdmin: " +
       output.username +
       (output.password ? "\nPassword: " + output.password : ""),
+  };
+}
+
+function createContainer(config: Core, image: string) {
+  const { container, network, mode, port, interfaces, data, tls, address } = config;
+  const bindings = ["--network", mode === "open" ? "host" : network];
+  if (mode === "normal") {
+    for (const ip of new Set(["127.0.0.1", address]))
+      if (ip) bindings.push("-p", ip + ":" + port + ":" + port);
+  }
+  docker([
+    "create",
+    "--pull=never",
+    "--name",
+    container,
+    "--init",
+    "--user",
+    process.getuid!() + ":" + process.getgid!(),
+    ...bindings,
+    "-v",
+    data + ":/data",
+    "-v",
+    tls + ":/tls:ro",
+    "-e",
+    "ATLAS_CONFIG=" + JSON.stringify({ mode, port, interfaces }),
+    "--",
+    image,
+  ]);
+}
+
+export function betweenRuns(config: Core, container = config.container) {
+  if (!config.data || !config.tls) throw Error("Expected CLI setup");
+  if (running(container) || activeRun(config.data))
+    throw Error("End the active Run with atlas-core end-run --stop before maintenance");
+}
+
+export function replaceCore(file: string, config: Core, mode: Core["mode"], update?: string) {
+  const { container, network } = config;
+  const image = update ?? docker(["inspect", "-f", "{{.Image}}", container]);
+  const next = { ...config, mode, image: update ?? config.image };
+  const previous = container + "-previous";
+  const addNetwork = config.mode === "open" && mode === "normal";
+  // A start may have finished during the pull. Reserve the name before the final check.
+  betweenRuns(config);
+  docker(["rename", container, previous]);
+  try {
+    betweenRuns(config, previous);
+    if (addNetwork) docker(["network", "create", network]);
+    try {
+      createContainer(next, image);
+    } catch (error) {
+      if (addNetwork) docker(["network", "rm", network]);
+      throw error;
+    }
+  } catch (error) {
+    docker(["rename", previous, container]);
+    throw error;
+  }
+  writeFileSync(file, JSON.stringify(next), { mode: 0o600 });
+  docker(["rm", previous]);
+  if (config.mode === "normal" && mode === "open") docker(["network", "rm", network]);
+  return {
+    mode,
+    image,
+    running: false,
+    message: "Core stopped. Mode: " + mode + ". Image: " + image,
   };
 }
 
@@ -145,16 +190,7 @@ export async function recover(config: Core, add: boolean, username: string, file
     : ({ type: "resetPassword", requestId: "local", ...login } as const);
   let reason;
   if (config.mode === "normal" && running(config.container)) {
-    const socketPath = join(config.data, "admin.sock");
-    reason = await new Promise<string>((resolve, reject) => {
-      const req = request({ socketPath, method: "POST" }, async (res) => {
-        let result = "";
-        for await (const chunk of res) result += chunk;
-        resolve(result);
-      });
-      req.on("error", reject);
-      req.end(JSON.stringify(change));
-    });
+    reason = await local(config, change);
   } else {
     const db = new DatabaseSync(join(config.data, "atlas.sqlite"));
     try {
@@ -171,4 +207,18 @@ export async function recover(config: Core, add: boolean, username: string, file
       output.username +
       (output.password ? "\nPassword: " + output.password : ""),
   };
+}
+
+export function local(config: Core, change: object) {
+  const socketPath = join(config.data!, "admin.sock");
+  return new Promise<string>((resolve, reject) => {
+    const req = request({ socketPath, method: "POST" }, async (res) => {
+      let result = "";
+      for await (const chunk of res) result += chunk;
+      if (res.statusCode === 200) resolve(result);
+      else reject(Error(result));
+    });
+    req.on("error", reject);
+    req.end(JSON.stringify(change));
+  });
 }

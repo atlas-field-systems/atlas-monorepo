@@ -19,26 +19,39 @@ async function main() {
     ...tls(),
   });
   process.on("SIGHUP", () => core.reloadCertificate(tls()));
-  if (mode === "normal") {
-    const path = "/data/admin.sock";
-    rmSync(path, { force: true });
-    process.umask(0o077);
-    const local = createServer(async (req, res) => {
-      let body = "";
-      for await (const chunk of req) body += chunk;
-      try {
-        const change = JSON.parse(body);
-        if (
-          isResetPasswordRequest(change) ||
-          (isCreateAccountRequest(change) && change.role === "admin")
-        )
-          return res.end(core.recover(change));
-      } catch {}
-      res.end("Invalid local account request");
-    });
-    local.listen(path);
-    await once(local, "listening");
-  }
+  const path = "/data/admin.sock";
+  rmSync(path, { force: true });
+  process.umask(0o077);
+  const local = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    try {
+      const change = JSON.parse(body);
+      if (change.type === "inspectRun") return res.end(JSON.stringify(core.inspectRun()));
+      if (change.type === "endRun" && typeof change.stop === "boolean") {
+        await core.endRun(change.run, { stop: change.stop });
+        if (change.stop) {
+          local.close();
+          console.log(new Date().toISOString(), "Core stopped");
+          return res.end(() => process.exit());
+        }
+        return res.end();
+      }
+      if (
+        mode === "normal" &&
+        (isResetPasswordRequest(change) ||
+          (isCreateAccountRequest(change) && change.role === "admin"))
+      )
+        return res.end(core.recover(change));
+    } catch {
+      res.statusCode = 409;
+      return res.end("Local request failed. Check the active Run.");
+    }
+    res.statusCode = 400;
+    res.end("Invalid local request");
+  });
+  local.listen(path);
+  await once(local, "listening");
   console.log(new Date().toISOString(), "Core ready", mode, port);
   process.on("SIGTERM", async () => {
     await core.close();

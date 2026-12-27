@@ -37,6 +37,32 @@ atlas-core stop
 - Start checks TLS and starts enabled [Plugins](../README.md#manage-local-plugin-installations). Stop preserves the Run and installation. Logs show recent Core output, diagnostics and current output from enabled Plugins. Docker removes Plugin containers when stopped. Keep secrets out of Plugin output.
 - Boot enable installs a systemd unit for one Core on the machine. It runs the same start and stop commands after Docker starts and before Docker shuts down. `atlas-core boot disable` disables future startup.
 
+## Between Runs
+
+Run these commands locally as the installation owner. Inspection and confirmation use the owner-only Unix socket in the data directory. To inspect or end a Run after an ordinary stop, resume it with `atlas-core start` first.
+
+| Command | Result |
+| --- | --- |
+| `atlas-core inspect-run` | Lists unfinished Tasks and Plugin Jobs, including pending cancellations. Add `--json` for full records. |
+| `atlas-core stop` | Stops Core and Plugins. Start resumes the same Run. |
+| `atlas-core end-run` | Archives the Run and immediately starts a fresh one. |
+| `atlas-core end-run --stop` | Archives the Run and stops Core and Plugins for maintenance. |
+
+Both forms of Run end show unfinished work and ask you to type `yes`, including with `--json`. Prompts go to stderr. **Ending a Run cannot stop physical motion.** To cancel first, use the Interface and wait for confirmation. The CLI confirms only the Run it showed.
+
+After End Run and stop, choose the changes you need, then start Core explicitly.
+
+```sh
+atlas-core update
+atlas-core mode open
+atlas-core start
+```
+
+- `update` pulls the saved Core image reference. For an offline update, use `atlas-core update --image NAME:TAG` with a trusted local Core build. That becomes the saved reference. Use matching API 1 CLI and Core builds. Core never checks for releases, downloads updates or restarts on its own. If a Run starts during a requested download, the CLI leaves the running container in place.
+- `mode open` keeps the installed image and binds only to loopback. After another End Run and stop, `atlas-core mode normal` restores login and the saved network address. Both commands leave Core stopped. The CLI checks the same active log that Core uses on restart. An ordinary stop keeps that log and blocks both changes.
+- Start checks enabled Plugins against API 1 and names incompatible installations. Open mode supplies the installation ID and keeps saved keys private. In normal mode a Plugin without a key stays stopped. Add its key with `atlas-core plugin edit ID --key-file PATH`, then use `atlas-core plugin start ID`.
+- The next Run starts with fresh registrations and work. Accounts, keys, TLS trust, map settings and cached tiles persist. Closed logs and uploads stay together under `archives/<Run start>/` in the data directory.
+
 ## Trust and recovery
 
 Trust the exported ten-year CA on clients. The local Interface can read the certificate and private key at the paths from `atlas-core certificate --json`. Keep the key local. The one-year certificate covers the hostname, localhost, current IP addresses and the Core container name. Start renews it when those change or 30 days or less remain. `atlas-core certificate renew` replaces it immediately and reloads a running server. The CA stays the same.
@@ -54,5 +80,7 @@ sudo -n bash core/test/installer/boot.sh
 ```
 
 The [installer exercise](../test/installer/core.test.js) packs and installs the CLI offline, builds a unique image, uses loopback ports and checks real clients, a Plugin, logs, keys, recovery and certificate changes. It adds a disposable Docker bridge and presents a short-lived certificate to trigger renewal.
+
+The [maintenance exercise](../test/installer/maintenance.test.js) also runs with `test:installer`. To repeat it alone after building, run `DOCKER_SUDO=1 node --test core/test/installer/maintenance.test.js`. It uses two loopback registries, a packed CLI, Docker Core and Plugins, and real shared clients. It checks registry traffic and Docker commands during the lifecycle. The release fixture is another image of the current build with a distinct label. A seeded cache tile checks offline reuse. This exercise does not test a published release or a data migration.
 
 The [distribution exercise](../test/installer/distributions.sh) needs x86-64, Debian-based Node 26 slim, Ubuntu 24.04 and apt network access. It verifies both Docker binaries in each disposable guest. The [boot exercise](../test/installer/boot.sh) requires a Linux test engine allowing a privileged guest with private cgroups. It restarts the guest's systemd and nested Docker daemon and checks automatic Core startup and an accepted Observation from an enabled Plugin. It uses no host Docker socket inside the guest. In the Debian 13 guest, systemd reported a failed kernel-module loader. Docker, Core and the Plugin worked after guest restart. A physical machine reboot remains untested. Neither exercise installs host packages or changes host boot settings.

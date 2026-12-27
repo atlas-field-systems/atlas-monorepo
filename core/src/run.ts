@@ -1,3 +1,4 @@
+import { activeRun } from "./active.js";
 import { regionFor, terrainRegion, validGeometry, type HeightAt } from "./regions.js";
 import { createHash, randomUUID } from "node:crypto";
 import { access } from "./access.js";
@@ -6,7 +7,6 @@ import {
   appendFileSync,
   mkdirSync,
   renameSync,
-  readdirSync,
   readFileSync,
 } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
@@ -15,7 +15,6 @@ import { DatabaseSync } from "node:sqlite";
 import {
   isActivityEvent,
   isEntry,
-  isInstant,
   type Api,
   type AssetRecord as Asset,
   type AssetReport,
@@ -245,10 +244,7 @@ export function openRun(
 ) {
   const now = () => clock().toISOString();
   const startedAt = now();
-  const active = readdirSync(data)
-    .filter((name) => name.endsWith(".jsonl"))
-    .map((name) => name.slice(0, -".jsonl".length))
-    .find(isInstant);
+  const active = activeRun(data);
   const run = active ?? startedAt;
   const path = join(data, run + ".jsonl");
   const uploads = join(data, "uploads");

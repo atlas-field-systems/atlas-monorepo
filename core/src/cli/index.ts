@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { boot } from "./boot.js";
 import { execFileSync } from "node:child_process";
-import { setupOptions, setup, launch, recover } from "./setup.js";
+import { setupOptions, setup, launch, recover, local, betweenRuns, replaceCore } from "./setup.js";
 import { machineCertificate } from "./certificates.js";
-import { version, isProgramKey } from "@atlas-field-systems/api";
+import { createInterface } from "node:readline";
+import { version, isRunInspection, isProgramKey } from "@atlas-field-systems/api";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -20,7 +21,12 @@ const json = process.argv.includes("--json");
 function argumentsForCommand() {
   return parseArgs({
     allowPositionals: true,
-    options: { ...setupOptions, json: { type: "boolean" }, "key-file": { type: "string" } },
+    options: {
+      ...setupOptions,
+      stop: { type: "boolean" },
+      json: { type: "boolean" },
+      "key-file": { type: "string" },
+    },
   });
 }
 function credential(path?: string) {
@@ -33,9 +39,11 @@ function credential(path?: string) {
 function summary({ key, ...plugin }: Installation) {
   const update = plugin.api > version ? "Core" : "Plugin";
   const warning =
-    plugin.api === version
-      ? undefined
-      : `${plugin.settings.name} API ${plugin.api}, Core API ${version} - update ${update}`;
+    plugin.api !== version
+      ? `${plugin.settings.name} API ${plugin.api}, Core API ${version} - update ${update}`
+      : !key && existsSync(configFile) && core().mode === "normal"
+        ? plugin.settings.name + " needs a Plugin API key"
+        : undefined;
   return { ...plugin, running: running(containerName(plugin)), warning };
 }
 
@@ -83,6 +91,56 @@ async function command() {
     return { cert, key, message: cert + "\n" + key };
   }
   const plugins: Installation[] = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
+  if (group === "update" || group === "mode") {
+    const config = core();
+    betweenRuns(config);
+    if (group === "mode") {
+      if (action !== "normal" && action !== "open") throw Error("Expected mode normal or open");
+      return replaceCore(configFile, config, action);
+    }
+    const image = values.image ?? config.image;
+    if (!image) throw Error("Supply --image NAME:TAG");
+    if (!values.image) docker(["pull", "--", image]);
+    docker(["image", "inspect", "-f", "{{.Id}}", "--", image]);
+    return replaceCore(configFile, config, config.mode, image);
+  }
+  if (group === "inspect-run" || group === "end-run") {
+    const config = core();
+    if (!running(config.container)) throw Error("Start Core first");
+    const inspection = JSON.parse(await local(config, { type: "inspectRun" }));
+    if (!isRunInspection(inspection)) throw Error("Invalid Run inspection");
+    const status = (work: { execution: { state: string; cancelRequested: boolean } }) =>
+      work.execution.state + (work.execution.cancelRequested ? ", cancellation requested" : "");
+    const message = [
+      "Run " + inspection.run,
+      "Unfinished Tasks: " + inspection.unfinished.length,
+      ...inspection.unfinished.map((t) => [t.id, t.assetId, t.action.command, status(t)].join(" ")),
+      "Unfinished Plugin Jobs: " + (inspection.unfinishedJobs?.length ?? 0),
+      ...(inspection.unfinishedJobs ?? []).map((j) =>
+        [j.id, j.pluginId, j.type, status(j)].join(" "),
+      ),
+      inspection.warning,
+    ].join("\n");
+    if (group === "inspect-run") return { ...inspection, message };
+    const stopCore = !!values.stop;
+    const question = stopCore ? "End Run and stop" : "End Run and start a fresh Run";
+    process.stderr.write(message + "\n" + question + "? Type yes to confirm: ");
+    const lines = createInterface({ input: process.stdin });
+    const answer = await lines[Symbol.asyncIterator]().next();
+    lines.close();
+    if (answer.value !== "yes") return { ended: false, message: "Run unchanged" };
+    await local(config, { type: "endRun", run: inspection.run, stop: stopCore });
+    if (stopCore) {
+      for (const plugin of plugins) stop(plugin);
+      docker(["wait", config.container]);
+    }
+    return {
+      ended: true,
+      run: inspection.run,
+      running: !stopCore,
+      message: stopCore ? "Run ended and Core stopped" : "Run ended and a fresh Run started",
+    };
+  }
   if (group === "logs") {
     const config = core();
     const path = config.data && join(config.data, "diagnostics.log");
