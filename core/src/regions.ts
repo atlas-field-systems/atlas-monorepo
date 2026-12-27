@@ -1,6 +1,8 @@
 import { setImmediate } from "node:timers/promises";
 import GeoJSONReader from "jsts/org/locationtech/jts/io/GeoJSONReader.js";
 import IsValidOp from "jsts/org/locationtech/jts/operation/valid/IsValidOp.js";
+import PointLocation from "jsts/org/locationtech/jts/algorithm/PointLocation.js";
+import Point from "jsts/org/locationtech/jts/geom/Coordinate.js";
 import BufferOp from "jsts/org/locationtech/jts/operation/buffer/BufferOp.js";
 import geodesic from "geographiclib-geodesic";
 import type { Coordinate, Geometry, Location, Position, Region } from "@atlas-field-systems/api";
@@ -50,6 +52,8 @@ export function regionFor(location: Location): Region | undefined {
   if (location.form === "area") {
     const { geometry, altitude, uncertainty } = location;
     if (!validGeometry(geometry)) return;
+    const vertical = height(altitude, uncertainty.altitudeError);
+    if (!uncertainty.boundaryError) return { height: vertical, outline: geometry };
     // Work in metres on a local azimuthal equidistant projection.
     const [longitude, latitude] = geometry.coordinates[0][0];
     const radians = Math.PI / 180;
@@ -65,16 +69,21 @@ export function regionFor(location: Location): Region | undefined {
       uncertainty.boundaryError,
       32,
     );
-    // Keep only the outside so a pinched-off bay becomes solid.
-    const shell: { x: number; y: number }[] = expanded.getExteriorRing().getCoordinates();
-    const ring = shell
-      .reverse()
-      .map(({ x, y }) =>
+    // A surviving hole lies inside an original hole. A newly sealed bay does not.
+    const holes = coordinates.slice(1).map((ring) => ring.map(([x, y]) => new Point(x, y)));
+    const rings: Point[][] = [expanded.getExteriorRing().getCoordinates()];
+    for (let i = 0; i < expanded.getNumInteriorRing(); i++) {
+      const ring = expanded.getInteriorRingN(i).getCoordinates();
+      if (holes.some((hole) => PointLocation.isInRing(ring[0], hole))) rings.push(ring);
+    }
+    const outline = rings.map((ring) =>
+      ring.reverse().map(({ x, y }) =>
         offset({ longitude, latitude }, Math.atan2(x, y) / radians, Math.hypot(x, y)),
-      );
+      ),
+    );
     return {
-      height: height(altitude, uncertainty.altitudeError),
-      outline: { type: "Polygon", coordinates: [ring as Region["outline"]["coordinates"][0]] },
+      height: vertical,
+      outline: { type: "Polygon", coordinates: outline as Region["outline"]["coordinates"] },
     };
   }
   const { origin } = location;
