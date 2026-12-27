@@ -99,6 +99,8 @@ test("Local Plugin installations follow Core and resume their own Jobs and threa
       entryPoints: ["core/test/docker/" + name + ".js"],
       platform: "node",
       bundle: true,
+      // Load sharp and its platform-specific binaries from the installed packages.
+      external: ["sharp"],
       format: name === "server" ? "cjs" : "esm",
       outfile: join(folder, name + (name === "server" ? ".cjs" : ".mjs")),
     });
@@ -119,6 +121,8 @@ test("Local Plugin installations follow Core and resume their own Jobs and threa
       network,
       "-v",
       folder + ":/fixture",
+      "-v",
+      join(process.cwd(), "node_modules") + ":/node_modules:ro",
       "-e",
       "MODE=" + mode,
       "-e",
