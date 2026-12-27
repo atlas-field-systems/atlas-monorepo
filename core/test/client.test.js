@@ -110,7 +110,7 @@ async function controlled(t, onConnect, onRequest) {
   return "https://127.0.0.1:" + server.address().port;
 }
 
-function welcome(socket, session) {
+function welcome(socket, session, uploadToken) {
   socket.send(
     JSON.stringify({
       type: "snapshot",
@@ -118,6 +118,7 @@ function welcome(socket, session) {
       mode: "open",
       run: "2026-12-25T10:00:01.000Z",
       session,
+      uploadToken,
       records: { gateways: [], assets: [] },
     }),
   );
@@ -593,4 +594,55 @@ test("Job result reads reject other Runs, Jobs, malformed shapes and extra attri
     await assert.rejects(client.jobResults("J1"), ValidationError);
   reply = body;
   assert.deepEqual(await client.jobResults("J1"), []);
+});
+
+test("Losing live contact settles HTTPS writes even with stalled fetch or response body", async (t) => {
+  let peer;
+  const url = await controlled(t, (socket) => {
+    peer = socket;
+    welcome(socket, { kind: "gateway", id: "G1", name: "North" }, crypto.randomUUID());
+  });
+  const gateway = await connect(url, { kind: "gateway", name: "North" });
+  const back = Promise.withResolvers();
+  gateway.watchStatus((status) => {
+    if (status === "live") back.resolve();
+  });
+  t.after(gateway.close);
+  const late = Promise.withResolvers();
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    requests.push(url.pathname);
+    if (url.pathname.endsWith("/objects")) return late.promise;
+    return { ok: true, json: () => late.promise };
+  });
+  const writes = [
+    gateway.upload({ requestId: "file", name: "data" }, Uint8Array.of(1)),
+    gateway.replaceJobResults("J1", { requestId: "results", results: [] }),
+    gateway.setMapProviders({
+      requestId: "providers",
+      selection: {
+        tiles: { provider: "openfreemap" },
+        terrain: { provider: "mapterhorn" },
+      },
+    }),
+  ];
+  const settled = Promise.allSettled(writes);
+  await new Promise(setImmediate);
+  peer.terminate();
+  const outcomes = await Promise.race([
+    settled,
+    new Promise((resolve) => setTimeout(resolve, 200)),
+  ]);
+  assert.ok(outcomes);
+  assert.deepEqual(
+    outcomes.map(({ reason }) => [reason.outcome, reason.requestId]),
+    [
+      ["unknown", "file"],
+      ["unknown", "results"],
+      ["unknown", "providers"],
+    ],
+  );
+  await back.promise;
+  late.resolve(Response.json({ type: "accepted", requestId: "file", objectId: "F1" }));
+  assert.equal(requests.length, 3);
 });

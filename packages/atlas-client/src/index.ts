@@ -271,6 +271,7 @@ async function open(
     for (const gateway of records.gateways) gatewaysChanged.notify(gateway.id, gateway);
     for (const asset of records.assets) assetsChanged.notify(asset.id, asset);
   }
+  const writes = new Set<() => void>();
   const pending = new Map<
     string,
     { resolve: (reply: Reply) => void; reject: (error: Error) => void }
@@ -313,6 +314,7 @@ async function open(
             new TransportError(`${error.message} Request outcome unknown.`, "unknown", id),
           );
         pending.clear();
+        for (const interrupt of writes) interrupt();
         if (!snapshot) return reject(error);
         if (status === "closed") return;
         if (terminal || error instanceof ValidationError) return change("closed");
@@ -541,22 +543,37 @@ async function open(
       throw new TransportError("Disconnected", "unsent", requestId);
     const headers = new Headers({ Authorization: "Bearer " + snapshot.uploadToken });
     if (typeof body === "string") headers.set("Content-Type", "application/json");
-    const response = await fetch(new URL("/runs/" + snapshot.run + "/" + resource, url), {
-      method: "POST",
-      headers,
-      body,
-    }).catch(() => {
-      throw new TransportError("Upload interrupted", "unknown", requestId);
+    const controller = new AbortController();
+    const interrupted = new TransportError("Write interrupted", "unknown", requestId);
+    let interrupt: () => void;
+    const lost = new Promise<never>((_, reject) => {
+      interrupt = () => {
+        reject(interrupted);
+        controller.abort();
+      };
+      writes.add(interrupt);
     });
-    if (!response.ok)
-      throw new TransportError(
-        (resource === "maps/providers" ? "Map" : "Upload") + " HTTP " + response.status,
-        "unknown",
-        requestId,
-      );
-    return response.json().catch(() => {
-      throw new ValidationError("Invalid upload JSON");
-    });
+    async function send() {
+      const response = await fetch(new URL("/runs/" + snapshot.run + "/" + resource, url), {
+        method: "POST",
+        headers,
+        body,
+        signal: controller.signal,
+      }).catch(() => {
+        throw interrupted;
+      });
+      if (!response.ok)
+        throw new TransportError("Write HTTP " + response.status, "unknown", requestId);
+      return response.json().catch((error) => {
+        if (error instanceof SyntaxError) throw new ValidationError("Invalid upload JSON");
+        throw interrupted;
+      });
+    }
+    try {
+      return await Promise.race([lost, send()]);
+    } finally {
+      writes.delete(interrupt!);
+    }
   }
   async function getRun(resource: string) {
     const path = "/runs/" + snapshot.run + "/" + resource;
