@@ -413,3 +413,27 @@ if (reply.type === "accepted" && "jobId" in reply) {
 ```
 
 Only the assigned Plugin confirms execution. Send `worker.request({ type: "reportJob", requestId, jobId, state, eventTime })` with a UTC millisecond timestamp. Report running before done. A Plugin can also report cancelled or failed directly from pending. Include a nonblank `reason` for failure. See [Core's Job rules](../../core/README.md#plugin-jobs).
+
+### Working results
+
+Include an optional `answer` in a Job state report. Watch the Job for its latest answer and `resultCount`. The assigned Plugin can replace the entire list over HTTPS until the Run ends, even after reporting done.
+
+```ts
+await worker.replaceJobResults(jobId, {
+  requestId: "entrances",
+  results: [{
+    label: "North entrance", colour: "green",
+    geometry: { type: "Point", coordinates: [-77.0365, 38.8984] },
+  }],
+});
+```
+
+Every role can fetch the current list. Operators and Admins can save a selected result to the shared map. Use the returned value so Core can check that the selection still exists.
+
+```ts
+const [result] = await desk.jobResults(jobId);
+if (result) {
+  const reply = await desk.request({ type: "saveJobResult", requestId: "save", jobId, result });
+  if (reply.type === "accepted" && "featureId" in reply) show(desk.feature(reply.featureId));
+}
+```

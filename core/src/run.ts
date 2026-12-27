@@ -282,6 +282,7 @@ export function openRun(
     mayCommandAssets: auth ? auth.mayCommandAssets(pluginId) : openGrants.has(pluginId),
   });
   type Job = Api["JobEvent"]["job"];
+  const resultsByJob = new Map<string, Api["WorkingResults"]>();
   const jobs = new Map<string, Job>();
   function unfinishedJob(job: Job) {
     return job.execution.state === "pending" || job.execution.state === "running";
@@ -346,7 +347,11 @@ export function openRun(
       return;
     }
     if (entry.type === "dispatched") sent.add(entry.taskId);
-    else if (isActivityEvent(entry))
+    else if (entry.type === "jobResultsReplaced") {
+      const { results, ...summary } = entry;
+      resultsByJob.set(entry.job.id, results);
+      activity.push(summary);
+    } else if (isActivityEvent(entry))
       activity.push(entry.type === "registered" ? structuredClone(entry) : entry);
     if (entry.type === "fileUploaded" && entry.source !== "core")
       assetSources.set(entry.object.id, entry.source);
@@ -895,9 +900,13 @@ export function openRun(
           return refuse("Assigned Plugin required");
         if (message.state === "done" && execution.state !== "running")
           return refuse("Report running before done");
-        const { type, requestId, jobId, ...update } = message;
+        const { type, requestId, jobId, answer, ...update } = message;
         const cancelRequested = update.state === "running" && execution.cancelRequested;
-        job = { ...previous, execution: { ...update, cancelRequested } };
+        job = {
+          ...previous,
+          answer: answer ?? previous.answer,
+          execution: { ...update, cancelRequested },
+        };
         append({ type: "jobReported", source: actor.id, actor, receivedAt: now(), job });
       }
       publish({ gateways: [], assets: [], jobs: [liveJob(job)] });
@@ -918,6 +927,13 @@ export function openRun(
       append(entry);
       publish({ gateways: [], assets: [], objects: [entry.object] });
       return { type: "accepted", requestId, objectId };
+    }
+    if (message.type === "saveJobResult") {
+      if (actor.kind !== "interface") return refuse("Operator required");
+      const { jobId, result } = message;
+      const feature = resultsByJob.get(jobId)?.find((item) => isDeepStrictEqual(item, result));
+      if (!feature) return refuse("Result no longer available");
+      message = { type: "createFeature", requestId, feature };
     }
     if (
       message.type === "createFeature" ||
@@ -1395,6 +1411,29 @@ export function openRun(
     download(objectId: string) {
       const file = objects.get(objectId);
       if (file && !("deletedAt" in file)) return readFileSync(join(uploads, objectId));
+    },
+    jobResults: (id: string) => (jobs.has(id) ? (resultsByJob.get(id) ?? []) : undefined),
+    replaceJobResults(
+      actor: Api["Session"],
+      jobId: string,
+      { requestId, results }: Api["ReplaceJobResults"],
+    ): Api["JobResultsReply"] {
+      const previous = jobs.get(jobId);
+      if (actor.kind !== "plugin" || actor.id !== previous?.pluginId)
+        return { type: "refused", requestId, reason: "Assigned Plugin required" };
+      if (results.some((result) => !validGeometry(result.geometry)))
+        return { type: "refused", requestId, reason: "Invalid result geometry" };
+      const job = { ...previous, resultCount: results.length };
+      append({
+        type: "jobResultsReplaced",
+        source: actor.id,
+        actor,
+        receivedAt: now(),
+        job,
+        results,
+      });
+      publish({ gateways: [], assets: [], jobs: [liveJob(job)] });
+      return { type: "accepted", requestId, jobId };
     },
     featureHistory: (id: string) => features.get(id),
     records: () => ({

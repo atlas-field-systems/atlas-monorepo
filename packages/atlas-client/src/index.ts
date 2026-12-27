@@ -4,6 +4,10 @@ import {
   isObjectId,
   isUpload,
   isUploadReply,
+  isJobId,
+  isJobResults,
+  isJobResultsReply,
+  isReplaceJobResults,
   isFeatureHistory,
   isTrail,
   isSightingHistory,
@@ -518,6 +522,28 @@ async function open(
   async function history(assetId: string, resource: string): Promise<unknown> {
     return readRun("assets/" + encodeURIComponent(assetId) + "/" + resource);
   }
+  async function postRun(
+    resource: string,
+    requestId: string,
+    body: FormData | string,
+  ): Promise<unknown> {
+    if (status !== "live" || !snapshot.uploadToken)
+      throw new TransportError("Disconnected", "unsent", requestId);
+    const headers = new Headers({ Authorization: "Bearer " + snapshot.uploadToken });
+    if (typeof body === "string") headers.set("Content-Type", "application/json");
+    const response = await fetch(new URL("/runs/" + snapshot.run + "/" + resource, url), {
+      method: "POST",
+      headers,
+      body,
+    }).catch(() => {
+      throw new TransportError("Upload interrupted", "unknown", requestId);
+    });
+    if (!response.ok)
+      throw new TransportError("Upload HTTP " + response.status, "unknown", requestId);
+    return response.json().catch(() => {
+      throw new ValidationError("Invalid upload JSON");
+    });
+  }
   async function getRun(resource: string) {
     const path = "/runs/" + snapshot.run + "/" + resource;
     const headers = new Headers();
@@ -602,23 +628,10 @@ async function open(
     watchObject: objectsChanged.watch,
     async upload(input: Api["Upload"], bytes: Uint8Array) {
       if (!isUpload(input)) throw new ValidationError("Invalid upload");
-      if (status !== "live" || !snapshot.uploadToken)
-        throw new TransportError("Disconnected", "unsent", input.requestId);
       const body = new FormData();
       body.set("metadata", JSON.stringify(input));
       body.set("content", new Blob([bytes.slice()]));
-      const response = await fetch(new URL("/runs/" + snapshot.run + "/objects", url), {
-        method: "POST",
-        headers: { Authorization: "Bearer " + snapshot.uploadToken },
-        body,
-      }).catch(() => {
-        throw new TransportError("Upload interrupted", "unknown", input.requestId);
-      });
-      if (!response.ok)
-        throw new TransportError("Upload HTTP " + response.status, "unknown", input.requestId);
-      const reply: unknown = await response.json().catch(() => {
-        throw new ValidationError("Invalid upload JSON");
-      });
+      const reply = await postRun("objects", input.requestId, body);
       if (!isUploadReply(reply) || reply.requestId !== input.requestId)
         throw new ValidationError("Invalid upload reply");
       return reply;
@@ -647,6 +660,29 @@ async function open(
       return (await stateAt(assetId, at)).asset;
     },
     workHistory,
+    async jobResults(jobId: string) {
+      if (!isJobId(jobId)) throw new ValidationError("Invalid Job ID");
+      const body = await readRun("jobs/" + jobId + "/results");
+      if (!isJobResults(body) || body.run !== snapshot.run || body.jobId !== jobId)
+        throw new ValidationError("Invalid Job results");
+      return body.results;
+    },
+    async replaceJobResults(jobId: string, input: Api["ReplaceJobResults"]) {
+      if (!isJobId(jobId) || !isReplaceJobResults(input))
+        throw new ValidationError("Invalid Job results");
+      const reply = await postRun(
+        "jobs/" + jobId + "/results",
+        input.requestId,
+        JSON.stringify(input),
+      );
+      if (
+        !isJobResultsReply(reply) ||
+        reply.requestId !== input.requestId ||
+        (reply.type === "accepted" && reply.jobId !== jobId)
+      )
+        throw new ValidationError("Invalid Job results reply");
+      return reply;
+    },
     async featureHistory(featureId: string) {
       const body = await readRun("features/" + encodeURIComponent(featureId));
       if (

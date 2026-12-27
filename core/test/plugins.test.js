@@ -47,8 +47,8 @@ async function setup(t, mode) {
       },
     };
   }
-  const entries = () =>
-    readFileSync(join(f.data, admin.run + ".jsonl"), "utf8")
+  const entries = (folder = f.data) =>
+    readFileSync(join(folder, admin.run + ".jsonl"), "utf8")
       .trim()
       .split("\n")
       .map(JSON.parse);
@@ -58,6 +58,7 @@ async function setup(t, mode) {
     attach,
     identity,
     entries,
+    archive: () => entries(join(f.data, "archives", admin.run)),
     async loginAs(username) {
       return attach({
         kind: "interface",
@@ -562,7 +563,10 @@ test("Only the worker confirms concurrent execution, direct failure, cancellatio
   );
   assert.deepEqual(observer.picture().jobs, jobs);
   for (const client of [admin, operator])
-    assert.deepEqual((await client.activity()).filter((e) => e.job), events);
+    assert.deepEqual(
+      (await client.activity()).filter((e) => e.job),
+      events,
+    );
   assert.deepEqual(
     events.filter((e) => e.type === "jobCancelRequested").map((e) => e.actor.id),
     [operator.session.id, "P2", admin.session.id],
@@ -707,4 +711,247 @@ test("Core refuses malformed Job messages on the wire and keeps the assignment u
   wire.send(JSON.stringify({ type: "reportJob", requestId: "ok", ...report("J1", "cancelled") }));
   assert.equal((await next()).records.jobs[0].execution.state, "cancelled");
   assert.equal((await next()).type, "accepted");
+});
+
+test("The latest answer belongs to the Job and survives a final report without one", async (t) => {
+  const { admin, attach, identity, entries } = await setup(t, "open");
+  const worker = await attach({ ...(await identity("worker")).identity, pluginJobTypes });
+  await accept(admin, "startJob", monitor);
+  for (const answer of ["Searching", "Entrance found"]) {
+    await accept(worker, "reportJob", { ...report("J1", "running"), answer });
+    assert.equal(worker.job("J1").answer, answer);
+  }
+  await accept(worker, "reportJob", report("J1", "done"));
+  assert.equal(worker.job("J1").answer, "Entrance found");
+  assert.equal(worker.job("J1").resultCount, 0);
+  assert.deepEqual(
+    entries()
+      .filter((e) => e.type === "jobReported")
+      .map((e) => e.job.answer),
+    ["Searching", "Entrance found", "Entrance found"],
+  );
+});
+
+test("Only the assigned Plugin replaces working results, visible separately to every reader", async (t) => {
+  const frames = capture(t);
+  const { admin, attach, identity, loginAs, entries } = await setup(t, "normal");
+  await accept(admin, "createAccount", {
+    username: "reader",
+    role: "observer",
+    password: "private",
+  });
+  await accept(admin, "createAccount", {
+    username: "analyst",
+    role: "operator",
+    password: "private",
+  });
+  const observer = await loginAs("reader");
+  const operator = await loginAs("analyst");
+  const worker = await attach({ ...(await identity("worker")).identity, pluginJobTypes });
+  const other = await attach((await identity("other")).identity);
+  const gateway = await attach((await identity("relay", "gateway")).identity);
+  const wire = frames.at(-1);
+  const { jobId } = await accept(operator, "startJob", search);
+  await accept(worker, "reportJob", { ...report(jobId, "running"), answer: "Two" });
+  const results = [
+    feature,
+    { ...feature, label: "Footprint", geometry: search.target, note: "North" },
+  ];
+  const input = { requestId: "replace", results };
+  assert.deepEqual(await observer.jobResults(jobId), []);
+  await assert.rejects(
+    worker.replaceJobResults(jobId, { ...input, results: [{ ...feature, id: "M1" }] }),
+    ValidationError,
+  );
+  for (const client of [gateway, other, operator, admin, observer])
+    assert.equal((await client.replaceJobResults(jobId, input)).type, "refused");
+  const seen = Promise.withResolvers();
+  gateway.watchJob(jobId, (job) => {
+    if (job.resultCount === 2) seen.resolve(job);
+  });
+  assert.deepEqual(await worker.replaceJobResults(jobId, input), {
+    type: "accepted",
+    requestId: "replace",
+    jobId,
+  });
+  assert.equal((await seen.promise).answer, "Two");
+  for (const client of [worker, other, operator, admin, observer, gateway]) {
+    assert.deepEqual(await client.jobResults(jobId), results);
+    assert.equal(client.job(jobId).resultCount, 2);
+    assert.equal(
+      client.job(jobId).attribution?.createdBy,
+      client === gateway ? undefined : "analyst",
+    );
+  }
+  assert.doesNotMatch(JSON.stringify(wire), /analyst|createdBy|Footprint|private/);
+  assert.doesNotMatch(JSON.stringify(frames), /Footprint/);
+  const replacements = entries().filter((e) => e.type === "jobResultsReplaced");
+  assert.equal(replacements.length, 1);
+  const [event] = replacements;
+  assert.deepEqual(event.results, results);
+  assert.equal(event.source, "P1");
+  assert.equal(event.actor.id, "P1");
+  assert.ok(event.receivedAt);
+  assert.equal(event.job.resultCount, 2);
+  const { results: omitted, ...summary } = event;
+  assert.deepEqual(
+    (await observer.activity()).find((e) => e.type === event.type),
+    summary,
+  );
+  assert.doesNotMatch(JSON.stringify(entries()), /private|Token|password|"(key|ticket)"/);
+});
+
+test("Saving credits the writer independently of replacements, restart and Run end", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const { admin, attach, identity, loginAs, entries, archive, restart, desk } = await setup(
+    t,
+    "normal",
+  );
+  await accept(admin, "createAccount", {
+    username: "field",
+    role: "operator",
+    password: "private",
+  });
+  await accept(admin, "createAccount", { username: "read", role: "observer", password: "private" });
+  const operator = await loginAs("field");
+  const observer = await loginAs("read");
+  const workerIdentity = { ...(await identity("worker")).identity, pluginJobTypes };
+  const worker = await attach(workerIdentity);
+  const gateway = await attach((await identity("gateway", "gateway")).identity);
+  await accept(admin, "startJob", search);
+  await accept(worker, "reportJob", { ...report("J1", "running"), answer: "Gate" });
+  await accept(worker, "observe", observe("P1", 2));
+  const fact = worker.observation("P1", 2);
+  const replace = async (results) => {
+    const reply = await worker.replaceJobResults("J1", { requestId: "set", results });
+    assert.equal(reply.type, "accepted");
+  };
+  const line = {
+    label: "Path",
+    note: "West",
+    colour: "blue",
+    geometry: {
+      type: "LineString",
+      coordinates: [
+        [0, 1],
+        [0, 2],
+      ],
+    },
+  };
+  await replace([feature, line]);
+  await accept(worker, "reportJob", report("J1", "done"));
+  const input = { jobId: "J1", result: (await operator.jobResults("J1"))[1] };
+  for (const client of [observer, gateway, worker])
+    assert.equal((await request(client, "saveJobResult", input)).type, "refused");
+  const { featureId } = await accept(operator, "saveJobResult", input);
+  const saved = operator.feature(featureId);
+  assert.equal(saved.attribution.createdBy, "field");
+  assert.deepEqual(saved, { ...line, id: "M1", attribution: saved.attribution });
+  await replace([feature]);
+  assert.equal((await request(admin, "saveJobResult", input)).type, "refused");
+  await accept(admin, "saveJobResult", { jobId: "J1", result: feature });
+  assert.equal(admin.feature("M2").attribution.createdBy, "manager");
+  assert.equal(admin.job("J1").execution.state, "done");
+  assert.equal(admin.job("J1").answer, "Gate");
+  assert.equal(admin.job("J1").resultCount, 1);
+  assert.deepEqual(await gateway.jobResults("J1"), [feature]);
+  assert.doesNotMatch(JSON.stringify(await gateway.featureHistory("M1")), /field|createdBy|actor/);
+  assert.deepEqual(
+    entries()
+      .filter((e) => e.type === "featureCreated")
+      .map((e) => e.actor.id),
+    [operator.session.id, admin.session.id],
+  );
+  for (const c of [worker, gateway, admin, operator, observer]) c.close();
+  await restart();
+  const owner = await desk();
+  const resumed = await attach(workerIdentity);
+  assert.deepEqual(await owner.jobResults("J1"), [feature]);
+  assert.equal(owner.job("J1").answer, "Gate");
+  assert.equal(owner.job("J1").resultCount, 1);
+  await resumed.replaceJobResults("J1", { requestId: "clear", results: [] });
+  assert.deepEqual(await owner.jobResults("J1"), []);
+  assert.equal(resumed.job("J1").resultCount, 0);
+  assert.deepEqual(resumed.feature("M1"), saved);
+  assert.deepEqual(resumed.observation("P1", 2), fact);
+  await resumed.replaceJobResults("J1", { requestId: "last", results: [line] });
+  resumed.close();
+  await accept(owner, "endRun", { run: owner.run });
+  const next = await attach(workerIdentity);
+  assert.equal(next.job("J1"), undefined);
+  assert.equal(next.feature("M1"), undefined);
+  await assert.rejects(next.jobResults("J1"), /404/);
+  assert.equal(
+    (await next.replaceJobResults("J1", { requestId: "old", results: [line] })).type,
+    "refused",
+  );
+  assert.deepEqual(
+    archive()
+      .filter((e) => e.type === "jobResultsReplaced")
+      .map((e) => e.results),
+    [[feature, line], [feature], [], [line]],
+  );
+});
+
+test("Core checks HTTPS credentials and refuses an invalid set without partial replacement", async (t) => {
+  const { url } = await fixture(t).start(true, {
+    mode: "normal",
+    initialAdmin: { username: "manager", password: "private" },
+  });
+  const token = await login(url, "manager", "private");
+  const admin = await connect(url, { kind: "interface", name: "Desk", token });
+  t.after(admin.close);
+  const { key } = await accept(admin, "createKey", { kind: "plugin", label: "worker" });
+  const wire = new WebSocket(url.replace("https", "wss"));
+  t.after(() => wire.close());
+  await once(wire, "open");
+  const snapshot = once(wire, "message");
+  wire.send(
+    JSON.stringify({
+      type: "connect",
+      version: 1,
+      kind: "plugin",
+      name: "Worker",
+      key,
+      pluginJobTypes,
+    }),
+  );
+  const { uploadToken } = JSON.parse((await snapshot)[0].data);
+  await accept(admin, "startJob", search);
+  const path = url + "/runs/" + admin.run + "/jobs/J1/results";
+  assert.equal((await fetch(path)).status, 401);
+  const post = (results, credential = uploadToken) =>
+    fetch(path, {
+      method: "POST",
+      headers: { Authorization: "Bearer " + credential, "Content-Type": "application/json" },
+      body: JSON.stringify({ requestId: "submit", results }),
+    });
+  assert.equal((await post([], token)).status, 401);
+  assert.equal((await (await post([feature])).json()).type, "accepted");
+  for (const invalid of [
+    { ...feature, id: "M1" },
+    { ...feature, attribution: { createdBy: "manager", createdAt: admin.run } },
+    {
+      ...feature,
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [0, 1],
+          [0, 1],
+        ],
+      },
+    },
+  ]) {
+    const response = await post([feature, invalid]);
+    assert.equal(response.status, 200);
+    const refusal = await response.json();
+    assert.equal(refusal.requestId, "submit");
+    assert.equal(refusal.type, "refused");
+  }
+  assert.deepEqual(await admin.jobResults("J1"), [feature]);
+  assert.equal(admin.job("J1").resultCount, 1);
+  const closed = once(wire, "close");
+  wire.close();
+  await closed;
+  assert.equal((await post([])).status, 401);
 });

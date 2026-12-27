@@ -526,3 +526,125 @@ test("With zero Assets a sandboxed browser and Plugin agree from request through
   assert.deepEqual(first.job, changes[0]);
   await page.evaluate(() => desk.close());
 });
+
+test("Browser and Node read the same completed Job and separate results for every role", async (t) => {
+  const { start, data, tls } = fixture(t);
+  const { page, bundle } = await browserConsumer(t, data);
+  const site = createServer(tls, (_, res) => res.end("<!doctype html><title>Job results</title>"));
+  site.listen(0, "127.0.0.1");
+  await once(site, "listening");
+  t.after(() => site.close());
+  const localInterface = "https://127.0.0.1:" + site.address().port;
+  const password = "browser secret";
+  const { url } = await start(true, {
+    localInterface,
+    mode: "normal",
+    initialAdmin: { username: "manager", password },
+  });
+  await page.goto(localInterface);
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.clock.install({ time: new Date("2026-12-25T10:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-12-25T10:00:01Z"));
+  const identity = async (username) => ({
+    kind: "interface",
+    name: "Desk",
+    token: await login(url, username, password),
+  });
+  const attach = async (input) => {
+    const client = await connect(url, input);
+    t.after(client.close);
+    return client;
+  };
+  const admin = await attach(await identity("manager"));
+  async function send(type, fields) {
+    const reply = await admin.request({ type, requestId: type, ...fields });
+    assert.equal(reply.type, "accepted", reply.reason);
+    return reply;
+  }
+  const program = async (kind, label) => ({
+    kind,
+    name: label,
+    key: (await send("createKey", { kind, label })).key,
+  });
+  const assignment = {
+    ...(await program("plugin", "worker")),
+    pluginJobTypes: worker.pluginJobTypes,
+  };
+  await page.evaluate(
+    async ({ url, assignment }) => {
+      window.workerClient = await consumer.connect(url, assignment);
+    },
+    { url, assignment },
+  );
+  await send("startJob", {
+    pluginId: "P1",
+    jobType: "watch-entrance",
+    target: { type: "Point", coordinates: [0, 1] },
+    options: {},
+  });
+  const results = [
+    {
+      label: "Depot",
+      colour: "purple",
+      note: "East",
+      geometry: { type: "Point", coordinates: [1, 2] },
+    },
+  ];
+  const outcome = await page.evaluate(async (results) => {
+    for (const state of ["running", "done"]) {
+      const reply = await workerClient.request({
+        type: "reportJob",
+        requestId: state,
+        jobId: "J1",
+        state,
+        answer: "Found",
+        eventTime: "2026-12-25T10:03:00.000Z",
+      });
+      if (reply.type !== "accepted") throw Error(reply.reason);
+    }
+    return workerClient.replaceJobResults("J1", { requestId: "send", results });
+  }, results);
+  assert.equal(outcome.type, "accepted");
+  for (const role of ["admin", "operator", "observer", "plugin", "gateway"]) {
+    let browserIdentity, node;
+    if (role === "plugin" || role === "gateway") {
+      node = await attach(await program(role, "Node " + role));
+      browserIdentity = await program(role, "Browser " + role);
+    } else {
+      const username = role === "admin" ? "manager" : role;
+      if (role !== "admin") await send("createAccount", { username, password, role });
+      node = role === "admin" ? admin : await attach(await identity(username));
+      browserIdentity = await identity(username);
+    }
+    const browser = await page.evaluate(
+      async ({ url, browserIdentity }) => {
+        const reader = await consumer.connect(url, browserIdentity);
+        const job = reader.job("J1");
+        const results = await reader.jobResults("J1");
+        const save = await reader.request({
+          type: "saveJobResult",
+          requestId: "save",
+          jobId: "J1",
+          result: results[0],
+        });
+        const savedBy =
+          save.type === "accepted" ? reader.feature(save.featureId).attribution.createdBy : null;
+        reader.close();
+        return { job, results, savedBy };
+      },
+      { url, browserIdentity },
+    );
+    assert.deepEqual(browser.job, node.job("J1"));
+    assert.equal(browser.job.answer, "Found");
+    assert.equal(browser.job.resultCount, 1);
+    assert.equal(browser.job.execution.state, "done");
+    assert.equal(browser.job.attribution?.createdBy, role === "gateway" ? undefined : "manager");
+    assert.deepEqual(browser.results, results);
+    assert.deepEqual(await node.jobResults("J1"), results);
+    assert.equal(
+      browser.savedBy,
+      role === "admin" ? "manager" : role === "operator" ? "operator" : null,
+    );
+  }
+  await page.evaluate(() => workerClient.close());
+});

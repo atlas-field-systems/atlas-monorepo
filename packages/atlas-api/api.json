@@ -508,6 +508,9 @@
         },
         {
           "$ref": "#/$defs/ReportJobRequest"
+        },
+        {
+          "$ref": "#/$defs/SaveJobResultRequest"
         }
       ]
     },
@@ -809,6 +812,9 @@
         },
         {
           "$ref": "#/$defs/PluginControlEvent"
+        },
+        {
+          "$ref": "#/$defs/JobResultsEntry"
         },
         {
           "$ref": "#/$defs/JobEvent"
@@ -2494,6 +2500,9 @@
           "$ref": "#/$defs/PluginControlEvent"
         },
         {
+          "$ref": "#/$defs/JobResultsSummary"
+        },
+        {
           "$ref": "#/$defs/JobEvent"
         }
       ]
@@ -4078,6 +4087,9 @@
             "state": {
               "enum": ["running", "done", "cancelled"]
             },
+            "answer": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/PluginJob/properties/answer"
+            },
             "reason": {
               "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text"
             }
@@ -4103,12 +4115,138 @@
             "state": {
               "const": "failed"
             },
+            "answer": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/PluginJob/properties/answer"
+            },
             "reason": {
               "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/PluginJobExecution/oneOf/1/properties/reason"
             }
           }
         }
       ]
+    },
+    "SaveJobResultRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "jobId", "result"],
+      "properties": {
+        "type": { "const": "saveJobResult" },
+        "requestId": { "$ref": "#/$defs/RequestId" },
+        "jobId": { "$ref": "#/$defs/JobId" },
+        "result": { "$ref": "#/$defs/FeatureInput" }
+      }
+    },
+    "WorkingResults": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FeatureInput"
+      }
+    },
+    "JobResults": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run",
+        "jobId",
+        "results"
+      ],
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/Instant"
+        },
+        "jobId": {
+          "$ref": "#/$defs/JobId"
+        },
+        "results": {
+          "$ref": "#/$defs/WorkingResults"
+        }
+      }
+    },
+    "ReplaceJobResults": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requestId",
+        "results"
+      ],
+      "properties": {
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "results": {
+          "$ref": "#/$defs/WorkingResults"
+        }
+      }
+    },
+    "JobResultsReply": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/JobAccepted"
+        },
+        {
+          "$ref": "#/$defs/Refused"
+        }
+      ]
+    },
+    "JobResultsEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "source",
+        "actor",
+        "receivedAt",
+        "job",
+        "results"
+      ],
+      "properties": {
+        "type": {
+          "const": "jobResultsReplaced"
+        },
+        "source": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/PluginId"
+        },
+        "actor": {
+          "$ref": "#/$defs/PluginSession"
+        },
+        "receivedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "job": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/PluginJob"
+        },
+        "results": {
+          "$ref": "#/$defs/WorkingResults"
+        }
+      }
+    },
+    "JobResultsSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "source",
+        "actor",
+        "receivedAt",
+        "job"
+      ],
+      "properties": {
+        "type": {
+          "const": "jobResultsReplaced"
+        },
+        "source": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/PluginId"
+        },
+        "actor": {
+          "$ref": "#/$defs/PluginSession"
+        },
+        "receivedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "job": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/PluginJob"
+        }
+      }
     }
   }
 }

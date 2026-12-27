@@ -12,6 +12,9 @@ import {
   isActivity,
   isUpload,
   isUploadReply,
+  isJobResults,
+  isJobResultsReply,
+  isReplaceJobResults,
   isFeatureHistory,
   isTrail,
   isSightingHistory,
@@ -359,6 +362,28 @@ export async function startCore(options: Options) {
         return res.writeHead(400).end();
       }
     }
+    const resultsPath = /^\/runs\/([^/]+)\/jobs\/(J[0-9]+)\/results$/.exec(path);
+    if (req.method === "POST" && resultsPath?.[1] === state.run) {
+      const peer = uploadTokens.get(authorization);
+      if (!peer) return res.writeHead(401).end();
+      const input: unknown = await new Response(Readable.toWeb(req) as ReadableStream)
+        .json()
+        .catch(() => null);
+      if (
+        !input ||
+        typeof input !== "object" ||
+        !("requestId" in input) ||
+        !isRequestId(input.requestId)
+      )
+        return res.writeHead(400).end();
+      const actor = ready.get(peer);
+      if (!actor || peer.readyState !== WebSocket.OPEN) return res.writeHead(401).end();
+      const reply = isReplaceJobResults(input)
+        ? state.replaceJobResults(actor, resultsPath[2], input)
+        : { type: "refused", requestId: input.requestId, reason: "Invalid Job results" };
+      if (!isJobResultsReply(reply)) return res.writeHead(500).end();
+      return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(reply));
+    }
     if (req.method === "POST" && path === "/runs/" + state.run + "/objects") {
       const peer = uploadTokens.get(authorization);
       if (!peer || !ready.has(peer)) return res.writeHead(401).end();
@@ -425,6 +450,14 @@ export async function startCore(options: Options) {
         events: signedIn && signedIn.role !== "admin" ? events.map(activitySummary) : events,
       };
       if (!isActivity(body)) return res.writeHead(500).end();
+      return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+    }
+    if (req.method === "GET" && resultsPath?.[1] === state.run) {
+      const jobId = resultsPath[2];
+      const results = state.jobResults(jobId);
+      if (!results) return res.writeHead(404).end();
+      const body = { run: state.run, jobId, results };
+      if (!isJobResults(body)) return res.writeHead(500).end();
       return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(body));
     }
     const filePath = /^\/runs\/([^/]+)\/objects\/(F[0-9]+)$/.exec(path);

@@ -544,3 +544,53 @@ test("A Gateway client rejects an Admin management acceptance", async (t) => {
   );
   assert.equal(gateway.status(), "closed");
 });
+
+test("Job result reads reject other Runs, Jobs, malformed shapes and extra attribution", async (t) => {
+  const body = { run: "2026-12-25T10:00:01.000Z", jobId: "J1", results: [] };
+  let reply;
+  const url = await controlled(
+    t,
+    (socket) => welcome(socket, { kind: "gateway", id: "G1", name: "North" }),
+    (_, res) => res.end(JSON.stringify(reply)),
+  );
+  const client = await connect(url, { kind: "gateway", name: "North" });
+  t.after(client.close);
+  for (reply of [
+    { ...body, run: "2026-12-24T10:00:01.000Z" },
+    { ...body, jobId: "J2" },
+    {
+      ...body,
+      results: [
+        {
+          label: "Gate",
+          colour: "green",
+          geometry: {
+            type: "Polygon",
+            coordinates: [
+              [
+                [0, 0],
+                [0, 1],
+                [1, 1],
+                [1, 0],
+              ],
+            ],
+          },
+        },
+      ],
+    },
+    {
+      ...body,
+      results: [
+        {
+          label: "Gate",
+          colour: "green",
+          geometry: { type: "Point", coordinates: [0, 0] },
+          attribution: { createdBy: "operator", createdAt: body.run },
+        },
+      ],
+    },
+  ])
+    await assert.rejects(client.jobResults("J1"), ValidationError);
+  reply = body;
+  assert.deepEqual(await client.jobResults("J1"), []);
+});
