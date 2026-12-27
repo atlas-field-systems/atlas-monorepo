@@ -175,16 +175,21 @@ async function command() {
   if (group === "logs") {
     const config = core();
     const path = config.data && join(config.data, "diagnostics.log");
+    function redact(output: string) {
+      for (const { key } of plugins) if (key) output = output.replaceAll(key, "[redacted]");
+      // Retained output can contain a key that has since been replaced.
+      return output.replace(/[A-Za-z0-9_-]+/g, (word) =>
+        isProgramKey(word) ? "[redacted]" : word,
+      );
+    }
     function recent(name: string) {
       const result = spawnSync("docker", ["logs", "--tail", "200", name], { encoding: "utf8" });
       if (result.error) throw result.error;
       if (result.status !== 0) throw Error("Docker logs failed for " + name);
-      let output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
-      for (const { key } of plugins) if (key) output = output.replaceAll(key, "[redacted]");
-      return output;
+      return redact([result.stdout, result.stderr].filter(Boolean).join("\n").trim());
     }
     const logs = recent(config.container);
-    const diagnostics = path && existsSync(path) ? readFileSync(path, "utf8") : "";
+    const diagnostics = path && existsSync(path) ? redact(readFileSync(path, "utf8")) : "";
     const enabled = plugins
       .filter((p) => p.enabled)
       .map((p) => {

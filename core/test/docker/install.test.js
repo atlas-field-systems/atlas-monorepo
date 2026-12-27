@@ -249,6 +249,14 @@ test("Local Plugin installations follow Core and resume their own Jobs and threa
     keyed: true,
     local: false,
   });
+  const originalKey = readFileSync(path, "utf8");
+  docker("exec", container, "node", "/fixture/desk.mjs");
+  assert.notEqual(readFileSync(path, "utf8"), originalKey);
+  await cli(["plugin", "edit", third.id, "--key-file", path], "\n\n\n");
+  for (const logs of [(await cli(["logs"])).stdout, (await json("logs")).plugins[0].logs]) {
+    assert.ok(!logs.includes(originalKey));
+    assert.match(logs, /Worker stderr \[redacted\]/);
+  }
   await json("plugin", "remove", third.id);
   assert.equal(docker("ps", "-aq", "--filter", "name=" + name(third.id)), "");
   await json("stop");
