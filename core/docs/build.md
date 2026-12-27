@@ -109,6 +109,8 @@ Run the checks below as each participant enters scope. Keep the Node checks inde
 | Open the browser after a software rover has moved | The latest Position appears immediately. Requesting its trail returns earlier Positions. The map stays live during inspection. |
 | Connect two Gateways and send one Task | Both see the Task without the operator's identity. Only the registering Gateway delivers it. Test cancellation on each side of both handoffs. |
 | Interrupt a connection in each Run mode. Let the program notice first, then repeat with Core noticing first. | The client marks the picture stale and reports unanswered requests without replay. Gateway and Plugin recover their identities and watches. The Gateway sees each waiting Task once. |
+| Move Scout from North to South, pause it, then return to North | Each switch starts a new registration with empty work. Scout stays still until a fresh move. Restarting North alone preserves the current registration and queue. |
+| Lose contact with T1 awaiting an outcome outside both queues | T1 stays on the stale list across cancellation requests and Core restart. Contact clears staleness. A confirmed outcome removes T1 from unfinished work. |
 | Reconnect a Gateway with pending reports | The newest measurements arrive first. Older reports fill the correct timeline. Catch-up clears independently for each Asset. |
 | Disconnect one of two Interfaces | The disconnected browser queues nothing. The other still works. Reconnecting restores current data and links to missed activity. |
 | Compare an Observer, Operator and Admin | All can inspect shared data. Only authorized actions succeed. Only an Admin can configure a connected Gateway. |
