@@ -13,10 +13,13 @@
   "scripts": {
     "build": "npm --prefix protocol run build && npm run build -w packages/atlas-api && npm run build -w packages/atlas-client && npm run build -w core",
     "test": "npm run build && node --test --test-timeout=15000 core/test/*.test.js",
-    "exercise": "npm run build && ATLAS_EVIDENCE=core/evidence/01 node --test --test-timeout=15000 core/test/rover.test.js"
+    "exercise": "npm run build && ATLAS_EVIDENCE=core/dist/exercise node --test --test-timeout=15000 core/test/rover.test.js",
+    "test:browser": "npm run build && node --test --test-timeout=30000 core/test/browser/*.test.js"
   },
   "devDependencies": {
     "@types/node": "^24",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
     "typescript": "^7.1.2"
   }
 }

@@ -5,6 +5,8 @@ import { WebSocketServer, type WebSocket } from "ws";
 import {
   version,
   isTrail,
+  isAssetState,
+  isInstant,
   isConnect,
   isRequestId,
   invalidRequest,
@@ -26,17 +28,23 @@ export async function startCore(options: Options) {
     if (!isServerMessage(message)) throw Error("Invalid Core message");
     socket.send(JSON.stringify(message));
   }
-  const state = openRun(options.data, options.now ?? (() => new Date()), (records) => {
-    for (const socket of ready) send(socket, { type: "update", records });
+  const state = openRun(options.data, options.now ?? (() => new Date()), (records, lateReport) => {
+    for (const socket of ready) send(socket, { type: "update", records, lateReport });
   });
   server.on("request", (req, res) => {
-    const match = /^\/runs\/([^/]+)\/assets\/(A[0-9]+)\/trail$/.exec(req.url ?? "");
-    const trail = req.method === "GET" && match?.[1] === state.run && state.trail(match[2]);
-    if (!trail) return res.writeHead(404).end();
-    if (!isTrail(trail)) return res.writeHead(500).end();
+    const [path, query] = (req.url ?? "").split("?");
+    const match = /^\/runs\/([^/]+)\/assets\/(A[0-9]+)\/(trail|state)$/.exec(path);
+    if (req.method !== "GET" || match?.[1] !== state.run) return res.writeHead(404).end();
+    const [, , assetId, resource] = match;
+    const at = new URLSearchParams(query).get("at");
+    if (resource === "state" && !isInstant(at)) return res.writeHead(400).end();
+    const body = resource === "trail" ? state.trail(assetId) : state.assetAt(assetId, at!);
+    if (!body) return res.writeHead(404).end();
+    if (!(resource === "trail" ? isTrail(body) : isAssetState(body)))
+      return res.writeHead(500).end();
     res
       .writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
-      .end(JSON.stringify(trail));
+      .end(JSON.stringify(body));
   });
   sockets.on("connection", (socket) => {
     let session: Api["Session"] | undefined;

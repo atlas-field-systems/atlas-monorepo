@@ -139,6 +139,22 @@
         }
       }
     },
+    "LateReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["assetId", "receivedAt", "measurement"],
+      "properties": {
+        "assetId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        },
+        "receivedAt": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+        },
+        "measurement": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetReport"
+        }
+      }
+    },
     "Update": {
       "type": "object",
       "additionalProperties": false,
@@ -146,6 +162,9 @@
       "properties": {
         "type": {
           "const": "update"
+        },
+        "lateReport": {
+          "$ref": "#/$defs/LateReport"
         },
         "records": {
           "$ref": "#/$defs/Records"
@@ -464,7 +483,7 @@
           "minLength": 1
         },
         "measurement": {
-          "$ref": "#/$defs/PositionReport"
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetReport"
         }
       }
     },
@@ -484,7 +503,7 @@
     "Measured": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "source", "actor", "receivedAt", "reportId", "measurement"],
+      "required": ["type", "source", "actor", "receivedAt", "measurement"],
       "properties": {
         "type": {
           "const": "measured"
@@ -498,13 +517,8 @@
         "receivedAt": {
           "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
         },
-        "reportId": {
-          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
-          "type": "string",
-          "minLength": 1
-        },
         "measurement": {
-          "$ref": "#/$defs/PositionReport"
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetReport"
         }
       }
     },
@@ -512,6 +526,21 @@
       "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
       "type": "string",
       "minLength": 1
+    },
+    "Instant": {
+      "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+    },
+    "AssetState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "at", "asset"],
+      "properties": {
+        "run": { "$ref": "#/$defs/Instant" },
+        "at": { "$ref": "#/$defs/Instant" },
+        "asset": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset"
+        }
+      }
     },
     "TrailPoint": {
       "type": "object",

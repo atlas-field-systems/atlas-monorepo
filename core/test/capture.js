@@ -31,6 +31,7 @@ export function save(dir, connections, trail, data, run) {
     writeFileSync(join(dir, name + ".json"), JSON.stringify(body, null, 2) + "\n");
   connections.forEach((frames) => write(frames[1].fromCore.session.id, frames));
   write("trail", trail);
+  copyFileSync(join(data, "diagnostics.log"), join(dir, "diagnostics.log"));
   const file = run + ".jsonl";
   copyFileSync(join(data, file), join(dir, file));
 }

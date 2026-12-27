@@ -11,13 +11,20 @@ import api from "./api.json" with { type: "json" };
 
 const ajv = new Ajv({
   strict: true,
+  discriminator: true,
   inlineRefs: false,
   allowUnionTypes: true,
   code: { source: true },
 });
 formats(ajv);
 addProtocolKeywords(ajv);
-ajv.addSchema(protocol).addSchema(api);
+// Let Ajv explain errors from the selected report kind, keeping Protocol's oneOf rules.
+const validationSchema = structuredClone(protocol);
+Object.assign(validationSchema.$defs.AssetReport, {
+  type: "object",
+  discriminator: { propertyName: "report" },
+});
+ajv.addSchema(validationSchema).addSchema(api);
 // No polygon travels on this first route. Verify the Protocol keyword in this compiler too.
 const polygon = ajv.getSchema(protocol.$id + "#/$defs/Polygon");
 assert.ok(

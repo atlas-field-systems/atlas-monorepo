@@ -1,0 +1,26 @@
+import { connect } from "@atlas-field-systems/client";
+import { isPoint } from "@atlas-field-systems/protocol";
+
+export async function inspect() {
+  const desk = await connect(location.origin, {
+    kind: "interface",
+    deviceId: "chrome",
+    name: "Browser",
+  });
+  const initial = desk.asset("A1");
+  const late = Promise.withResolvers();
+  const changed = Promise.withResolvers();
+  desk.watchLateReport("A1", late.resolve);
+  desk.watchAsset("A1", changed.resolve);
+  async function history() {
+    const { measurement } = await late.promise;
+    const marker = desk.asset("A1");
+    const past = await desk.assetAt("A1", measurement.measuredAt);
+    const trail = await desk.trail("A1");
+    const { longitude, latitude } = past.reports[0].position;
+    const point = { type: "Point", coordinates: [longitude, latitude] };
+    if (!isPoint(point)) throw Error("Invalid GeoJSON point");
+    return { initial, marker, measurement, past, point, trail };
+  }
+  return { history, next: changed.promise, close: desk.close };
+}

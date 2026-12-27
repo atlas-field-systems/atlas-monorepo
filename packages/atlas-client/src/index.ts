@@ -1,6 +1,8 @@
 import {
   version,
   isTrail,
+  isAssetState,
+  isInstant,
   isConnect,
   isRequest,
   invalidRequest,
@@ -65,6 +67,23 @@ export async function connect(
   }
 }
 
+function watches<T>() {
+  const listeners = new Map<string, Set<(value: T) => void>>();
+  return {
+    watch(id: string, callback: (value: T) => void) {
+      const callbacks = listeners.get(id) ?? new Set();
+      listeners.set(id, callbacks);
+      callbacks.add(callback);
+      return () => {
+        if (callbacks.delete(callback) && !callbacks.size) listeners.delete(id);
+      };
+    },
+    notify(id: string, value: T) {
+      for (const callback of listeners.get(id) ?? []) callback(value);
+    },
+  };
+}
+
 async function open(url: string, identity: Identity, signal?: AbortSignal) {
   const hello = { ...identity, type: "connect", version };
   if (!isConnect(hello)) throw new ValidationError("Invalid identification");
@@ -74,20 +93,12 @@ async function open(url: string, identity: Identity, signal?: AbortSignal) {
   const socket = new WebSocket(endpoint);
   const assets = new Map<string, Asset>();
   const gateways = new Map<string, GatewayRecord>();
-  const watches = new Map<string, Set<(asset: Asset) => void>>();
-  function watchAsset(id: string, watch: (asset: Asset) => void) {
-    const callbacks = watches.get(id) ?? new Set();
-    watches.set(id, callbacks);
-    callbacks.add(watch);
-    return () => {
-      callbacks.delete(watch);
-    };
-  }
+  const assetsChanged = watches<Asset>();
+  const lateReports = watches<Api["LateReport"]>();
   function apply(records: Records) {
     for (const asset of records.assets) assets.set(asset.id, asset);
     for (const gateway of records.gateways) gateways.set(gateway.id, gateway);
-    for (const asset of records.assets)
-      for (const watch of watches.get(asset.id) ?? []) watch(asset);
+    for (const asset of records.assets) assetsChanged.notify(asset.id, asset);
   }
   const pending = new Map<
     string,
@@ -120,6 +131,7 @@ async function open(url: string, identity: Identity, signal?: AbortSignal) {
     socket.onopen = () => socket.send(JSON.stringify(hello));
     socket.onclose = () => fail(new TransportError("Connection lost."));
     socket.onerror = () => fail(new TransportError("Connection failed."));
+    let initialized = false;
     socket.onmessage = (event) => {
       let message: unknown;
       try {
@@ -128,27 +140,52 @@ async function open(url: string, identity: Identity, signal?: AbortSignal) {
         return fail(new ValidationError("Invalid JSON"));
       }
       if (!isServerMessage(message)) return fail(new ValidationError("Invalid response"));
+      if (!initialized && message.type !== "snapshot" && message.type !== "versionMismatch")
+        return fail(new ValidationError("Expected initial snapshot"));
       switch (message.type) {
         case "versionMismatch":
           return fail(new VersionError(message.version, identity.kind));
         case "snapshot":
+          if (initialized) return fail(new ValidationError("Duplicate snapshot"));
+          initialized = true;
           signal?.removeEventListener("abort", stop);
           apply(message.records);
           return resolve(message);
         case "update":
-          return apply(message.records);
+          apply(message.records);
+          if (message.lateReport)
+            lateReports.notify(message.lateReport.assetId, message.lateReport);
+          return;
         default:
           pending.get(message.requestId)?.resolve(message);
           pending.delete(message.requestId);
       }
     };
   });
+  async function history(assetId: string, resource: string): Promise<unknown> {
+    const path = "/runs/" + snapshot.run + "/assets/" + encodeURIComponent(assetId);
+    const response = await fetch(new URL(path + "/" + resource, url));
+    if (!response.ok) throw new TransportError("History HTTP " + response.status);
+    try {
+      return await response.json();
+    } catch {
+      throw new ValidationError("Invalid history JSON");
+    }
+  }
+  async function assetAt(assetId: string, at: string) {
+    if (!isInstant(at)) throw new ValidationError("Invalid instant");
+    const body = await history(assetId, "state?at=" + encodeURIComponent(at));
+    if (
+      !isAssetState(body) ||
+      body.run !== snapshot.run ||
+      body.at !== at ||
+      body.asset.id !== assetId
+    )
+      throw new ValidationError("Invalid historical Asset");
+    return body.asset;
+  }
   async function trail(assetId: string) {
-    const response = await fetch(
-      new URL("/runs/" + snapshot.run + "/assets/" + encodeURIComponent(assetId) + "/trail", url),
-    );
-    if (!response.ok) throw new TransportError("Trail HTTP " + response.status);
-    const body: unknown = await response.json();
+    const body = await history(assetId, "trail");
     if (!isTrail(body) || body.assetId !== assetId || body.run !== snapshot.run)
       throw new ValidationError("Invalid trail");
     return body;
@@ -156,7 +193,9 @@ async function open(url: string, identity: Identity, signal?: AbortSignal) {
   return {
     picture: (): Records => ({ gateways: [...gateways.values()], assets: [...assets.values()] }),
     trail,
-    watchAsset,
+    assetAt,
+    watchAsset: assetsChanged.watch,
+    watchLateReport: lateReports.watch,
     session: snapshot.session,
     run: snapshot.run,
     mode: snapshot.mode,

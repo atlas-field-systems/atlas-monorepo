@@ -27,7 +27,15 @@ npm test
 npm run exercise
 ```
 
-The build uses the local Protocol and [API schema](../packages/atlas-api/api.json). The tests start separate TLS servers on ephemeral loopback ports with temporary data folders, fresh certificates trusted by their own Node processes and controlled Run clocks. The exercise regenerates the [recorded example](evidence/01/README.md).
+The build uses the local Protocol and [API schema](../packages/atlas-api/api.json). The tests start separate TLS servers on ephemeral loopback ports with temporary data folders, fresh certificates trusted by their own Node processes and controlled Run clocks. The exercise writes fresh frames, trail, Run entries and diagnostics to `core/dist/exercise/`. The [original checkpoint](evidence/01/README.md) stays intact. Its measured entries included report IDs. Core now writes those IDs only to the separate `diagnostics.log` for tracing. The Run log still records the Asset, Gateway, measurement and receipt times.
+
+## Inspect late reports
+
+The [report checks](test/reports.test.js) show live and historical views one millisecond apart. Compare the late WebSocket update and HTTPS state reply there with `LateReport`, `AssetState`, `ReportRequest` and `Measured` in the [API schema](../packages/atlas-api/api.json). The Position trail and current Asset updates keep their original shapes. See the [shared client](../packages/atlas-client/README.md#inspect-a-late-report) for watches and historical reads.
+
+Run the [browser consumer](test/browser/consumer.js) separately with `npm run test:browser`. On Linux it uses sandboxed headless Chrome at `/usr/bin/google-chrome-stable` (override with `CHROME_PATH`) and `certutil` from `libnss3-tools` to trust the fixture certificate in a temporary home. Node tests run without either tool.
+
+## Start Core
 
 To start Core alone after building, supply an existing data directory and a TLS certificate covering 127.0.0.1. Run this from the repository root with your own paths.
 
@@ -44,4 +52,4 @@ console.log(core.url)
 JS
 ```
 
-This checkpoint starts a fresh Run each time. SQLite keeps the Gateway and Asset counters across starts. Active Run recovery, contact tracking and additional report kinds come later.
+This checkpoint starts a fresh Run each time. SQLite keeps the Gateway and Asset counters across starts. Active Run recovery and contact tracking come later.

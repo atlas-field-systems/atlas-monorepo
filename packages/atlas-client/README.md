@@ -22,6 +22,19 @@ const trail = await desk.trail(rover.id)
 
 Call `stop()` to remove that watch and `desk.close()` to disconnect. See the [Node exercise](../../core/test/rover.test.js) for registration, reports and matching replies.
 
+## Inspect a late report
+
+```ts
+const stopLate = desk.watchLateReport(rover.id, ({ measurement, receivedAt }) => {
+  if (measurement.report === "position") console.log(measurement.position, receivedAt)
+})
+const earlier = await desk.assetAt(rover.id, "2026-12-25T10:00:04.001Z")
+```
+
+Core keeps the latest Position, Battery, Camera and each applied Setting independently. For equal measurement times the last accepted value wins. A late report triggers its own watch and leaves the current Asset alone. Call `stopLate()` to unsubscribe.
+
+`assetAt` reads the active Run over HTTPS at the selected UTC millisecond, including reports measured by then and availability changes received by then. Before registration the request returns HTTP 404. Reading history leaves live watches running.
+
 ## Register a rover and refresh availability
 
 A Gateway sends the rover's fixed description and initial available Commands together. Only that Gateway can replace the available list. Each listed Command must be in the declaration. An empty list means none are available now. The [two-rover test](../../core/test/declaration.test.js) compares live and fresh views with the attributed Run entries.

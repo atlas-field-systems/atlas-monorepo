@@ -84,8 +84,8 @@ test("Client checks Core frames and HTTPS history and changes its picture only o
   client.close();
 });
 
-async function controlled(t, onConnect) {
-  const server = createServer(fixture(t).tls);
+async function controlled(t, onConnect, onRequest) {
+  const server = createServer(fixture(t).tls, onRequest);
   const wss = new WebSocketServer({ server });
   wss.on("connection", (socket) => {
     socket.once("message", (bytes) => onConnect(socket, JSON.parse(bytes)));
@@ -217,4 +217,102 @@ test("An Interface can stop waiting for an API update before the next attempt", 
     },
   );
   await assert.rejects(connecting, { name: "AbortError" });
+});
+
+const example = (id, name) => ({
+  id,
+  name,
+  description: { type: "rover", commands: [], reports: ["battery"], settings: [], limits: {} },
+  contact: { status: "unknown" },
+  catchingUp: false,
+  availability: [],
+  requestedSettings: {},
+  reports: [],
+  wantedQueue: [],
+});
+
+test("Watches read the whole batch by identity in acceptance order, then reject a malformed batch", async (t) => {
+  let peer;
+  const url = await controlled(t, (socket) => {
+    peer = socket;
+    welcome(socket, { kind: "gateway", id: "G1", name: "North" });
+  });
+  const client = await connect(url, { kind: "gateway", name: "North" });
+  const closed = once(peer, "close");
+  const seen = [];
+  client.watchAsset("A1", (asset) =>
+    seen.push([asset.name, client.asset("A2").name, client.gateway("G1").assetIds]),
+  );
+  const update = (assets, assetIds) =>
+    peer.send(
+      JSON.stringify({
+        type: "update",
+        records: { assets, gateways: [{ id: "G1", name: "North", assetIds }] },
+      }),
+    );
+  update([example("A1", "one"), example("A2", "two")], ["A1", "A2"]);
+  update(
+    [example("A2", "second"), example("A1", "first"), example("A3", "third")],
+    ["A1", "A2", "A3"],
+  );
+  update(
+    [
+      example("A1", "invalid"),
+      {
+        ...example("A2", "broken"),
+        reports: [{ report: "battery", measuredAt: client.run, percentage: 101 }],
+      },
+    ],
+    ["A1"],
+  );
+  await closed;
+  assert.deepEqual(seen, [
+    ["one", "two", ["A1", "A2"]],
+    ["first", "second", ["A1", "A2", "A3"]],
+  ]);
+  assert.deepEqual(client.picture().assets, [
+    example("A1", "first"),
+    example("A2", "second"),
+    example("A3", "third"),
+  ]);
+  assert.deepEqual(client.gateway("G1").assetIds, ["A1", "A2", "A3"]);
+});
+
+test("A changed record before the initial snapshot cannot seed the client picture", async (t) => {
+  const url = await controlled(t, (socket) => {
+    socket.send(
+      JSON.stringify({
+        type: "update",
+        records: { assets: [example("A1", "early")], gateways: [] },
+      }),
+    );
+    welcome(socket, { kind: "gateway", id: "G1", name: "North" });
+  });
+  await assert.rejects(connect(url, { kind: "gateway", name: "North" }), ValidationError);
+});
+
+test("Historical replies must match the Run, Asset and instant and never populate live state", async (t) => {
+  const run = "2026-12-25T10:00:01.000Z";
+  const at = "2026-12-25T10:00:03.123Z";
+  const asset = example("A1", "Scout");
+  const responses = [
+    "{",
+    JSON.stringify({ run, at, asset: { ...asset, reports: [{}] } }),
+    JSON.stringify({ run: at, at, asset }),
+    JSON.stringify({ run, at: run, asset }),
+    JSON.stringify({ run, at, asset: example("A2", "Scout") }),
+    JSON.stringify({ run, at, asset }),
+  ];
+  const url = await controlled(
+    t,
+    (socket) => welcome(socket, { kind: "gateway", id: "G1", name: "North" }),
+    (_, res) => res.end(responses.shift()),
+  );
+  const client = await connect(url, { kind: "gateway", name: "North" });
+  t.after(client.close);
+  await assert.rejects(client.assetAt("A1", "2026-12-25T10:00:03Z"), ValidationError);
+  assert.equal(responses.length, 6);
+  for (let i = 0; i < 5; i++) await assert.rejects(client.assetAt("A1", at), ValidationError);
+  assert.deepEqual(await client.assetAt("A1", at), asset);
+  assert.equal(client.asset("A1"), undefined);
 });

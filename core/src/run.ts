@@ -5,6 +5,7 @@ import {
   isEntry,
   type Api,
   type Asset,
+  type AssetReport,
   type Availability,
   type GatewayRecord,
   type Records,
@@ -15,7 +16,24 @@ function unsupported(available: Availability, declared: Availability) {
   return available.find((command) => !declared.includes(command));
 }
 
-export function openRun(data: string, clock: () => Date, publish: (records: Records) => void) {
+function applyReport(asset: Asset, measurement: AssetReport) {
+  const index = asset.reports.findIndex((current) =>
+    measurement.report === "setting"
+      ? current.report === "setting" && current.setting === measurement.setting
+      : current.report === measurement.report,
+  );
+  if (index === -1) asset.reports.push(measurement);
+  else if (asset.reports[index].measuredAt <= measurement.measuredAt)
+    asset.reports[index] = measurement;
+  else return false;
+  return true;
+}
+
+export function openRun(
+  data: string,
+  clock: () => Date,
+  publish: (records: Records, lateReport?: Api["LateReport"]) => void,
+) {
   const now = () => clock().toISOString();
   const run = now();
   const path = join(data, run + ".jsonl");
@@ -29,11 +47,21 @@ export function openRun(data: string, clock: () => Date, publish: (records: Reco
   }
 
   const gateways = new Map<string, GatewayRecord>();
-  const trails = new Map<string, Api["TrailPoint"][]>();
+  const history = new Map<
+    string,
+    {
+      registration: Api["AssetRegistered"];
+      changes: (Api["AvailabilityReceived"] | Api["Measured"])[];
+    }
+  >();
   const assets = new Map<string, Asset>();
   function append(entry: Api["Entry"]) {
     if (!isEntry(entry)) throw Error("Invalid Run entry");
     appendFileSync(path, JSON.stringify(entry) + "\n");
+    if (entry.type === "registered")
+      history.set(entry.asset.id, { registration: structuredClone(entry), changes: [] });
+    if (entry.type === "availability" || entry.type === "measured")
+      history.get(entry.source)!.changes.push(entry);
   }
   append({ type: "started", source: "core", actor: "core", decidedAt: run });
 
@@ -82,15 +110,27 @@ export function openRun(data: string, clock: () => Date, publish: (records: Reco
         return { type: "accepted", requestId };
       }
       const { measurement, reportId } = message;
-      if (!asset.description.reports.includes("position")) return refuse("Position not declared");
-      const point = { measurement, receivedAt: now() };
-      append({ type: "measured", source: assetId, actor, ...point, reportId });
-      trails.get(assetId)!.push(point);
-      const current = asset.reports[0];
-      if (!current || current.measuredAt <= measurement.measuredAt) {
-        asset.reports = [measurement];
-        publish({ gateways: [], assets: [asset] });
+      if (measurement.report === "setting") {
+        if (!asset.description.settings.includes(measurement.setting))
+          return refuse(`Setting ${measurement.setting} not declared`);
+      } else if (!asset.description.reports.includes(measurement.report)) {
+        const kind = measurement.report;
+        return refuse(`${kind[0].toUpperCase() + kind.slice(1)} not declared`);
       }
+      const receivedAt = now();
+      append({ type: "measured", source: assetId, actor, measurement, receivedAt });
+      const trace = {
+        run,
+        gatewayId: actor.id,
+        assetId,
+        reportId,
+        report: measurement.report,
+        measuredAt: measurement.measuredAt,
+        receivedAt,
+      };
+      appendFileSync(join(data, "diagnostics.log"), JSON.stringify(trace) + "\n");
+      if (applyReport(asset, measurement)) publish({ gateways: [], assets: [asset] });
+      else publish({ gateways: [], assets: [] }, { assetId, receivedAt, measurement });
       return { type: "accepted", requestId };
     }
     const { name, description, availableCommands } = message.asset;
@@ -108,28 +148,39 @@ export function openRun(data: string, clock: () => Date, publish: (records: Reco
       wantedQueue: [],
     };
     append({ type: "registered", source: actor.id, actor, asset, decidedAt: now() });
-    trails.set(asset.id, []);
     assets.set(asset.id, asset);
     gateway.assetIds.push(asset.id);
     publish({ gateways: [gateway], assets: [asset] });
     return { type: "accepted", requestId, assetId: asset.id, lastThread: 0 };
   }
+  function assetAt(assetId: string, at: string) {
+    const timeline = history.get(assetId);
+    if (!timeline || timeline.registration.decidedAt > at) return;
+    const asset = structuredClone(timeline.registration.asset);
+    for (const change of timeline.changes) {
+      if (change.type === "availability") {
+        if (change.receivedAt <= at) asset.availability = change.availableCommands;
+      } else if (change.measurement.measuredAt <= at) applyReport(asset, change.measurement);
+    }
+    return { run, at, asset };
+  }
   function trail(assetId: string) {
-    const points = trails.get(assetId);
-    if (points)
-      return {
-        run,
-        assetId,
-        points: points.toSorted((a, b) =>
-          a.measurement.measuredAt.localeCompare(b.measurement.measuredAt),
-        ),
-      };
+    const timeline = history.get(assetId);
+    if (!timeline) return;
+    const points: Api["TrailPoint"][] = [];
+    for (const change of timeline.changes) {
+      if (change.type === "measured" && change.measurement.report === "position")
+        points.push({ measurement: change.measurement, receivedAt: change.receivedAt });
+    }
+    points.sort((a, b) => a.measurement.measuredAt.localeCompare(b.measurement.measuredAt));
+    return { run, assetId, points };
   }
   return {
     run,
     identify,
     request,
     trail,
+    assetAt,
     records: () => ({ gateways: [...gateways.values()], assets: [...assets.values()] }),
     close: () => db.close(),
   };
