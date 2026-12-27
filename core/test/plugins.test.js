@@ -660,6 +660,7 @@ for (const mode of ["open", "normal"])
       assert.equal(await live, "live");
       assert.deepEqual(changes, [connected[0]]);
       assert.deepEqual(resumed.picture().jobs, connected);
+      assert.equal((await request(resumed, "reportJob", report("J1", "done"))).type, "refused");
       await accept(resumed, "reportJob", report("J1", "cancelled"));
       await accept(resumed, "reportJob", report("J3", "running"));
       assert.equal((await accept(owner, "startJob", monitor)).jobId, "J4");
@@ -713,6 +714,8 @@ test("Core refuses malformed Job messages on the wire and keeps the assignment u
     assert.equal(reply.requestId, "bad");
     assert.equal(reply.type, "refused");
   }
+  await accept(admin, "cancelJob", { jobId: "J1" });
+  assert.equal((await next()).records.jobs[0].execution.cancelRequested, true);
   wire.send(JSON.stringify({ type: "reportJob", requestId: "ok", ...report("J1", "cancelled") }));
   assert.equal((await next()).records.jobs[0].execution.state, "cancelled");
   assert.equal((await next()).type, "accepted");
@@ -726,7 +729,8 @@ test("The latest answer belongs to the Job and survives a final report without o
     await accept(worker, "reportJob", { ...report("J1", "running"), answer });
     assert.equal(worker.job("J1").answer, answer);
   }
-  await accept(worker, "reportJob", report("J1", "done"));
+  await accept(admin, "cancelJob", { jobId: "J1" });
+  await accept(worker, "reportJob", report("J1", "cancelled"));
   assert.equal(worker.job("J1").answer, "Entrance found");
   assert.equal(worker.job("J1").resultCount, 0);
   assert.deepEqual(
@@ -983,4 +987,22 @@ test("Delayed Job reports appear in execution order inside a missed activity ran
     ["J1", "J2"],
   );
   assert.ok(events[0].receivedAt > events[1].receivedAt);
+});
+
+test("Ongoing Jobs can fail at any time but only stop on request", async (t) => {
+  const { admin, attach, identity } = await setup(t, "open");
+  const worker = await attach({ ...(await identity("worker")).identity, pluginJobTypes });
+  for (const running of [false, true]) {
+    for (const stop of [false, true]) {
+      const { jobId } = await accept(admin, "startJob", monitor);
+      if (running) await accept(worker, "reportJob", report(jobId, "running"));
+      assert.equal((await request(worker, "reportJob", report(jobId, "cancelled"))).type, "refused");
+      assert.equal((await request(worker, "reportJob", report(jobId, "done"))).type, "refused");
+      if (stop) {
+        await accept(admin, "cancelJob", { jobId });
+        assert.equal((await request(worker, "reportJob", report(jobId, "done"))).type, "refused");
+        await accept(worker, "reportJob", report(jobId, "cancelled"));
+      } else await accept(worker, "reportJob", report(jobId, "failed", "Signal lost"));
+    }
+  }
 });

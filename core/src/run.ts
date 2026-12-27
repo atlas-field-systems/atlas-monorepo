@@ -289,6 +289,7 @@ export function openRun(
   type Job = Api["JobEvent"]["job"];
   const resultsByJob = new Map<string, Api["WorkingResults"]>();
   const jobs = new Map<string, Job>();
+  const ongoing = new Set<string>();
   function unfinishedJob(job: Job) {
     return job.execution.state === "pending" || job.execution.state === "running";
   }
@@ -361,6 +362,11 @@ export function openRun(
       activity.push(entry.type === "registered" ? structuredClone(entry) : entry);
     if (entry.type === "fileUploaded" && entry.source !== "core")
       assetSources.set(entry.object.id, entry.source);
+    if (entry.type === "jobStarted") {
+      const { id, pluginId, type } = entry.job;
+      const declaration = plugins.get(pluginId)!.pluginJobTypes.find((item) => item.type === type);
+      if (declaration?.mode === "ongoing") ongoing.add(id);
+    }
     if ("job" in entry) jobs.set(entry.job.id, entry.job);
     if ("object" in entry) objects.set(entry.object.id, entry.object);
     if ("feature" in entry) {
@@ -910,6 +916,11 @@ export function openRun(
       } else {
         if (actor.kind !== "plugin" || actor.id !== previous.pluginId)
           return refuse("Assigned Plugin required");
+        if (ongoing.has(previous.id)) {
+          if (message.state === "done") return refuse("Ongoing Jobs cannot report done");
+          if (message.state === "cancelled" && !execution.cancelRequested)
+            return refuse("Stop request required");
+        }
         if (message.state === "done" && execution.state !== "running")
           return refuse("Report running before done");
         const { type, requestId, jobId, answer, ...update } = message;
