@@ -108,7 +108,11 @@ test("Only an Admin can end the selected Run with unfinished work and immediatel
     assetId: "A1",
     setting: { setting: "pause", value: true },
   });
-  writeFileSync(join(data, "uploads", "F1"), "original bytes");
+  const uploaded = await admin.upload(
+    { requestId: "log", name: "log.txt" },
+    new TextEncoder().encode("original bytes"),
+  );
+  assert.equal(uploaded.objectId, "F1");
   writeFileSync(join(data, "setup"), "retained");
   assert.deepEqual(await admin.request(end), { type: "accepted", requestId: "end" });
   const fresh = await open(device);

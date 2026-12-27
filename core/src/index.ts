@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import type { HeightAt } from "./regions.js";
 import { performance } from "node:perf_hooks";
 import { statfsSync } from "node:fs";
@@ -9,6 +10,8 @@ import { WebSocketServer, WebSocket } from "ws";
 import {
   version,
   isActivity,
+  isUpload,
+  isUploadReply,
   isFeatureHistory,
   isTrail,
   isSightingHistory,
@@ -151,7 +154,11 @@ function operationalDecision(decision: Api["WorkDecision"]): Api["WorkDecision"]
     }
   }
 }
-function view(session: Api["Session"], records: Api["Records"]): Api["Records"] {
+function view(
+  session: Api["Session"],
+  records: Api["Records"],
+  assetSource: (id: string) => string | undefined,
+): Api["Records"] {
   if (session.kind === "interface" && session.role === "admin") return records;
   const gateways = records.gateways.map((gateway) => {
     const { id, name, assetIds, contact, health } = gateway;
@@ -164,6 +171,13 @@ function view(session: Api["Session"], records: Api["Records"]): Api["Records"] 
   return {
     gateways,
     observations: records.observations,
+    objects: records.objects?.map((file) => {
+      const { id } = file;
+      const createdAt = "attribution" in file ? file.attribution.createdAt : file.createdAt;
+      const shared = { id, createdAt, assetId: assetSource(id) };
+      if ("deletedAt" in file) return { ...shared, deletedAt: file.deletedAt };
+      return { ...shared, name: file.name, note: file.note };
+    }),
     features: records.features?.map(operationalFeature),
     assets: records.assets.map(operationalAsset),
     tasks: records.tasks?.map(operationalTask),
@@ -196,6 +210,7 @@ export async function startCore(options: Options) {
     verifyClient: ({ req }: { req: import("node:http").IncomingMessage }) =>
       allowed(req.headers.origin),
   });
+  const uploadTokens = new Map<string, WebSocket>();
   const interfaceTokens = new Map<string, WebSocket>();
   const ready = new Map<WebSocket, Api["Session"]>();
   function detach(peer: WebSocket, actor?: Api["InterfaceSession"]) {
@@ -230,6 +245,7 @@ export async function startCore(options: Options) {
           !records.assets.length &&
           !records.gateways.length &&
           !records.observations?.length &&
+          !records.objects?.length &&
           !records.features?.length &&
           !records.tasks?.length
         )
@@ -239,7 +255,7 @@ export async function startCore(options: Options) {
       const activityCount = session.kind === "interface" ? state.activityCount : undefined;
       send(socket, {
         type: "update",
-        records: view(session, records),
+        records: view(session, records, state.assetSource),
         lateReport,
         activityCount,
       });
@@ -260,6 +276,7 @@ export async function startCore(options: Options) {
   }
   function endRun(actor: Api["Ended"]["actor"], stop: boolean, acknowledge?: () => void) {
     state.archive(actor, stop);
+    uploadTokens.clear();
     interfaceTokens.clear();
     if (stop) {
       ready.clear();
@@ -309,6 +326,28 @@ export async function startCore(options: Options) {
         return res.writeHead(400).end();
       }
     }
+    if (req.method === "POST" && path === "/runs/" + state.run + "/objects") {
+      const peer = uploadTokens.get(authorization);
+      if (!peer || !ready.has(peer)) return res.writeHead(401).end();
+      let input: unknown;
+      let bytes: Uint8Array;
+      try {
+        const form = await new Response(Readable.toWeb(req) as ReadableStream, {
+          headers: { "Content-Type": req.headers["content-type"] ?? "" },
+        }).formData();
+        input = JSON.parse(String(form.get("metadata")));
+        const file = form.get("content");
+        if (!isUpload(input) || !(file instanceof Blob)) return res.writeHead(400).end();
+        bytes = await file.bytes();
+      } catch {
+        return res.writeHead(400).end();
+      }
+      const actor = ready.get(peer);
+      if (!actor || peer.readyState !== WebSocket.OPEN) return res.writeHead(401).end();
+      const reply = state.upload(actor, input, bytes);
+      if (!isUploadReply(reply)) return res.writeHead(500).end();
+      return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(reply));
+    }
     const signedIn = state.auth?.authenticated(authorization);
     if (
       state.auth &&
@@ -351,6 +390,17 @@ export async function startCore(options: Options) {
       };
       if (!isActivity(body)) return res.writeHead(500).end();
       return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+    }
+    const filePath = /^\/runs\/([^/]+)\/objects\/(F[0-9]+)$/.exec(path);
+    if (req.method === "GET" && filePath?.[1] === state.run) {
+      const bytes = state.download(filePath[2]);
+      if (!bytes) return res.writeHead(404).end();
+      return res
+        .writeHead(200, {
+          "Content-Type": "application/octet-stream",
+          "Content-Disposition": "attachment",
+        })
+        .end(bytes);
     }
     const featurePath = /^\/runs\/([^/]+)\/features\/(M[0-9]+)$/.exec(path);
     if (req.method === "GET" && featurePath?.[1] === state.run) {
@@ -423,11 +473,13 @@ export async function startCore(options: Options) {
       .end(JSON.stringify(body));
   });
   sockets.on("connection", (socket) => {
+    const uploadToken = randomUUID();
     let historyToken: string | undefined;
     let session: Api["Session"] | undefined;
     let pulse: ReturnType<typeof setInterval>;
     const silence = setTimeout(() => socket.terminate(), 5000);
     socket.on("close", () => {
+      uploadTokens.delete("Bearer " + uploadToken);
       if (historyToken) interfaceTokens.delete("Bearer " + historyToken);
       clearInterval(pulse);
       clearTimeout(silence);
@@ -483,17 +535,19 @@ export async function startCore(options: Options) {
           historyToken = randomUUID();
           interfaceTokens.set("Bearer " + historyToken, socket);
         }
+        uploadTokens.set("Bearer " + uploadToken, socket);
         const records = state.records();
         if (session.kind === "gateway") state.recordDispatch(session.id, records);
         send(socket, {
           type: "snapshot",
           activityCount: session.kind === "interface" ? state.activityCount : undefined,
+          uploadToken,
           historyToken,
           version,
           mode,
           run: state.run,
           session,
-          records: view(session, records),
+          records: view(session, records, state.assetSource),
         });
         ready.set(socket, session);
         silence.refresh();

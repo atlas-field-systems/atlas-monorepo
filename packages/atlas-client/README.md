@@ -338,3 +338,24 @@ if (reply.type === "accepted" && "featureId" in reply) {
 ```
 
 Read `picture().features ?? []` for all current records. A record with `deletedAt` marks a deletion. Watches run after the local picture changes. History includes every accepted revision in order. Interfaces see creator attribution and the actor for each change. Gateways see drawing details and times only.
+
+## Files
+
+Read `client.picture().objects` or `client.object("F1")` for metadata. Use `client.watchObject("F1", callback)` for the complete record after each change. Only a snapshot or update changes the local picture. Any role, including Observer, can download a live file as a `Uint8Array`.
+
+```ts
+const reply = await client.upload(
+  { requestId: "log", name: "battery.csv", note: "Start of Run" },
+  new TextEncoder().encode("volts\n12.3\n"),
+)
+if (reply.type === "accepted") {
+  const { objectId } = reply
+  const bytes = await client.download(objectId)
+  await client.request({ type: "replaceFileNote", requestId: "edit", objectId, note: "Reviewed" })
+  await client.request({ type: "deleteFile", requestId: "remove", objectId })
+}
+```
+
+Operators and Admins can upload, replace any note or delete any file. Omit the replacement note to clear it. Deletion leaves a record with `deletedAt` and ends download access. Interface activity includes each change and its actor.
+
+A Gateway uploads with an additional `assetId` for an Asset registered through that Gateway. Every Gateway sees the upload time and any Asset credit without operator identities. The client handles the connection's upload credential and never retries an upload automatically.

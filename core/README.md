@@ -54,7 +54,7 @@ JS
 
 ## Resume a Run
 
-Start Core again with the same data directory. The active Run is the single timestamp-named JSON Lines file at the top level. Its filename preserves the original start and Run ID. SQLite continues the Gateway, Asset and Task counters.
+Start Core again with the same data directory. The active Run is the single timestamp-named JSON Lines file at the top level. Its filename preserves the original start and Run ID. SQLite continues the Gateway, Asset, Task, geo feature and Object counters.
 
 - Core validates retained entries, rebuilds registrations and history, and appends a new `Started` decision to the same log. Shutdown disconnects and the next start show the maintenance gap. Each start leaves all Gateways and Assets out of contact. Heartbeats are live only, so the restored Gateway contact time comes from its last logged connection.
 - Core uses the same event ordering for restored work and HTTPS history. It restores the picture without issuing requests. Reconnect with the Gateway key in normal mode or saved Gateway ID in open mode to recover the last contact verdict, queued work and outstanding cancellations. Send missing Positions with their original times. Interfaces receive fresh history tokens.
@@ -67,7 +67,7 @@ Start Core again with the same data directory. The active Run is the single time
 
 - [API version 1](../packages/atlas-api/api.json) adds `InspectRunRequest` and the accepted `RunInspected` reply. Its `RunInspection` includes the Run ID, warning and all unfinished attributed Tasks, including displaced work. Each outstanding cancellation has `execution.cancelRequested` set and carries its requester and time. Only an Admin can inspect or send `EndRunRequest`. The request names the Run to end and gets the usual accepted or refused reply.
 - Local callers use `core.inspectRun()` and `await core.endRun(run)`. Only the local call supports `await core.endRun(run, { stop: true })` for maintenance. This leaves Core stopped until the next startup. Ordinary `core.close()` preserves the active Run.
-- Core writes a final `Ended` decision with the Interface session or `local` actor, time and stop choice. It moves the timestamped log and entire `uploads/` directory together under `archives/<run>/`. Archives stay local until manually deleted. The [Run checks](test/run.test.js) place bytes directly in the upload directory ahead of the file API.
+- Core writes a final `Ended` decision with the Interface session or `local` actor, time and stop choice. It moves the timestamped log and entire `uploads/` directory together under `archives/<run>/`. Archives stay local until manually deleted. The [Run checks](test/run.test.js) compare a real HTTPS upload with its archived bytes.
 - Core retires history tokens and closes live connections. By default it immediately serves a new Run on the same port with an empty picture, history and uploads. SQLite counters and setup outside the Run stay in place. The [shared client](../packages/atlas-client/README.md#inspect-and-end-a-run) supplies the prior Run on open Gateway retries and uses the key in normal Runs.
 
 ## Recover contact
@@ -208,3 +208,16 @@ Only a changed outline adds a `Refined` Run entry. Core is both source and actor
 - HTTPS `GET /runs/{run}/features/{featureId}` returns `FeatureHistory` in acceptance order, including deletion. An unknown feature or closed Run returns 404. Protocol requires the creator on a Geo Feature, so the API defines a Gateway view. Snapshots, updates and history expose creation time as `createdAt` and omit creator and actor identities. Gateways cannot edit or read Interface activity.
 
 See the [TLS checks](test/features.test.js) and [shared client](../packages/atlas-client/README.md#shared-map-features).
+
+## Files
+
+[API 1](../packages/atlas-api/api.json) shares [Object metadata](../protocol/examples/object.json) in `Records.objects` on arrival and in updates. Bytes travel separately over HTTPS. The persistent SQLite F counter supplies the storage name. The supplied filename is display text.
+
+- The live snapshot gives each connection a private `uploadToken`. Use it as the bearer credential only for `POST /runs/{run}/objects`. Core resolves the live session again when the body arrives. Closing the connection or ending the Run retires the token. Exercise captures redact it.
+- Send multipart form data with a JSON string in `metadata` and binary file in `content`. The `Upload` JSON carries `requestId`, `name` and optional `note`. Only a Gateway supplies `assetId`, required for one of its own registrations. Operators and Admins upload as themselves. Core returns `UploadReply` with the matching request ID and either an accepted `objectId` or a refusal reason.
+- Any role can read the original bytes with `GET /runs/{run}/objects/{objectId}` using the same access as history. The response is an octet-stream attachment. Unknown or deleted Objects and closed Runs return 404. Transfers currently buffer the file in memory.
+- Operators and Admins use WSS `replaceFileNote` or `deleteFile` with a request ID and Object ID. Omit `note` to clear it. The last accepted note wins. Each success returns `objectId`. Deletion leaves the ID, original attribution and `deletedAt` in the picture. Restart restores these records. Run end retains all original files, including deleted ones, in `archives/{run}/uploads/`.
+- Run entries and Interface activity include `fileUploaded`, `fileNoteReplaced` and `fileDeleted`, with the resulting record, actor, source and decision time. Attribution keeps the upload time and username or open Interface ID. For an Asset upload, the Asset is creator and source, and its Gateway is the actor.
+- Protocol requires attribution on Object metadata. The API's `OperationalObject` gives Gateways the creation time and, for Asset uploads, the Asset ID from the original upload event. This keeps Interface identities private even when a device ID resembles an Asset ID.
+
+See the [TLS checks](test/files.test.js) and [shared client](../packages/atlas-client/README.md#files).

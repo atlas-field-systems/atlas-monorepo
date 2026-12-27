@@ -6,7 +6,7 @@ export function capture(t, onHistoryToken) {
   function sanitized(data) {
     return JSON.parse(data, (field, value) => {
       if (field === "historyToken") onHistoryToken?.(value);
-      return ["historyToken", "key", "ticket", "password", "token"].includes(field)
+      return ["uploadToken", "historyToken", "key", "ticket", "password", "token"].includes(field)
         ? "[redacted]"
         : value;
     });

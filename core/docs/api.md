@@ -83,7 +83,9 @@ Operators, Admins and Plugins add, edit and delete them. An edit replaces the wh
 
 ## Files
 
-Core shares [Object metadata](../../protocol/README.md#objects) for each stored file. A client requests the content by Object ID when needed. Anyone who can edit geo features can edit a file's note, with the last edit winning, and can delete any file. The file itself never changes. A deletion leaves a record in the picture and the Run log.
+Operators and Admins upload files over HTTPS. A Gateway can upload only for its own registered Assets. Core credits the Asset and shows that credit to every Gateway.
+
+Core shares [Object metadata](../../protocol/README.md#objects) for each stored file. A client requests the content by Object ID when needed. Anyone who can edit geo features can edit a file's note, with the last edit winning, and can delete any file. The file itself never changes. Deletion ends download access and leaves a record in the picture and the Run log. The original bytes remain in the local Run archive. See the [file API](../README.md#files).
 
 ## Map data
 

@@ -1,6 +1,9 @@
 import {
   version,
   isActivity,
+  isObjectId,
+  isUpload,
+  isUploadReply,
   isFeatureHistory,
   isTrail,
   isSightingHistory,
@@ -188,6 +191,8 @@ async function open(
   }
   const observationsChanged = watches<Api["Sighting"]>();
   const observations = new Map<string, Api["Sighting"]>();
+  const objects = new Map<string, Api["ObjectRecord"]>();
+  const objectsChanged = watches<Api["ObjectRecord"]>();
   const features = new Map<string, Api["FeatureRecord"]>();
   const featuresChanged = watches<Api["FeatureRecord"]>();
   const tasks = new Map<string, Api["TaskRecord"]>();
@@ -208,6 +213,7 @@ async function open(
       const { sourceId, thread } = sighting.measurement;
       observations.set(sourceId + "." + thread, sighting);
     }
+    for (const file of records.objects ?? []) objects.set(file.id, file);
     for (const feature of records.features ?? []) features.set(feature.id, feature);
     for (const task of records.tasks ?? []) tasks.set(task.id, task);
     for (const asset of records.assets) assets.set(asset.id, asset);
@@ -216,6 +222,7 @@ async function open(
       const { sourceId, thread } = sighting.measurement;
       observationsChanged.notify(sourceId + "." + thread, sighting);
     }
+    for (const file of records.objects ?? []) objectsChanged.notify(file.id, file);
     for (const feature of records.features ?? []) featuresChanged.notify(feature.id, feature);
     for (const task of records.tasks ?? []) tasksChanged.notify(task.id, task);
     for (const gateway of records.gateways) gatewaysChanged.notify(gateway.id, gateway);
@@ -353,6 +360,13 @@ async function open(
           return fail(new ValidationError("Unexpected Task view"));
         if (
           (message.type === "snapshot" || message.type === "update") &&
+          message.records.objects?.some(
+            (file) => "attribution" in file !== (identity.kind === "interface"),
+          )
+        )
+          return fail(new ValidationError("Unexpected Object view"));
+        if (
+          (message.type === "snapshot" || message.type === "update") &&
           message.records.features?.some((feature) => !allowedFeature(feature))
         )
           return fail(new ValidationError("Unexpected feature view"));
@@ -419,6 +433,7 @@ async function open(
             activityCount = message.activityCount;
             snapshot = message;
             observations.clear();
+            objects.clear();
             features.clear();
             tasks.clear();
             assets.clear();
@@ -444,7 +459,7 @@ async function open(
   async function history(assetId: string, resource: string): Promise<unknown> {
     return readRun("assets/" + encodeURIComponent(assetId) + "/" + resource);
   }
-  async function readRun(resource: string): Promise<unknown> {
+  async function getRun(resource: string) {
     const path = "/runs/" + snapshot.run + "/" + resource;
     const headers = new Headers();
     if (token) headers.set("Authorization", "Bearer " + token);
@@ -453,6 +468,10 @@ async function open(
       headers.set("Authorization", "Bearer " + snapshot.historyToken);
     const response = await fetch(new URL(path, url), { headers });
     if (!response.ok) throw new TransportError("History HTTP " + response.status);
+    return response;
+  }
+  async function readRun(resource: string): Promise<unknown> {
+    const response = await getRun(resource);
     try {
       return await response.json();
     } catch {
@@ -518,9 +537,40 @@ async function open(
       return body.sightings;
     },
     observation: (sourceId: string, thread: number) => observations.get(sourceId + "." + thread),
+    object: (id: string) => objects.get(id),
+    watchObject: objectsChanged.watch,
+    async upload(input: Api["Upload"], bytes: Uint8Array) {
+      if (!isUpload(input)) throw new ValidationError("Invalid upload");
+      if (status !== "live" || !snapshot.uploadToken)
+        throw new TransportError("Disconnected", "unsent", input.requestId);
+      const body = new FormData();
+      body.set("metadata", JSON.stringify(input));
+      body.set("content", new Blob([bytes.slice()]));
+      const response = await fetch(new URL("/runs/" + snapshot.run + "/objects", url), {
+        method: "POST",
+        headers: { Authorization: "Bearer " + snapshot.uploadToken },
+        body,
+      }).catch(() => {
+        throw new TransportError("Upload interrupted", "unknown", input.requestId);
+      });
+      if (!response.ok)
+        throw new TransportError("Upload HTTP " + response.status, "unknown", input.requestId);
+      const reply: unknown = await response.json().catch(() => {
+        throw new ValidationError("Invalid upload JSON");
+      });
+      if (!isUploadReply(reply) || reply.requestId !== input.requestId)
+        throw new ValidationError("Invalid upload reply");
+      return reply;
+    },
+    async download(objectId: string) {
+      if (!isObjectId(objectId)) throw new ValidationError("Invalid Object ID");
+      const response = await getRun("objects/" + encodeURIComponent(objectId));
+      return new Uint8Array(await response.arrayBuffer());
+    },
     feature: (id: string) => features.get(id),
     watchFeature: featuresChanged.watch,
     picture: (): Records => ({
+      ...(objects.size && { objects: [...objects.values()] }),
       ...(features.size && { features: [...features.values()] }),
       ...(observations.size && { observations: [...observations.values()] }),
       gateways: [...gateways.values()],

@@ -71,6 +71,17 @@ export async function inspect() {
     return desk.picture().tasks;
   }
   return {
+    async transfer() {
+      const changed = Promise.withResolvers();
+      const stop = desk.watchObject("F1", changed.resolve);
+      const { objectId } = await desk.upload(
+        { requestId: "sample", name: "sample.bin" },
+        Uint8Array.of(0, 128, 255),
+      );
+      const record = await changed.promise;
+      stop();
+      return { record, bytes: [...(await desk.download(objectId))] };
+    },
     async mark(point) {
       const feature = { label: "Fix", geometry: point, colour: "blue" };
       const { featureId } = await desk.request({ type: "createFeature", requestId: "pin", feature });

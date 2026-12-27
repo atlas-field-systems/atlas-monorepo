@@ -1,7 +1,14 @@
 import { regionFor, terrainRegion, validGeometry, type HeightAt } from "./regions.js";
 import { randomUUID } from "node:crypto";
 import { access } from "./access.js";
-import { appendFileSync, mkdirSync, renameSync, readdirSync, readFileSync } from "node:fs";
+import {
+  writeFileSync,
+  appendFileSync,
+  mkdirSync,
+  renameSync,
+  readdirSync,
+  readFileSync,
+} from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -244,11 +251,13 @@ export function openRun(
   const next = db.prepare(
     "INSERT INTO counters VALUES (?,1) ON CONFLICT(kind) DO UPDATE SET last=last+1 RETURNING last",
   );
-  function id(kind: "G" | "A" | "T" | "M") {
+  function id(kind: "G" | "A" | "T" | "M" | "F") {
     return kind + String(next.get(kind)!.last);
   }
 
   const tasks = new Map<string, Task>();
+  const assetSources = new Map<string, string>();
+  const objects = new Map<string, Api["FileEvent"]["object"]>();
   const features = new Map<string, Api["FeatureEvent"][]>();
   const terrain = new AbortController();
   const threads = new Map<
@@ -310,6 +319,9 @@ export function openRun(
     if (entry.type === "dispatched") sent.add(entry.taskId);
     else if (isActivityEvent(entry))
       activity.push(entry.type === "registered" ? structuredClone(entry) : entry);
+    if (entry.type === "fileUploaded" && entry.source !== "core")
+      assetSources.set(entry.object.id, entry.source);
+    if ("object" in entry) objects.set(entry.object.id, entry.object);
     if ("feature" in entry) {
       const timeline = features.get(entry.feature.id) ?? [];
       timeline.push(entry);
@@ -620,6 +632,22 @@ export function openRun(
       if (message.type === "command")
         refusedCommand(actor, message.assetId, message.action, reason, message.doItNow);
       return refuse(reason);
+    }
+    if (message.type === "replaceFileNote" || message.type === "deleteFile") {
+      if (actor.kind !== "interface") return refuse("Interface required");
+      const { objectId } = message;
+      const previous = objects.get(objectId);
+      if (!previous || "deletedAt" in previous) return refuse("Unknown or deleted file");
+      const decidedAt = now();
+      const { id, attribution } = previous;
+      const decision = { source: "core" as const, actor, decidedAt };
+      const entry: Api["FileEvent"] =
+        message.type === "deleteFile"
+          ? { ...decision, type: "fileDeleted", object: { id, attribution, deletedAt: decidedAt } }
+          : { ...decision, type: "fileNoteReplaced", object: { ...previous, note: message.note } };
+      append(entry);
+      publish({ gateways: [], assets: [], objects: [entry.object] });
+      return { type: "accepted", requestId, objectId };
     }
     if (
       message.type === "createFeature" ||
@@ -1081,8 +1109,38 @@ export function openRun(
         a.measurement.observedAt.localeCompare(b.measurement.observedAt),
       );
     },
+    assetSource: (id: string) => assetSources.get(id),
+    upload(actor: Api["Session"], input: Api["Upload"], bytes: Uint8Array): Api["UploadReply"] {
+      const { requestId, name, note } = input;
+      let origin;
+      let createdBy: string;
+      if (actor.kind === "gateway") {
+        if (!input.assetId || !gateways.get(actor.id)!.assetIds.includes(input.assetId))
+          return { type: "refused", requestId, reason: "Registered Asset required" };
+        origin = { source: input.assetId, actor };
+        createdBy = input.assetId;
+      } else {
+        if (actor.role === "observer")
+          return { type: "refused", requestId, reason: "Operator required" };
+        if (input.assetId)
+          return { type: "refused", requestId, reason: "Registering Gateway required" };
+        origin = { source: "core" as const, actor };
+        createdBy = actor.username ?? actor.id;
+      }
+      const decidedAt = now();
+      const object = { id: id("F"), name, note, attribution: { createdAt: decidedAt, createdBy } };
+      writeFileSync(join(uploads, object.id), bytes, { flag: "wx" });
+      append({ type: "fileUploaded", ...origin, decidedAt, object });
+      publish({ gateways: [], assets: [], objects: [object] });
+      return { type: "accepted", requestId, objectId: object.id };
+    },
+    download(objectId: string) {
+      const file = objects.get(objectId);
+      if (file && !("deletedAt" in file)) return readFileSync(join(uploads, objectId));
+    },
     featureHistory: (id: string) => features.get(id),
     records: () => ({
+      ...(objects.size && { objects: [...objects.values()] }),
       ...(features.size && {
         features: Array.from(features.values(), (events) => events.at(-1)!.feature),
       }),

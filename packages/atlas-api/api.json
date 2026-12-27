@@ -199,6 +199,7 @@
             "$ref": "#/$defs/TaskRecord"
           }
         },
+        "objects": { "type": "array", "items": { "$ref": "#/$defs/ObjectRecord" } },
         "features": { "type": "array", "items": { "$ref": "#/$defs/FeatureRecord" } },
         "observations": {
           "type": "array",
@@ -235,6 +236,7 @@
         "records": {
           "$ref": "#/$defs/Records"
         },
+        "uploadToken": { "type": "string", "format": "uuid" },
         "historyToken": {
           "type": "string",
           "format": "uuid"
@@ -431,6 +433,10 @@
           "$ref": "#/$defs/ResumeAssetRequest"
         },
         {
+          "$ref": "#/$defs/ReplaceFileNoteRequest"
+        },
+        { "$ref": "#/$defs/DeleteFileRequest" },
+        {
           "$ref": "#/$defs/CreateFeatureRequest"
         },
         {
@@ -510,6 +516,9 @@
         },
         {
           "$ref": "#/$defs/ManagementAccepted"
+        },
+        {
+          "$ref": "#/$defs/ObjectAccepted"
         },
         {
           "$ref": "#/$defs/FeatureAccepted"
@@ -724,7 +733,8 @@
         },
         {
           "$ref": "#/$defs/FeatureEvent"
-        }
+        },
+        { "$ref": "#/$defs/FileEvent" }
       ]
     },
     "InterfaceConnect": {
@@ -2406,7 +2416,8 @@
         },
         {
           "$ref": "#/$defs/FeatureEvent"
-        }
+        },
+        { "$ref": "#/$defs/FileEvent" }
       ]
     },
     "Activity": {
@@ -3292,6 +3303,281 @@
           }
         }
       }
+    },
+    "Upload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requestId",
+        "name"
+      ],
+      "properties": {
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "name": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ObjectMetadata/properties/name"
+        },
+        "note": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ObjectMetadata/properties/note"
+        },
+        "assetId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        }
+      }
+    },
+    "ObjectAccepted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "requestId",
+        "objectId"
+      ],
+      "properties": {
+        "type": {
+          "const": "accepted"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "objectId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ObjectMetadata/properties/id"
+        }
+      }
+    },
+    "UploadReply": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ObjectAccepted"
+        },
+        {
+          "$ref": "#/$defs/Refused"
+        }
+      ]
+    },
+    "ReplaceFileNoteRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "requestId",
+        "objectId"
+      ],
+      "properties": {
+        "type": {
+          "const": "replaceFileNote"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "objectId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ObjectMetadata/properties/id"
+        },
+        "note": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ObjectMetadata/properties/note"
+        }
+      }
+    },
+    "DeleteFileRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "requestId",
+        "objectId"
+      ],
+      "properties": {
+        "type": {
+          "const": "deleteFile"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "objectId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ObjectMetadata/properties/id"
+        }
+      }
+    },
+    "DeletedObject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "attribution",
+        "deletedAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ObjectMetadata/properties/id"
+        },
+        "attribution": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Attribution"
+        },
+        "deletedAt": {
+          "$ref": "#/$defs/Instant"
+        }
+      }
+    },
+    "OperationalObject": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "createdAt",
+            "name"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ObjectMetadata/properties/id"
+            },
+            "createdAt": {
+              "$ref": "#/$defs/Instant"
+            },
+            "name": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ObjectMetadata/properties/name"
+            },
+            "note": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ObjectMetadata/properties/note"
+            },
+            "assetId": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "createdAt",
+            "deletedAt"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ObjectMetadata/properties/id"
+            },
+            "createdAt": {
+              "$ref": "#/$defs/Instant"
+            },
+            "deletedAt": {
+              "$ref": "#/$defs/Instant"
+            },
+            "assetId": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+            }
+          }
+        }
+      ]
+    },
+    "ObjectRecord": {
+      "oneOf": [
+        {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ObjectMetadata"
+        },
+        {
+          "$ref": "#/$defs/DeletedObject"
+        },
+        {
+          "$ref": "#/$defs/OperationalObject"
+        }
+      ]
+    },
+    "FileEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "source",
+            "actor",
+            "decidedAt",
+            "object"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "fileUploaded",
+                "fileNoteReplaced"
+              ]
+            },
+            "source": {
+              "const": "core"
+            },
+            "actor": {
+              "$ref": "#/$defs/InterfaceSession"
+            },
+            "decidedAt": {
+              "$ref": "#/$defs/Instant"
+            },
+            "object": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ObjectMetadata"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "source",
+            "actor",
+            "decidedAt",
+            "object"
+          ],
+          "properties": {
+            "type": {
+              "const": "fileUploaded"
+            },
+            "source": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+            },
+            "actor": {
+              "$ref": "#/$defs/GatewaySession"
+            },
+            "decidedAt": {
+              "$ref": "#/$defs/Instant"
+            },
+            "object": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ObjectMetadata"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "source",
+            "actor",
+            "decidedAt",
+            "object"
+          ],
+          "properties": {
+            "type": {
+              "const": "fileDeleted"
+            },
+            "source": {
+              "const": "core"
+            },
+            "actor": {
+              "$ref": "#/$defs/InterfaceSession"
+            },
+            "decidedAt": {
+              "$ref": "#/$defs/Instant"
+            },
+            "object": {
+              "$ref": "#/$defs/DeletedObject"
+            }
+          }
+        }
+      ]
+    },
+    "ObjectId": {
+      "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ObjectMetadata/properties/id"
     }
   }
 }
