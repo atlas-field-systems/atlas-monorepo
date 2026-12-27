@@ -197,13 +197,7 @@ After reload call `resume` directly. Each connection uses a fresh single-use tic
 
 Operators and Admins can inspect devices. An Admin sends `disconnectDevice` with `deviceId` from the selected record's `id`. Names can repeat. Use `desk.request` with a unique request ID for each account action.
 
-| Request type | Fields besides type and request ID | Who |
-| --- | --- | --- |
-| `changePassword` | New `password` | Any signed-in user for their own account |
-| `createAccount` | `username`, `password`, `role` | Admin |
-| `resetPassword` | `username`, `password` | Admin |
-| `changeRole` | `username`, `role` | Admin |
-| `deleteAccount` | `username` | Admin |
+Signed-in users can change their own password. Admins can create and delete accounts, reset passwords and change roles. See the [account request schema](../atlas-api/api.json) for the exact fields.
 
 Role values are `observer`, `operator` and `admin`. Core lowercases usernames and retains them on past work.
 
