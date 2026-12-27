@@ -252,7 +252,7 @@ async function withRover(t) {
   return { ...env, north, key, metadata };
 }
 test("Observers inspect, Operators manage work, only Admins govern. Historical credit survives deletion and restart", async (t) => {
-  const { data, admin, sign, restart, north } = await withRover(t);
+  const { data, admin, sign, restart, north, key } = await withRover(t);
   for (const role of ["operator", "observer"])
     await accept(admin, "createAccount", { username: role, password, role });
   const { device: op } = await sign("West", "OPERATOR");
@@ -270,6 +270,10 @@ test("Observers inspect, Operators manage work, only Admins govern. Historical c
       assert.equal((await ask(desk, type, fields)).type, "refused");
   }
   assert.equal((await ask(viewer, "devices")).type, "refused");
+  for (const device of [admin, op, viewer]) {
+    const result = await accept(device, "service");
+    assert.deepEqual(result.status.connected, { interfaces: 3, gateways: 1, assets: 0 });
+  }
   assert.equal((await accept(op, "devices")).devices.length, 3);
   assert.equal((await accept(op, "command", { assetId, action })).taskId, "T1");
   assert.equal(op.task("T1").attribution.createdBy, "operator");
@@ -312,6 +316,29 @@ test("Observers inspect, Operators manage work, only Admins govern. Historical c
   for (const type of ["taskRequested", "settingRequested", "reordered", "cancelRequested"])
     assert.deepEqual(log.find((e) => e.type === type).actor, op.session);
   assert.deepEqual(log.find((e) => e.type === "commandRefused").actor, viewer.session);
+  const activity = await viewer.activity();
+  assert.deepEqual(
+    activity,
+    log.filter((e) => e.type !== "dispatched"),
+  );
+  assert.deepEqual(await admin.activity(), activity);
+  assert.equal(activity.at(-1).session.username, "operator");
+  assert.equal(activity.find((e) => e.type === "taskRequested").task.execution.state, "pending");
+  for (const secret of [
+    password,
+    key,
+    "North private",
+    "password",
+    "hash",
+    "salt",
+    "ticket",
+    "token",
+    "createAccount",
+    "deleteAccount",
+  ])
+    assert.ok(!JSON.stringify(activity).includes(secret));
+  await assert.rejects(north.activity(), /403/);
+  await assert.rejects(op.activity(), /401/);
   north.close();
   viewer.close();
   admin.close();
@@ -324,6 +351,7 @@ test("Observers inspect, Operators manage work, only Admins govern. Historical c
   t.after(fresh.close);
   assert.deepEqual(fresh.task("T1"), past.tasks[0]);
   assert.deepEqual(await fresh.workHistory(assetId), history);
+  assert.deepEqual((await fresh.activity()).slice(0, activity.length), activity);
   await assert.rejects(client.login(next.url, "operator", password), client.AuthenticationError);
 });
 
@@ -626,6 +654,7 @@ test("Authenticated Gateway views share queues and reports without administrativ
       ["createKey", { label: "More", kind: "gateway" }],
       ["revokeKey", { keyId: "other" }],
       ["devices"],
+      ["service"],
       ["inspectRun"],
       ["endRun", { run: admin.run }],
       ["disconnectDevice", { deviceId: admin.session.id }],
@@ -656,7 +685,16 @@ test("Authenticated Gateway views share queues and reports without administrativ
     assert.ok(wire);
     for (const { fromCore } of wire) {
       if (!fromCore) continue;
-      for (const field of ["devices", "keys", "key", "metadata", "inspection", "historyToken"])
+      for (const field of [
+        "devices",
+        "keys",
+        "key",
+        "metadata",
+        "inspection",
+        "historyToken",
+        "activityCount",
+        "status",
+      ])
         assert.ok(!(field in fromCore));
     }
     assert.doesNotMatch(

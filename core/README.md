@@ -155,3 +155,15 @@ The [API schema](../packages/atlas-api/api.json) remains at version 1 until rele
 - Protocol’s Task requires creator attribution. `OperationalTask` reuses Protocol IDs, Command and Execution and keeps creation and cancellation times without creator or requester. `AssetRecord` reuses Protocol queue fields. `GatewayRecord` uses operational components while health and Fieldlink details are still unknown on connection. Full `GatewayAdmin` settings remain outside this work.
 
 The [contact matrix](test/loss.test.js) interrupts each direction in both modes and checks identities, watches and waiting work after recovery. The [access checks](test/access.test.js) compare live, late-joining, historical and restarted views. Test captures redact credentials before retaining frames.
+
+## Review activity and service status
+
+[API 1](../packages/atlas-api/api.json) adds Interface activity and service inspection. The [client example](../packages/atlas-client/README.md#review-an-outage) shows how to retrieve a missed interval.
+
+- Each Interface snapshot and update carries `activityCount`, the number of eligible entries Core has accepted this Run. A connection, refusal or handoff can advance the count with empty record lists. Gateway frames omit the count and skip these empty updates.
+- HTTPS `GET /runs/{run}/activity` returns `Activity` with the active Run and chronological events. Optional integer counts `after` and `through` select entries after the first count up to and including the second, defaulting to zero and the current count. Core selects in acceptance order before sorting by event time. A delayed Task report belongs to the interval when it arrived and appears at its original time. Ties retain acceptance order.
+- `ActivityEvent` selects validated Run entries for starts, connections, registrations, health and contact changes, availability, catch-up, work, refusals and requested or applied Settings. Credit comes from the recorded actor, including former users. Internal dispatch records and routine measurements stay out of the feed. The log rebuilds the same count after restart.
+- Every Interface role can read activity and request `service` over WSS. Normal HTTPS uses the login session and open HTTPS uses the live Interface history token. Gateways cannot read either result. The existing `devices` request gives Operators and Admins individual contact and last contact.
+- `ServiceReply.status` counts Interfaces, Gateways and Assets with contact yes. `uptimeMs` starts at Core startup and `runDurationMs` at the original Run start. `load` is the fraction of time the Node event loop was active since startup. `usedBytes` and `totalBytes` describe the filesystem holding Core data. Health reports `ok` while serving requests with space available or `storageFull` when no blocks are available to Core.
+
+Activity and service status belong to the API. No Protocol change was needed. See the [ordering and clock checks](test/activity.test.js) and [two-device browser exercise](test/browser/consumer.test.js).

@@ -206,6 +206,10 @@
       "additionalProperties": false,
       "required": ["type", "version", "mode", "run", "session", "records"],
       "properties": {
+        "activityCount": {
+          "type": "integer",
+          "minimum": 0
+        },
         "type": {
           "const": "snapshot"
         },
@@ -251,6 +255,10 @@
       "additionalProperties": false,
       "required": ["type", "records"],
       "properties": {
+        "activityCount": {
+          "type": "integer",
+          "minimum": 0
+        },
         "type": {
           "const": "update"
         },
@@ -372,6 +380,9 @@
           "$ref": "#/$defs/DevicesRequest"
         },
         {
+          "$ref": "#/$defs/ServiceRequest"
+        },
+        {
           "$ref": "#/$defs/DisconnectDeviceRequest"
         },
         {
@@ -436,6 +447,9 @@
         },
         {
           "$ref": "#/$defs/Devices"
+        },
+        {
+          "$ref": "#/$defs/ServiceReply"
         },
         {
           "$ref": "#/$defs/KeyCreated"
@@ -2241,6 +2255,176 @@
         },
         "key": {
           "$ref": "#/$defs/ProgramKey"
+        }
+      }
+    },
+    "ActivityEvent": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/AvailabilityReceived"
+        },
+        {
+          "$ref": "#/$defs/Started"
+        },
+        {
+          "$ref": "#/$defs/Connected"
+        },
+        {
+          "$ref": "#/$defs/AssetRegistered"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "measurement": {
+              "type": "object",
+              "properties": {
+                "report": { "const": "setting" }
+              }
+            }
+          },
+          "$ref": "#/$defs/Measured"
+        },
+        {
+          "$ref": "#/$defs/HealthReceived"
+        },
+        {
+          "$ref": "#/$defs/ContactReceived"
+        },
+        {
+          "$ref": "#/$defs/BacklogReceived"
+        },
+        {
+          "$ref": "#/$defs/Disconnected"
+        },
+        {
+          "$ref": "#/$defs/TaskRequested"
+        },
+        {
+          "$ref": "#/$defs/CommandRefused"
+        },
+        {
+          "$ref": "#/$defs/SettingRequested"
+        },
+        {
+          "$ref": "#/$defs/Reordered"
+        },
+        {
+          "$ref": "#/$defs/QueueReceived"
+        },
+        {
+          "$ref": "#/$defs/TaskReceived"
+        },
+        {
+          "$ref": "#/$defs/CancelRequested"
+        },
+        {
+          "$ref": "#/$defs/ConfirmedUnsent"
+        },
+        {
+          "$ref": "#/$defs/HandedOff"
+        }
+      ]
+    },
+    "Activity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "events"],
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/Instant"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ActivityEvent"
+          }
+        }
+      }
+    },
+    "ServiceRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId"],
+      "properties": {
+        "type": {
+          "const": "service"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        }
+      }
+    },
+    "ServiceReply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "status"],
+      "properties": {
+        "type": {
+          "const": "accepted"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "status": {
+          "$ref": "#/$defs/ServiceStatus"
+        }
+      }
+    },
+    "ServiceStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "health",
+        "uptimeMs",
+        "runDurationMs",
+        "connected",
+        "load",
+        "usedBytes",
+        "totalBytes"
+      ],
+      "properties": {
+        "health": {
+          "enum": ["ok", "storageFull"]
+        },
+        "uptimeMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runDurationMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "connected": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["interfaces", "gateways", "assets"],
+          "properties": {
+            "interfaces": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "gateways": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "assets": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "load": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "usedBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalBytes": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     }

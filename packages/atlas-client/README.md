@@ -231,3 +231,26 @@ if (issued.type === "accepted" && "metadata" in issued) {
 ```
 
 The list contains metadata only. A rejected key raises `AuthenticationError` on initial connection. Revocation moves a connected client to `closed` and stops retries. A different key starts a new registration even with the same name.
+
+## Review an outage
+
+On a same-Run reconnect the Interface client sets `outage` before notifying watches. It measures `durationMs` from marking the picture stale until the replacement snapshot arrives. The count includes connection events, including the device's own loss and return. Initial connections and a new Run have no outage summary.
+
+```ts
+desk.watchStatus(status => {
+  if (status === "live" && desk.outage) {
+    const { durationMs, count } = desk.outage
+    console.log(durationMs, count)
+  }
+})
+
+const gap = desk.outage
+if (gap) {
+  const missed = await desk.activity(gap)
+  const earlier = await desk.activity({ run: gap.run, after: 0, through: gap.after })
+}
+const reply = await desk.request({ type: "service", requestId: "status" })
+if ("status" in reply) console.log(reply.status)
+```
+
+Save the summary to retrieve that exact interval while new work arrives. `desk.activity()` requests the whole active feed. `desk.activityCount` gives the latest count seen on the live connection. See [Core's range and metric definitions](../../core/README.md#review-activity-and-service-status).

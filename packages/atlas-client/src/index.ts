@@ -1,5 +1,6 @@
 import {
   version,
+  isActivity,
   isTrail,
   isLogin,
   isSignedIn,
@@ -12,6 +13,7 @@ import {
   isRequest,
   isRunInspected,
   isDevices,
+  isServiceReply,
   isKeyCreated,
   isKeyList,
   invalidRequest,
@@ -92,6 +94,8 @@ export async function resume(url: string, name: string, token = savedSession(url
   return connect(url, { kind: "interface", name, token });
 }
 
+export type ActivityRange = { run: string; after: number; through: number };
+export type Outage = ActivityRange & { count: number; durationMs: number };
 export type Status = "live" | "stale" | "closed";
 type Identity =
   | Omit<Api["InterfaceConnect"], "version" | "type">
@@ -211,6 +215,9 @@ async function open(
     });
   }
   let snapshot: Api["Snapshot"];
+  let lostAt: number;
+  let activityCount: number | undefined;
+  let outage: Outage | undefined;
   await new Promise<void>((resolve, reject) => {
     function attempt() {
       const peer = new WebSocket(endpoint);
@@ -239,7 +246,10 @@ async function open(
         if (status === "closed") return;
         if (terminal || error instanceof ValidationError) return change("closed");
         retry = setTimeout(attempt, 1000);
-        if (status === "live") change("stale");
+        if (status === "live") {
+          lostAt = performance.now();
+          change("stale");
+        }
       }
       end = () => fail(new TransportError("Closed."), true);
       reset();
@@ -300,6 +310,12 @@ async function open(
           return fail(new ValidationError("Unexpected session"));
         if (
           (message.type === "snapshot" || message.type === "update") &&
+          identity.kind === "gateway" &&
+          message.activityCount !== undefined
+        )
+          return fail(new ValidationError("Unexpected activity"));
+        if (
+          (message.type === "snapshot" || message.type === "update") &&
           message.records.tasks?.some((task) => !allowedTask(task))
         )
           return fail(new ValidationError("Unexpected Task view"));
@@ -310,6 +326,8 @@ async function open(
             snapshot.mode !== "normal")
         )
           return fail(new ValidationError("Unexpected program key reply"));
+        if (isServiceReply(message) && identity.kind !== "interface")
+          return fail(new ValidationError("Unexpected service status"));
         if (
           isDevices(message) &&
           (snapshot.session.kind !== "interface" || snapshot.session.role === "observer")
@@ -337,6 +355,21 @@ async function open(
             initialized = true;
             signal?.removeEventListener("abort", stop);
             reset();
+            outage = undefined;
+            if (
+              snapshot?.run === message.run &&
+              activityCount !== undefined &&
+              message.activityCount !== undefined
+            ) {
+              outage = {
+                run: message.run,
+                after: activityCount,
+                through: message.activityCount,
+                count: message.activityCount - activityCount,
+                durationMs: Math.round(performance.now() - lostAt),
+              };
+            }
+            activityCount = message.activityCount;
             snapshot = message;
             tasks.clear();
             assets.clear();
@@ -346,6 +379,7 @@ async function open(
             if (status === "live") change("live");
             return resolve();
           case "update":
+            activityCount = message.activityCount;
             apply(message.records);
             if (message.lateReport)
               lateReports.notify(message.lateReport.assetId, message.lateReport);
@@ -359,13 +393,16 @@ async function open(
     attempt();
   });
   async function history(assetId: string, resource: string): Promise<unknown> {
-    const path = "/runs/" + snapshot.run + "/assets/" + encodeURIComponent(assetId);
+    return readRun("assets/" + encodeURIComponent(assetId) + "/" + resource);
+  }
+  async function readRun(resource: string): Promise<unknown> {
+    const path = "/runs/" + snapshot.run + "/" + resource;
     const headers = new Headers();
     if (token) headers.set("Authorization", "Bearer " + token);
     else if ("key" in identity) headers.set("Authorization", "Bearer " + identity.key);
-    else if (resource !== "trail" && snapshot.historyToken)
+    else if (!resource.endsWith("/trail") && snapshot.historyToken)
       headers.set("Authorization", "Bearer " + snapshot.historyToken);
-    const response = await fetch(new URL(path + "/" + resource, url), { headers });
+    const response = await fetch(new URL(path, url), { headers });
     if (!response.ok) throw new TransportError("History HTTP " + response.status);
     try {
       return await response.json();
@@ -421,6 +458,20 @@ async function open(
       return (await stateAt(assetId, at)).asset;
     },
     workHistory,
+    get outage() {
+      return outage;
+    },
+    get activityCount() {
+      return activityCount;
+    },
+    async activity(range?: ActivityRange) {
+      if (range && range.run !== snapshot.run) throw new ValidationError("Different Run");
+      const query = range ? "?after=" + range.after + "&through=" + range.through : "";
+      const body = await readRun("activity" + query);
+      if (identity.kind !== "interface" || !isActivity(body) || body.run !== snapshot.run)
+        throw new ValidationError("Invalid activity");
+      return body.events;
+    },
     queueDiffers(assetId: string) {
       const asset = assets.get(assetId);
       if (!asset) return;

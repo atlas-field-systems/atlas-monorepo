@@ -7,7 +7,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
-import { connect } from "@atlas-field-systems/client";
+import { connect, login, resume } from "@atlas-field-systems/client";
 import { fixture } from "../fixture.js";
 
 test("A sandboxed browser follows late fixes, queue confirmation and atomic replacement", async (t) => {
@@ -283,6 +283,13 @@ test("A sandboxed tab reloads the same session, reconnects with a new ticket, an
     return desk.session;
   });
   assert.deepEqual(after, before);
+  const tablet = await resume(url, "Tablet", await login(url, "admin", "browser secret"));
+  t.after(tablet.close);
+  const service = { type: "service", requestId: "service" };
+  const counts = { interfaces: 2, gateways: 1, assets: 0 };
+  assert.deepEqual((await tablet.request(service)).status.connected, counts);
+  assert.deepEqual((await page.evaluate(() => desk.activity())).at(-1).actor, tablet.session);
+  assert.equal(await page.evaluate(() => desk.outage), undefined);
   await page.evaluate(
     () =>
       new Promise((resolve) => {
@@ -295,12 +302,73 @@ test("A sandboxed tab reloads the same session, reconnects with a new ticket, an
         wire.close();
       }),
   );
-  await page.clock.fastForward(1000);
+  const during = (await tablet.request(service)).status;
+  assert.deepEqual(during.connected, { ...counts, interfaces: 1 });
+  const presence = await tablet.request({ type: "devices", requestId: "during" });
+  assert.equal(presence.devices.find((d) => d.id === before.id).contact.status, "no");
+  const asset = {
+    name: "Scout",
+    description: {
+      type: "rover",
+      commands: ["land"],
+      reports: ["battery"],
+      settings: [],
+      limits: {},
+    },
+    availableCommands: [],
+  };
+  const { assetId } = await gateway.request({ type: "register", requestId: "register", asset });
+  const { taskId } = await tablet.request({
+    type: "command",
+    requestId: "land",
+    assetId,
+    action: { command: "land" },
+  });
+  assert.equal(taskId, "T1");
+  const measurement = {
+    report: "battery",
+    percentage: 91,
+    measuredAt: "2026-12-27T00:00:00.000Z",
+  };
+  await gateway.request({
+    type: "report",
+    assetId,
+    requestId: "battery",
+    reportId: "b",
+    measurement,
+  });
+  await page.clock.fastForward(3500);
   const restored = await page.evaluate(async () => {
     await window.live;
     return desk.request({ type: "devices", requestId: "presence" });
   });
-  assert.equal(restored.devices.length, 1);
+  assert.equal(restored.devices.length, 2);
+  assert.deepEqual(
+    restored.devices,
+    (await tablet.request({ type: "devices", requestId: "presence" })).devices,
+  );
+  const summary = await page.evaluate(() => desk.outage);
+  assert.equal(summary.durationMs, 3500);
+  assert.equal(summary.count, 4);
+  await gateway.request({ type: "contact", status: "yes", assetId, requestId: "contact" });
+  const missed = await page.evaluate(() => desk.activity(desk.outage));
+  assert.deepEqual(
+    missed.map((e) => e.type),
+    ["disconnected", "registered", "taskRequested", "connected"],
+  );
+  assert.deepEqual(missed[2].actor, tablet.session);
+  assert.deepEqual(missed[3].actor, before);
+  assert.deepEqual((await tablet.assetAt(assetId, measurement.measuredAt)).reports, [measurement]);
+  const online = (await page.evaluate((s) => desk.request(s), service)).status;
+  const other = (await tablet.request(service)).status;
+  assert.deepEqual(online.connected, { ...counts, assets: 1 });
+  assert.deepEqual(online.connected, other.connected);
+  assert.equal(online.health, other.health);
+  assert.equal(online.totalBytes, other.totalBytes);
+  assert.equal(online.uptimeMs, online.runDurationMs);
+  for (const sample of [online, other]) {
+    assert.ok(sample.usedBytes > 0 && sample.load >= 0 && sample.load <= 1);
+  }
   assert.equal(restored.devices[0].id, before.id);
   assert.equal(restored.devices[0].contact.status, "yes");
   const listed = await page.evaluate(() => desk.request({ type: "listKeys", requestId: "keys" }));

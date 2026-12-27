@@ -1,3 +1,5 @@
+import { performance } from "node:perf_hooks";
+import { statfsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:https";
 import { once } from "node:events";
@@ -5,6 +7,7 @@ import { openRun } from "./run.js";
 import { WebSocketServer, WebSocket } from "ws";
 import {
   version,
+  isActivity,
   isTrail,
   isLogin,
   isSignedIn,
@@ -190,12 +193,29 @@ export async function startCore(options: Options) {
   function broadcast(records: Api["Records"], lateReport?: Api["LateReport"]) {
     for (const [socket, session] of ready) {
       if (socket.readyState !== socket.OPEN) continue;
-      if (session.kind === "gateway") state.recordDispatch(session.id, records);
-      send(socket, { type: "update", records: view(session, records), lateReport });
+      if (session.kind === "gateway") {
+        if (
+          !lateReport &&
+          !records.assets.length &&
+          !records.gateways.length &&
+          !records.tasks?.length
+        )
+          continue;
+        state.recordDispatch(session.id, records);
+      }
+      const activityCount = session.kind === "interface" ? state.activityCount : undefined;
+      send(socket, {
+        type: "update",
+        records: view(session, records),
+        lateReport,
+        activityCount,
+      });
     }
   }
   const mode = options.mode ?? "open";
   let state = openRun(options.data, mode, clock, broadcast, options.initialAdmin);
+  const boot = Date.parse(state.startedAt);
+  const initialLoad = performance.eventLoopUtilization();
   let closing: Promise<void> | undefined;
   async function shutdown(archived: boolean) {
     const closed = Promise.all([once(sockets, "close"), once(server, "close")]);
@@ -277,12 +297,29 @@ export async function startCore(options: Options) {
       if (!isLiveTicket(result)) return res.writeHead(500).end();
       return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
     }
+    const full = signedIn || interfaceTokens.get(authorization)?.readyState === WebSocket.OPEN;
+    if (req.method === "GET" && path === "/runs/" + state.run + "/activity") {
+      if (!full) return res.writeHead(403).end();
+      const range = new URLSearchParams(query);
+      const after = Number(range.get("after") ?? 0);
+      const through = Number(range.get("through") ?? state.activityCount);
+      if (
+        !Number.isSafeInteger(after) ||
+        !Number.isSafeInteger(through) ||
+        after < 0 ||
+        through < after ||
+        through > state.activityCount
+      )
+        return res.writeHead(400).end();
+      const body = { run: state.run, events: state.activity(after, through) };
+      if (!isActivity(body)) return res.writeHead(500).end();
+      return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+    }
     const match = /^\/runs\/([^/]+)\/assets\/(A[0-9]+)\/(trail|state|work)$/.exec(path);
     if (req.method !== "GET" || match?.[1] !== state.run) return res.writeHead(404).end();
     const [, , assetId, resource] = match;
     const at = new URLSearchParams(query).get("at");
     if (resource === "state" && !isInstant(at)) return res.writeHead(400).end();
-    const full = signedIn || interfaceTokens.get(authorization)?.readyState === WebSocket.OPEN;
     let body;
     if (resource === "work") {
       const decisions = state.workHistory(assetId);
@@ -380,6 +417,7 @@ export async function startCore(options: Options) {
         if (session.kind === "gateway") state.recordDispatch(session.id, records);
         send(socket, {
           type: "snapshot",
+          activityCount: session.kind === "interface" ? state.activityCount : undefined,
           historyToken,
           version,
           mode,
@@ -396,6 +434,26 @@ export async function startCore(options: Options) {
         silence.refresh();
         state.heartbeat(session);
       } else if (isRequest(input)) {
+        if (input.type === "service") {
+          const { requestId } = input;
+          if (session.kind !== "interface")
+            return send(socket, { type: "refused", requestId, reason: "Interface required" });
+          const now = clock().getTime();
+          const disk = statfsSync(options.data);
+          return send(socket, {
+            type: "accepted",
+            requestId,
+            status: {
+              health: disk.bavail ? "ok" : "storageFull",
+              uptimeMs: now - boot,
+              runDurationMs: now - Date.parse(state.run),
+              connected: state.connected(),
+              load: performance.eventLoopUtilization(initialLoad).utilization,
+              usedBytes: (disk.blocks - disk.bfree) * disk.bsize,
+              totalBytes: disk.blocks * disk.bsize,
+            },
+          });
+        }
         if (input.type === "disconnectDevice") {
           const { requestId, deviceId } = input;
           if (session.kind !== "interface" || session.role !== "admin")

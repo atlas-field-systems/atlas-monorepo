@@ -127,6 +127,12 @@ test("Core and client each detect silence first for both roles in open and norma
           await live.promise;
           assert.deepEqual(transitions, ["stale", "live"]);
           assert.deepEqual(client.session, session);
+          if (client === user) {
+            const missed = await client.activity(client.outage);
+            assert.equal(client.outage.count, missed.length);
+            assert.ok(client.outage.durationMs >= 990);
+            assert.ok(missed.some(e => e.type === "connected" && e.actor.id === session.id));
+          } else assert.equal(client.outage, undefined);
           const queue = client.asset(assetId).wantedQueue;
           assert.equal(queue.length, 1);
           assert.deepEqual(watched, [queue]);

@@ -178,6 +178,8 @@ test("Established Gateways automatically rejoin with fresh identity and reject c
   await Promise.all([gateway, admin].map((c) => untilStatus(c, "live")));
   assert.notEqual(gateway.run, run);
   assert.equal(gateway.run, admin.run);
+  assert.equal(admin.outage, undefined);
+  await assert.rejects(admin.activity({ run, after: 0, through: 1 }), /Different Run/);
   assert.equal(gateway.session.id, "G2");
   assert.deepEqual(gateway.picture().assets, []);
   assert.deepEqual(gateway.picture().tasks, []);

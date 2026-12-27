@@ -111,6 +111,7 @@ test("Late reports fill an open trail without changing the marker or waking Asse
   );
   assert.deepEqual(connections[1][2].fromCore, {
     type: "update",
+    activityCount: 5,
     records: { gateways: [], assets: [] },
     lateReport: { assetId: "A1", receivedAt: "2026-12-25T10:00:09.000Z", measurement: first[0] },
   });

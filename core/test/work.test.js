@@ -124,9 +124,18 @@ test("Core records refusals alongside accepted work without spending IDs or chan
   const socket = new WebSocket(url.replace("https", "wss"));
   t.after(() => socket.close());
   async function exchange(message) {
-    const response = new Promise(
-      (resolve) => (socket.onmessage = (e) => resolve(JSON.parse(e.data))),
-    );
+    const response = new Promise((resolve) => {
+      socket.onmessage = (e) => {
+        const frame = JSON.parse(e.data);
+        if (frame.type === "update") {
+          assert.deepEqual(frame.records, { gateways: [], assets: [] });
+          assert.equal(typeof frame.activityCount, "number");
+        } else {
+          socket.onmessage = null;
+          resolve(frame);
+        }
+      };
+    });
     socket.send(JSON.stringify(message));
     return response;
   }

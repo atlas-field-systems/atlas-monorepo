@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+  isActivityEvent,
   isEntry,
   isInstant,
   type Api,
@@ -148,16 +149,17 @@ type WorkChange =
   | Api["Reordered"]
   | Api["TaskRequested"];
 
-type TimedWork = WorkChange | Api["WorkDecision"];
+type TimedChange = Api["ActivityEvent"] | Api["WorkDecision"];
 
-function workTime(change: TimedWork) {
+function eventTime(change: TimedChange) {
+  if (change.type === "measured") return change.measurement.measuredAt;
   if (change.type === "task") return change.update.eventTime;
   if (change.type === "queue") return change.queue.effectiveAt;
   return "decidedAt" in change ? change.decidedAt : change.receivedAt;
 }
 
-function byEventTime(a: TimedWork, b: TimedWork) {
-  return workTime(a).localeCompare(workTime(b));
+function byEventTime(a: TimedChange, b: TimedChange) {
+  return eventTime(a).localeCompare(eventTime(b));
 }
 
 // Rebuild the requested order and cancellation evidence known at this instant.
@@ -175,7 +177,7 @@ function reconcile(asset: Asset, changes: WorkChange[], at?: string) {
       if (outcomes.has(change.update.taskId)) continue;
       outcomes.add(change.update.taskId);
     }
-    if (at && workTime(change) > at) continue;
+    if (at && eventTime(change) > at) continue;
     switch (change.type) {
       case "taskRequested":
         applyRequest(asset, tasks, change);
@@ -246,6 +248,7 @@ export function openRun(
   const tasks = new Map<string, Task>();
   const sent = new Set<string>();
   const handedOff = new Set<string>();
+  const activity: Api["ActivityEvent"][] = [];
   const devices = new Map<string, Api["Device"]>();
   const gateways = new Map<string, GatewayRecord>();
   const history = new Map<
@@ -277,6 +280,8 @@ export function openRun(
   }
   function index(entry: Api["Entry"]) {
     if (entry.type === "dispatched") sent.add(entry.taskId);
+    else if (isActivityEvent(entry))
+      activity.push(entry.type === "registered" ? structuredClone(entry) : entry);
     if (entry.type === "started") {
       for (const gateway of gateways.values()) gateway.contact.status = "no";
       for (const device of devices.values()) device.contact.status = "no";
@@ -443,7 +448,10 @@ export function openRun(
       decidedAt: now(),
     };
     if (session.kind === "gateway") connection(session.id, entry);
-    else append(entry);
+    else {
+      append(entry);
+      publish({ gateways: [], assets: [] });
+    }
   }
   function identify(
     input: Api["GatewayConnect"] | Api["InterfaceSession"],
@@ -451,6 +459,7 @@ export function openRun(
     if (input.kind === "interface") {
       const actor = input;
       append({ type: "connected", actor, source: "core", decidedAt: now() });
+      publish({ gateways: [], assets: [] });
       return actor;
     }
     const resume = input.previousRun && input.previousRun !== run ? undefined : input.gatewayId;
@@ -478,6 +487,7 @@ export function openRun(
       action,
       reason,
     });
+    publish({ gateways: [], assets: [] });
   }
   function cancellationTarget(task: Task): Api["CancellationTargets"][number] {
     return { taskId: task.id, ...(!sent.has(task.id) && { confirmedBy: "core" }) };
@@ -494,6 +504,7 @@ export function openRun(
     message: Exclude<
       Api["Request"],
       | Api["KeyRequest"]
+      | Api["ServiceRequest"]
       | Api["EndRunRequest"]
       | Api["AccountRequest"]
       | Api["DisconnectDeviceRequest"]
@@ -644,6 +655,7 @@ export function openRun(
             taskId: task.id,
             receivedAt: now(),
           });
+          publish({ gateways: [], assets: [] });
           return { type: "accepted", requestId };
         }
         if (
@@ -817,6 +829,12 @@ export function openRun(
   return {
     run,
     auth,
+    startedAt,
+    connected: () => ({
+      interfaces: [...devices.values()].filter((d) => d.contact.status === "yes").length,
+      gateways: [...gateways.values()].filter((g) => g.contact.status === "yes").length,
+      assets: [...assets.values()].filter((a) => a.contact.status === "yes").length,
+    }),
     identify,
     inspectRun,
     archive(actor: Api["Ended"]["actor"], stop: boolean) {
@@ -854,6 +872,10 @@ export function openRun(
     },
     request,
     refusedCommand,
+    get activityCount() {
+      return activity.length;
+    },
+    activity: (after: number, through: number) => activity.slice(after, through).sort(byEventTime),
     workHistory: (assetId: string) => history.get(assetId)?.decisions.toSorted(byEventTime),
     trail,
     assetAt,
