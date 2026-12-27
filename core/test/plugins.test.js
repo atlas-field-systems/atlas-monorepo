@@ -1,10 +1,13 @@
+import exampleJob from "../../protocol/examples/plugin-job.json" with { type: "json" };
+import declaration from "../../protocol/examples/plugin.json" with { type: "json" };
+import { on, once } from "node:events";
 import observations from "../../protocol/examples/observations.json" with { type: "json" };
 import { capture } from "./capture.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { connect, login, AuthenticationError } from "@atlas-field-systems/client";
+import { connect, login, AuthenticationError, ValidationError } from "@atlas-field-systems/client";
 import { fixture } from "./fixture.js";
 
 const request = (client, type, fields = {}) => client.request({ type, requestId: type, ...fields });
@@ -361,4 +364,347 @@ test("Only an Admin can grant control, and deleting an offline Plugin key clears
   await accept(admin, "revokeKey", { keyId: first.metadata.id });
   assert.equal(admin.mayCommandAssets("P1"), false);
   assert.equal((await request(admin, "setPluginControl", permission(true))).type, "refused");
+});
+
+const { pluginJobTypes } = declaration;
+for (const mode of ["open", "normal"])
+  test(mode + " accepts Job types only on Plugin registration", async (t) => {
+    const { attach, identity, admin, entries } = await setup(t, mode);
+    const { identity: worker } = await identity("search");
+    const plugin = await attach({ ...worker, pluginJobTypes });
+    assert.deepEqual(plugin.plugin("P1").pluginJobTypes, pluginJobTypes);
+    assert.deepEqual(entries().at(-1).pluginJobTypes, pluginJobTypes);
+    await assert.rejects(request(plugin, "setJobTypes", { pluginJobTypes: [] }), ValidationError);
+    const other = (await identity("other")).identity;
+    for (const types of [
+      [...pluginJobTypes, pluginJobTypes[0]],
+      [
+        {
+          ...pluginJobTypes[0],
+          options: [pluginJobTypes[0].options[0], pluginJobTypes[0].options[0]],
+        },
+      ],
+      [
+        {
+          ...pluginJobTypes[0],
+          options: [{ ...pluginJobTypes[0].options[2], default: "unknown" }],
+        },
+      ],
+      [{ ...pluginJobTypes[0], target: "track" }],
+    ])
+      await assert.rejects(attach({ ...other, pluginJobTypes: types }), ValidationError);
+    assert.deepEqual(admin.picture().plugins, [plugin.plugin("P1")]);
+  });
+
+const search = {
+  pluginId: "P1",
+  jobType: exampleJob.type,
+  target: exampleJob.target,
+  options: exampleJob.options,
+};
+const monitor = {
+  pluginId: "P1",
+  jobType: "watch-entrance",
+  target: feature.geometry,
+  options: {},
+};
+test("Jobs match the declared target and complete options before a J ID is allocated", async (t) => {
+  const { attach, identity, admin } = await setup(t, "open");
+  const plugin = await attach({
+    ...(await identity("worker")).identity,
+    pluginJobTypes: [
+      ...pluginJobTypes,
+      ...["asset", "observation-thread", "geo-feature"].map((target) => ({
+        ...pluginJobTypes[1],
+        type: target,
+        target,
+      })),
+    ],
+  });
+  const gateway = await attach((await identity("relay", "gateway")).identity);
+  await accept(gateway, "register", { asset });
+  await accept(plugin, "observe", observe("P1", 12));
+  await accept(admin, "createFeature", { feature });
+  const record = (jobType, target) => ({ ...monitor, jobType, target });
+  for (const input of [
+    { ...search, pluginId: "P2" },
+    { ...search, jobType: "missing" },
+    { ...search, target: monitor.target },
+    { ...monitor, target: search.target },
+    record("asset", "M1"),
+    record("asset", "A2"),
+    record("observation-thread", "P1.2"),
+    record("geo-feature", "M9"),
+    { ...search, options: {} },
+    ...[{ extra: 1 }, { nameFilter: 1 }, { limit: "10" }, { shape: "house" }].map((change) => ({
+      ...search,
+      options: { ...search.options, ...change },
+    })),
+  ])
+    assert.equal((await request(admin, "startJob", input)).type, "refused");
+  const changed = Promise.withResolvers();
+  plugin.watchAssignedJobs(changed.resolve);
+  assert.equal((await accept(admin, "startJob", search)).jobId, "J1");
+  const job = await changed.promise;
+  assert.deepEqual(job, admin.job("J1"));
+  assert.deepEqual(job, {
+    id: "J1",
+    type: search.jobType,
+    pluginId: "P1",
+    target: search.target,
+    options: search.options,
+    attribution: { createdBy: "private-desk", createdAt: job.execution.eventTime },
+    execution: { state: "pending", eventTime: job.attribution.createdAt, cancelRequested: false },
+    resultCount: 0,
+    stale: false,
+  });
+  for (const input of [
+    monitor,
+    record("asset", "A1"),
+    record("observation-thread", "P1.12"),
+    record("geo-feature", "M1"),
+    { ...search, options: { nameFilter: "", limit: 0, shape: "point" } },
+  ])
+    await accept(admin, "startJob", input);
+  await accept(admin, "deleteFeature", { featureId: "M1" });
+  assert.equal((await request(admin, "startJob", record("geo-feature", "M1"))).type, "refused");
+  assert.deepEqual(
+    admin.picture().jobs.map((j) => j.id),
+    ["J1", "J2", "J3", "J4", "J5", "J6"],
+  );
+});
+
+const report = (jobId, state, reason) => ({
+  jobId,
+  state,
+  eventTime: "2026-12-25T11:01:02.345Z",
+  ...(reason === undefined ? {} : { reason }),
+});
+test("Only the worker confirms concurrent execution, direct failure, cancellation and ongoing stop", async (t) => {
+  const frames = capture(t);
+  const { admin, identity, attach, loginAs, entries } = await setup(t, "normal");
+  for (const [username, role] of [
+    ["analyst", "operator"],
+    ["reader", "observer"],
+  ])
+    await accept(admin, "createAccount", { username, role, password: "private" });
+  const operator = await loginAs("analyst"),
+    observer = await loginAs("reader");
+  const worker = await identity("private-worker");
+  const plugin = await attach({ ...worker.identity, pluginJobTypes });
+  const other = await attach((await identity("other")).identity);
+  const gateway = await attach((await identity("relay", "gateway")).identity);
+  const wire = frames.at(-1);
+  const unrelated = [];
+  other.watchAssignedJobs((job) => unrelated.push(job));
+  for (const client of [gateway, observer, plugin])
+    assert.equal((await request(client, "startJob", search)).type, "refused");
+  for (const [client, input] of [
+    [operator, search],
+    [other, monitor],
+    [admin, search],
+    [operator, search],
+  ])
+    await accept(client, "startJob", input);
+  for (const client of [gateway, observer, plugin])
+    assert.equal((await request(client, "cancelJob", { jobId: "J1" })).type, "refused");
+  for (const client of [admin, gateway, other, operator, observer])
+    assert.equal((await request(client, "reportJob", report("J1", "running"))).type, "refused");
+  assert.equal((await request(plugin, "reportJob", report("J1", "done"))).type, "refused");
+  for (const reason of [undefined, " \n\t"])
+    await assert.rejects(
+      request(plugin, "reportJob", report("J3", "failed", reason)),
+      ValidationError,
+    );
+  await assert.rejects(request(operator, "reorderJobs", { jobs: ["J2", "J1"] }), ValidationError);
+  const send = (...args) => accept(plugin, "reportJob", report(...args));
+  await send("J2", "running");
+  await send("J1", "running");
+  assert.deepEqual(
+    plugin.picture().jobs.map((j) => j.execution.state),
+    ["running", "running", "pending", "pending"],
+  );
+  for (const client of [gateway, observer, operator, plugin, other])
+    assert.equal((await request(client, "inspectRun")).type, "refused");
+  assert.deepEqual(unrelated, []);
+  await accept(operator, "cancelJob", { jobId: "J1" });
+  await accept(other, "cancelJob", { jobId: "J2" });
+  await accept(admin, "cancelJob", { jobId: "J4" });
+  await send("J3", "failed", "No imagery");
+  assert.deepEqual(plugin.job("J2").execution, {
+    state: "running",
+    cancelRequested: true,
+    eventTime: report().eventTime,
+  });
+  assert.equal(plugin.job("J4").execution.state, "pending");
+  assert.equal(plugin.job("J4").execution.cancelRequested, true);
+  await send("J4", "cancelled");
+  await send("J2", "cancelled");
+  await send("J1", "done");
+  assert.equal((await request(plugin, "reportJob", report("J1", "running"))).type, "refused");
+  assert.equal((await request(operator, "cancelJob", { jobId: "J1" })).type, "refused");
+  const jobs = plugin.picture().jobs;
+  assert.deepEqual(
+    jobs.map((j) => [j.id, j.execution.state, j.attribution.createdBy]),
+    [
+      ["J1", "done", "analyst"],
+      ["J2", "cancelled", "P2"],
+      ["J3", "failed", "manager"],
+      ["J4", "cancelled", "analyst"],
+    ],
+  );
+  assert.ok(jobs.every((j) => !j.execution.cancelRequested));
+  assert.equal(jobs[2].execution.reason, "No imagery");
+  const events = entries().filter((e) => e.job);
+  assert.deepEqual(
+    (await observer.activity()).filter((e) => e.job),
+    events,
+  );
+  assert.deepEqual(observer.picture().jobs, jobs);
+  for (const client of [admin, operator])
+    assert.deepEqual((await client.activity()).filter((e) => e.job), events);
+  assert.deepEqual(
+    events.filter((e) => e.type === "jobCancelRequested").map((e) => e.actor.id),
+    [operator.session.id, "P2", admin.session.id],
+  );
+  assert.ok(
+    events
+      .filter((e) => e.type === "jobReported")
+      .every(
+        (e) =>
+          e.actor.id === "P1" &&
+          e.source === "P1" &&
+          e.receivedAt &&
+          e.job.execution.eventTime === report().eventTime,
+      ),
+  );
+  assert.equal(events.length, 13);
+  assert.doesNotMatch(
+    JSON.stringify(entries()),
+    /private|installationId|historyToken|password|"(key|ticket)"/,
+  );
+  for (const client of [gateway, other, plugin]) await assert.rejects(client.activity(), /403/);
+  const fresh = await attach((await identity("second", "gateway")).identity);
+  assert.deepEqual(fresh.picture().jobs, gateway.picture().jobs);
+  assert.deepEqual(
+    gateway.picture().jobs,
+    jobs.map(({ attribution, ...job }) => ({ ...job, createdAt: attribution.createdAt })),
+  );
+  assert.doesNotMatch(
+    JSON.stringify(wire.map((f) => f.fromCore)),
+    /manager|analyst|reader|actor|createdBy|private|username/,
+  );
+  await accept(admin, "revokeKey", { keyId: worker.metadata.id });
+  assert.equal((await request(operator, "startJob", search)).type, "refused");
+});
+
+for (const mode of ["open", "normal"])
+  test(
+    mode + " restores stale pending and running Jobs across reconnect, restart and a fresh Run",
+    async (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+      const { admin, identity, attach, restart, desk } = await setup(t, mode);
+      const worker = { ...(await identity("worker")).identity, pluginJobTypes };
+      const plugin = await attach(worker);
+      await accept(admin, "startJob", monitor);
+      await accept(admin, "startJob", search);
+      await accept(plugin, "reportJob", report("J1", "running"));
+      await accept(plugin, "reportJob", report("J2", "cancelled"));
+      const offline = Promise.withResolvers();
+      admin.watchPlugin("P1", (p) => {
+        if (p.contact.status === "no") offline.resolve(admin.picture().jobs);
+      });
+      plugin.close();
+      assert.deepEqual(
+        (await offline.promise).map((j) => j.stale),
+        [true, false],
+      );
+      await accept(admin, "cancelJob", { jobId: "J1" });
+      await accept(admin, "startJob", search);
+      const disconnected = admin.picture().jobs;
+      assert.deepEqual((await accept(admin, "inspectRun")).inspection.unfinishedJobs, [
+        disconnected[0],
+        disconnected[2],
+      ]);
+      assert.deepEqual(
+        disconnected.map((j) => [j.execution.state, j.stale, j.execution.cancelRequested]),
+        [
+          ["running", true, true],
+          ["cancelled", false, false],
+          ["pending", true, false],
+        ],
+      );
+      const connected = disconnected.map((j) => ({ ...j, stale: false }));
+      const resumed = await attach(worker);
+      assert.deepEqual(resumed.picture().jobs, connected);
+      const lost = transition(resumed);
+      admin.close();
+      await restart();
+      assert.equal(await lost, "stale");
+      const owner = await desk();
+      assert.deepEqual(owner.picture().jobs, disconnected);
+      assert.deepEqual(owner.plugin("P1").pluginJobTypes, pluginJobTypes);
+      const changes = [];
+      resumed.watchJob("J1", (j) => changes.push(j));
+      const live = transition(resumed);
+      t.mock.timers.tick(1000);
+      assert.equal(await live, "live");
+      assert.deepEqual(changes, [connected[0]]);
+      assert.deepEqual(resumed.picture().jobs, connected);
+      await accept(resumed, "reportJob", report("J1", "cancelled"));
+      await accept(resumed, "reportJob", report("J3", "running"));
+      assert.equal((await accept(owner, "startJob", monitor)).jobId, "J4");
+      const ending = transition(resumed);
+      await accept(owner, "endRun", { run: owner.run });
+      assert.equal(await ending, "stale");
+      const next = transition(resumed);
+      t.mock.timers.tick(1000);
+      assert.equal(await next, "live");
+      assert.equal(resumed.picture().jobs, undefined);
+      assert.equal((await request(resumed, "reportJob", report("J3", "done"))).type, "refused");
+      assert.equal(
+        (await accept(await desk(), "startJob", { ...search, pluginId: "P2" })).jobId,
+        "J5",
+      );
+    },
+  );
+
+test("Core refuses malformed Job messages on the wire and keeps the assignment usable", async (t) => {
+  const { url } = await fixture(t).start();
+  const admin = await connect(url, { kind: "interface", name: "Desk", deviceId: "desk" });
+  t.after(admin.close);
+  const wire = new WebSocket(url.replace("https", "wss"));
+  t.after(() => wire.close());
+  await once(wire, "open");
+  const messages = on(wire, "message");
+  const next = async () => JSON.parse((await messages.next()).value[0].data);
+  wire.send(
+    JSON.stringify({
+      type: "connect",
+      version: 1,
+      kind: "plugin",
+      name: "Worker",
+      installationId: "local",
+      pluginJobTypes,
+    }),
+  );
+  assert.equal((await next()).session.id, "P1");
+  await accept(admin, "startJob", monitor);
+  assert.equal((await next()).records.jobs[0].execution.state, "pending");
+  for (const input of [
+    { type: "setJobTypes", pluginJobTypes: [] },
+    { type: "reorderJobs", jobs: ["J1"] },
+    { type: "reportJob", ...report("J1", "failed", " \t") },
+    { type: "reportJob", ...report("J1", "failed") },
+    { type: "reportJob", ...report("J1", "running"), cancelRequested: true },
+    { type: "reportJob", ...report("J1", "queued") },
+  ]) {
+    wire.send(JSON.stringify({ ...input, requestId: "bad" }));
+    const reply = await next();
+    assert.equal(reply.requestId, "bad");
+    assert.equal(reply.type, "refused");
+  }
+  wire.send(JSON.stringify({ type: "reportJob", requestId: "ok", ...report("J1", "cancelled") }));
+  assert.equal((await next()).records.jobs[0].execution.state, "cancelled");
+  assert.equal((await next()).type, "accepted");
 });

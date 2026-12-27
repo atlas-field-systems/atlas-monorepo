@@ -185,6 +185,22 @@ function view(
   return {
     gateways,
     plugins: records.plugins,
+    jobs: records.jobs?.map((job) => {
+      const { id, pluginId, type, target, options, execution, answer, resultCount, stale } = job;
+      const createdAt = "attribution" in job ? job.attribution.createdAt : job.createdAt;
+      return {
+        id,
+        pluginId,
+        type,
+        target,
+        options,
+        execution,
+        answer,
+        resultCount,
+        stale,
+        createdAt,
+      };
+    }),
     observations: records.observations,
     objects: records.objects?.map((file) => {
       const { id } = file;
@@ -260,6 +276,7 @@ export async function startCore(options: Options) {
           !records.assets.length &&
           !records.gateways.length &&
           !records.plugins?.length &&
+          !records.jobs?.length &&
           !records.observations?.length &&
           !records.objects?.length &&
           !records.features?.length &&
@@ -530,7 +547,13 @@ export async function startCore(options: Options) {
             key.run === state.run ? (key.registrationId ?? undefined) : undefined;
           identity =
             input.kind === "plugin"
-              ? { kind: "plugin", name: input.name, pluginId: registrationId, keyId }
+              ? {
+                  kind: "plugin",
+                  name: input.name,
+                  pluginId: registrationId,
+                  keyId,
+                  pluginJobTypes: input.pluginJobTypes,
+                }
               : {
                   type: "connect",
                   version,
@@ -551,6 +574,7 @@ export async function startCore(options: Options) {
               : { kind: "interface", name: input.name, id: input.deviceId, role: "admin" };
         }
         const result = state.identify(identity);
+        if (result === "invalid") return socket.close(1008, "Invalid Plugin Job declaration");
         if (result === "busy") return socket.close(4009, "Program still connected");
         if (result === "unknown") return socket.close(4004, "Unknown Gateway");
         session = result;

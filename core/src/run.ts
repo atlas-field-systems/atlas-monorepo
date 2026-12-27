@@ -257,7 +257,7 @@ export function openRun(
   const next = db.prepare(
     "INSERT INTO counters VALUES (?,1) ON CONFLICT(kind) DO UPDATE SET last=last+1 RETURNING last",
   );
-  function id(kind: "P" | "G" | "A" | "T" | "M" | "F") {
+  function id(kind: "J" | "P" | "G" | "A" | "T" | "M" | "F") {
     return kind + String(next.get(kind)!.last);
   }
 
@@ -281,6 +281,20 @@ export function openRun(
     pluginId,
     mayCommandAssets: auth ? auth.mayCommandAssets(pluginId) : openGrants.has(pluginId),
   });
+  type Job = Api["JobEvent"]["job"];
+  const jobs = new Map<string, Job>();
+  function unfinishedJob(job: Job) {
+    return job.execution.state === "pending" || job.execution.state === "running";
+  }
+  function pendingAndRunning(pluginId: string) {
+    return [...jobs.values()]
+      .filter((job) => job.pluginId === pluginId && unfinishedJob(job))
+      .map(liveJob);
+  }
+  function liveJob(job: Job) {
+    const stale = unfinishedJob(job) && plugins.get(job.pluginId)!.contact.status === "no";
+    return { ...job, stale };
+  }
   const plugins = new Map<string, NonNullable<Records["plugins"]>[number]>();
   db.exec(
     "CREATE TABLE IF NOT EXISTS installations(hash BLOB PRIMARY KEY, run TEXT NOT NULL, pluginId TEXT NOT NULL)",
@@ -336,6 +350,7 @@ export function openRun(
       activity.push(entry.type === "registered" ? structuredClone(entry) : entry);
     if (entry.type === "fileUploaded" && entry.source !== "core")
       assetSources.set(entry.object.id, entry.source);
+    if ("job" in entry) jobs.set(entry.job.id, entry.job);
     if ("object" in entry) objects.set(entry.object.id, entry.object);
     if ("feature" in entry) {
       const timeline = features.get(entry.feature.id) ?? [];
@@ -368,7 +383,7 @@ export function openRun(
           plugins.set(session.id, {
             id: session.id,
             name: session.name,
-            pluginJobTypes: [],
+            pluginJobTypes: entry.pluginJobTypes ?? [],
             contact: { status: "yes", lastContactAt: entry.decidedAt },
           });
         else plugins.get(session.id)!.contact.status = "no";
@@ -556,6 +571,7 @@ export function openRun(
       publish({
         gateways: [],
         assets: [],
+        jobs: session.kind === "plugin" ? pendingAndRunning(session.id) : undefined,
         plugins: session.kind === "plugin" ? [plugins.get(session.id)!] : undefined,
       });
     }
@@ -565,8 +581,14 @@ export function openRun(
       | Api["GatewayConnect"]
       | Api["InterfaceSession"]
       | Api["PluginConnect"]
-      | { kind: "plugin"; name: string; pluginId?: string; keyId: string },
-  ): Api["Session"] | "busy" | "unknown" {
+      | {
+          kind: "plugin";
+          name: string;
+          pluginId?: string;
+          keyId: string;
+          pluginJobTypes?: Api["PluginConnect"]["pluginJobTypes"];
+        },
+  ): Api["Session"] | "busy" | "unknown" | "invalid" {
     if (input.kind === "interface") {
       const actor = input;
       append({ type: "connected", actor, source: "core", decidedAt: now() });
@@ -574,6 +596,19 @@ export function openRun(
       return actor;
     }
     if (input.kind === "plugin") {
+      const { pluginJobTypes = [] } = input;
+      const types = new Set<string>();
+      for (const job of pluginJobTypes) {
+        if (!job.type.trim() || types.has(job.type)) return "invalid";
+        types.add(job.type);
+        const names = new Set<string>();
+        for (const option of job.options) {
+          if (!option.name.trim() || names.has(option.name)) return "invalid";
+          if (option.kind === "choice" && !option.choices.includes(option.default))
+            return "invalid";
+          names.add(option.name);
+        }
+      }
       const hash =
         "installationId" in input
           ? createHash("sha256").update(input.installationId).digest()
@@ -585,7 +620,7 @@ export function openRun(
           : input.pluginId;
       if (resume && plugins.get(resume)?.contact.status === "yes") return "busy";
       const actor = { kind: input.kind, name: input.name, id: resume ?? id("P") };
-      append({ type: "connected", actor, source: "core", decidedAt: now() });
+      append({ type: "connected", actor, source: "core", decidedAt: now(), pluginJobTypes });
       if ("keyId" in input) auth!.bind(input.keyId, run, actor.id);
       if (hash && !resume)
         db.prepare("INSERT OR REPLACE INTO installations VALUES(?,?,?)").run(hash, run, actor.id);
@@ -593,6 +628,7 @@ export function openRun(
         gateways: [],
         assets: [],
         plugins: [plugins.get(actor.id)!],
+        jobs: pendingAndRunning(actor.id),
         pluginControls: [control(actor.id)],
       });
       return actor;
@@ -631,6 +667,9 @@ export function openRun(
     return {
       run,
       warning: "Ending a Run cannot stop physical motion.",
+      ...(jobs.size && {
+        unfinishedJobs: structuredClone([...jobs.values()].filter(unfinishedJob).map(liveJob)),
+      }),
       unfinished: structuredClone([...tasks.values()].filter(unfinished)),
     };
   }
@@ -725,6 +764,17 @@ export function openRun(
     }
     return true;
   }
+  function matchesTarget(
+    kind: NonNullable<Api["PluginConnect"]["pluginJobTypes"]>[number]["target"],
+    target: Api["StartJobRequest"]["target"],
+  ) {
+    if (typeof target !== "string")
+      return kind === (target.type === "Point" ? "point" : "area") && validGeometry(target);
+    if (kind === "asset") return assets.has(target);
+    if (kind === "observation-thread") return threads.has(target);
+    const feature = features.get(target)?.at(-1)?.feature;
+    return kind === "geo-feature" && !!feature && !("deletedAt" in feature);
+  }
   function request(
     actor: Api["Session"],
     message: Exclude<
@@ -787,6 +837,71 @@ export function openRun(
       if (message.type === "command")
         refusedCommand(actor, message.assetId, message.action, reason, message.doItNow);
       return refuse(reason);
+    }
+    if (message.type === "startJob") {
+      if (actor.kind === "gateway") return refuse("Interface or Plugin required");
+      const { pluginId, jobType, target, options } = message;
+      if (actor.kind === "plugin" && actor.id === pluginId)
+        return refuse("Another Plugin required");
+      const plugin = plugins.get(pluginId);
+      if (!plugin || (auth && !auth.hasRegistration(pluginId)))
+        return refuse("Unknown or revoked Plugin");
+      const declaration = plugin.pluginJobTypes.find((item) => item.type === jobType);
+      if (!declaration) return refuse("Unknown Job type");
+      if (!matchesTarget(declaration.target, target)) return refuse("Invalid Job target");
+      if (Object.keys(options).length !== declaration.options.length)
+        return refuse("Expected all declared options");
+      for (const option of declaration.options) {
+        const value = options[option.name];
+        if (
+          !Object.hasOwn(options, option.name) ||
+          (option.kind === "number"
+            ? typeof value !== "number"
+            : typeof value !== "string" ||
+              (option.kind === "choice" && !option.choices.includes(value)))
+        )
+          return refuse("Invalid Job option " + option.name);
+      }
+      const decidedAt = now();
+      const job: Job = {
+        id: id("J"),
+        pluginId,
+        type: jobType,
+        target,
+        options,
+        attribution: { createdBy: credit(actor), createdAt: decidedAt },
+        execution: { state: "pending", eventTime: decidedAt, cancelRequested: false },
+        resultCount: 0,
+      };
+      append({ type: "jobStarted", source: "core", actor, decidedAt, job });
+      publish({ gateways: [], assets: [], jobs: [liveJob(job)] });
+      return { type: "accepted", requestId, jobId: job.id };
+    }
+    if (message.type === "cancelJob" || message.type === "reportJob") {
+      const { jobId } = message;
+      const previous = jobs.get(jobId);
+      if (!previous) return refuse("Unknown Job");
+      const { execution } = previous;
+      if (!unfinishedJob(previous)) return refuse("Job already finished");
+      let job: Job;
+      if (message.type === "cancelJob") {
+        if (actor.kind === "gateway" || (actor.kind === "plugin" && actor.id === previous.pluginId))
+          return refuse("Operator or another Plugin required");
+        if (execution.cancelRequested) return refuse("Cancellation already requested");
+        job = { ...previous, execution: { ...execution, cancelRequested: true } };
+        append({ type: "jobCancelRequested", source: "core", actor, decidedAt: now(), job });
+      } else {
+        if (actor.kind !== "plugin" || actor.id !== previous.pluginId)
+          return refuse("Assigned Plugin required");
+        if (message.state === "done" && execution.state !== "running")
+          return refuse("Report running before done");
+        const { type, requestId, jobId, ...update } = message;
+        const cancelRequested = update.state === "running" && execution.cancelRequested;
+        job = { ...previous, execution: { ...update, cancelRequested } };
+        append({ type: "jobReported", source: actor.id, actor, receivedAt: now(), job });
+      }
+      publish({ gateways: [], assets: [], jobs: [liveJob(job)] });
+      return { type: "accepted", requestId, jobId };
     }
     if (message.type === "replaceFileNote" || message.type === "deleteFile") {
       if (actor.kind === "gateway") return refuse("Interface or Plugin required");
@@ -1288,6 +1403,7 @@ export function openRun(
         features: Array.from(features.values(), (events) => events.at(-1)!.feature),
       }),
       ...(threads.size && { observations: Array.from(threads.values(), (t) => t.latest) }),
+      ...(jobs.size && { jobs: Array.from(jobs.values(), liveJob) }),
       ...(plugins.size && {
         plugins: [...plugins.values()],
         pluginControls: [...plugins.keys()].map(control),

@@ -110,7 +110,8 @@ export type Outage = ActivityRange & { count: number; durationMs: number };
 export type Status = "live" | "stale" | "closed";
 type Identity =
   | Omit<Api["InterfaceConnect"], "version" | "type">
-  | Omit<Api["KeyConnect"], "version" | "type">
+  | Omit<Api["GatewayKeyConnect"], "version" | "type">
+  | Omit<Api["PluginKeyConnect"], "version" | "type">
   | Omit<Api["PluginConnect"], "version" | "type">
   | Omit<Api["GatewayConnect"], "version" | "type">
   | { kind: "interface"; name: string; token: string };
@@ -207,6 +208,9 @@ async function open(
   type Plugin = NonNullable<Records["plugins"]>[number];
   const controls = new Map<string, Api["PluginControl"]>();
   const controlsChanged = watches<Api["PluginControl"]>();
+  const jobs = new Map<string, Api["JobRecord"]>();
+  const assignedJobs = new Set<(job: Api["AttributedJob"]) => void>();
+  const jobsChanged = watches<Api["JobRecord"]>();
   const plugins = new Map<string, Plugin>();
   const pluginsChanged = watches<Plugin>();
   const gateways = new Map<string, GatewayRecord>();
@@ -229,6 +233,7 @@ async function open(
     for (const task of records.tasks ?? []) tasks.set(task.id, task);
     for (const asset of records.assets) assets.set(asset.id, asset);
     for (const control of records.pluginControls ?? []) controls.set(control.pluginId, control);
+    for (const job of records.jobs ?? []) jobs.set(job.id, job);
     for (const plugin of records.plugins ?? []) plugins.set(plugin.id, plugin);
     for (const gateway of records.gateways) gateways.set(gateway.id, gateway);
     for (const sighting of records.observations ?? []) {
@@ -240,6 +245,15 @@ async function open(
     for (const task of records.tasks ?? []) tasksChanged.notify(task.id, task);
     for (const control of records.pluginControls ?? [])
       controlsChanged.notify(control.pluginId, control);
+    for (const job of records.jobs ?? []) {
+      jobsChanged.notify(job.id, job);
+      if (
+        snapshot.session.kind === "plugin" &&
+        job.pluginId === snapshot.session.id &&
+        "attribution" in job
+      )
+        for (const listener of assignedJobs) listener(job);
+    }
     for (const plugin of records.plugins ?? []) pluginsChanged.notify(plugin.id, plugin);
     for (const gateway of records.gateways) gatewaysChanged.notify(gateway.id, gateway);
     for (const asset of records.assets) assetsChanged.notify(asset.id, asset);
@@ -324,6 +338,8 @@ async function open(
         );
       };
       peer.onclose = (event) => {
+        if (!initialized && identity.kind === "plugin" && event.code === 1008)
+          return fail(new ValidationError(event.reason || "Invalid Plugin registration"));
         if (token && event.code === 4001) forget(url, token);
         fail(
           event.code === 4001 && "key" in identity
@@ -399,6 +415,13 @@ async function open(
         )
           return fail(new ValidationError("Unexpected feature view"));
         if (
+          (message.type === "snapshot" || message.type === "update") &&
+          message.records.jobs?.some(
+            (job) => "attribution" in job !== (identity.kind !== "gateway"),
+          )
+        )
+          return fail(new ValidationError("Unexpected Job view"));
+        if (
           (isKeyCreated(message) || isKeyList(message)) &&
           (snapshot.session.kind !== "interface" ||
             snapshot.session.role !== "admin" ||
@@ -467,6 +490,7 @@ async function open(
             assets.clear();
             gateways.clear();
             plugins.clear();
+            jobs.clear();
             controls.clear();
             status = "live";
             apply(message.records);
@@ -611,6 +635,7 @@ async function open(
       ...(features.size && { features: [...features.values()] }),
       ...(observations.size && { observations: [...observations.values()] }),
       ...(controls.size && { pluginControls: [...controls.values()] }),
+      ...(jobs.size && { jobs: [...jobs.values()] }),
       ...(plugins.size && { plugins: [...plugins.values()] }),
       gateways: [...gateways.values()],
       assets: [...assets.values()],
@@ -690,6 +715,12 @@ async function open(
     plugin: (id: string) => plugins.get(id),
     mayCommandAssets: (id: string) => controls.get(id)?.mayCommandAssets,
     watchPluginControl: controlsChanged.watch,
+    job: (id: string) => jobs.get(id),
+    watchJob: jobsChanged.watch,
+    watchAssignedJobs(callback: (job: Api["AttributedJob"]) => void) {
+      assignedJobs.add(callback);
+      return () => assignedJobs.delete(callback);
+    },
     watchPlugin: pluginsChanged.watch,
     watchGateway: gatewaysChanged.watch,
     watchManagement(callback: (message: Api["Management"]) => void) {

@@ -138,4 +138,4 @@ export async function inspect() {
   };
 }
 
-export { login, resume, logout } from "@atlas-field-systems/client";
+export { connect, login, resume, logout } from "@atlas-field-systems/client";

@@ -384,3 +384,32 @@ await admin.request({
 ```
 
 Set the value to `false` to withdraw it. Admins and the affected Plugin can read `mayCommandAssets(id)` and subscribe with `watchPluginControl(id, callback)`. The watch receives the Plugin ID and current boolean together. Core checks the permission on every control request.
+
+## Plugin Jobs
+
+Pass [Job declarations](../../protocol/examples/plugin.json) as `pluginJobTypes` when connecting a Plugin. Read the initial snapshot and watch assignments without knowing their IDs. The watch also receives restored records after reconnect. Check the state and cancellation request before resuming work.
+
+```js
+const worker = await connect(url, { kind: "plugin", name: "Search", key, pluginJobTypes });
+worker.watchAssignedJobs(handleJob);
+for (const job of worker.picture().jobs ?? []) {
+  if (job.pluginId === worker.session.id) handleJob(job);
+}
+```
+
+Operators, Admins and other Plugins can request work and ask it to stop. Use the current Plugin ID and the complete options from its declaration. For the ongoing point example, the options object is empty.
+
+```js
+const reply = await desk.request({
+  type: "startJob", requestId: "monitor", pluginId, jobType: "watch-entrance",
+  target: { type: "Point", coordinates: [-77.038, 38.897] }, options: {},
+});
+if (reply.type === "accepted" && "jobId" in reply) {
+  const { jobId } = reply;
+  show(desk.job(jobId));
+  desk.watchJob(jobId, show);
+  await desk.request({ type: "cancelJob", requestId: "stop", jobId });
+}
+```
+
+Only the assigned Plugin confirms execution. Send `worker.request({ type: "reportJob", requestId, jobId, state, eventTime })` with a UTC millisecond timestamp. Report running before done. A Plugin can also report cancelled or failed directly from pending. Include a nonblank `reason` for failure. See [Core's Job rules](../../core/README.md#plugin-jobs).

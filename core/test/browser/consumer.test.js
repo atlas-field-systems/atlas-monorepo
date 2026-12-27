@@ -1,3 +1,4 @@
+import worker from "../../../protocol/examples/plugin.json" with { type: "json" };
 import sightings from "../../../protocol/examples/observations.json" with { type: "json" };
 import { createServer } from "node:https";
 import { once } from "node:events";
@@ -446,4 +447,82 @@ test("A sandboxed tab reloads the same session, reconnects with a new ticket, an
     page.evaluate(() => consumer.resume(window.coreUrl, "Browser")),
     /Sign in required/,
   );
+});
+
+test("With zero Assets a sandboxed browser and Plugin agree from request through confirmed stop", async (t) => {
+  const { start, data, tls } = fixture(t);
+  const { page, bundle } = await browserConsumer(t, data);
+  const site = createServer(tls, (_, res) => res.end("<!doctype html><title>Jobs</title>"));
+  site.listen(0, "127.0.0.1");
+  await once(site, "listening");
+  t.after(() => site.close());
+  const localInterface = "https://127.0.0.1:" + site.address().port;
+  const { url } = await start(true, { localInterface });
+  const plugin = await connect(url, {
+    kind: "plugin",
+    name: worker.name,
+    installationId: "search",
+    pluginJobTypes: worker.pluginJobTypes,
+  });
+  t.after(plugin.close);
+  await page.goto(localInterface);
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.clock.install({ time: new Date("2026-12-25T10:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-12-25T10:00:01Z"));
+  const changes = [];
+  const assigned = Promise.withResolvers();
+  plugin.watchAssignedJobs((job) => {
+    changes.push(job);
+    assigned.resolve(job);
+  });
+  const first = await page.evaluate(async (url) => {
+    window.desk = await consumer.connect(url, {
+      kind: "interface",
+      name: "Browser",
+      deviceId: "chrome",
+    });
+    const monitor = desk.plugin("P1").pluginJobTypes.find((type) => type.mode === "ongoing");
+    window.changes = [];
+    desk.watchJob("J1", (job) => changes.push(job));
+    const reply = await desk.request({
+      type: "startJob",
+      requestId: "start",
+      pluginId: "P1",
+      jobType: monitor.type,
+      target: { type: "Point", coordinates: [0, 1] },
+      options: {},
+    });
+    return { assets: desk.picture().assets, job: desk.job(reply.jobId) };
+  }, url);
+  assert.deepEqual(first.assets, []);
+  assert.equal(first.job.attribution.createdBy, "chrome");
+  const { id } = await assigned.promise;
+  assert.deepEqual(plugin.picture().assets, []);
+  const send = async (state) => {
+    const reply = await plugin.request({
+      type: "reportJob",
+      requestId: state,
+      jobId: id,
+      state,
+      eventTime: "2026-12-25T10:03:00.000Z",
+    });
+    assert.equal(reply.type, "accepted");
+  };
+  await send("running");
+  const stop = await page.evaluate(async () => {
+    await desk.request({ type: "cancelJob", requestId: "stop", jobId: "J1" });
+    window.finished = new Promise((resolve) =>
+      desk.watchJob("J1", (job) => {
+        if (job.execution.state === "cancelled") resolve(changes);
+      }),
+    );
+    return desk.job("J1").execution;
+  });
+  assert.equal(stop.state, "running");
+  assert.equal(stop.cancelRequested, true);
+  await send("cancelled");
+  assert.equal(changes.length, 4);
+  assert.deepEqual(await page.evaluate(() => window.finished), changes);
+  assert.deepEqual(first.job, changes[0]);
+  await page.evaluate(() => desk.close());
 });
