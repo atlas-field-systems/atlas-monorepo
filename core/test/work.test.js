@@ -182,8 +182,13 @@ test("Core records refusals alongside accepted work without spending IDs or chan
     history.slice(1, -1),
     entries()
       .filter((e) => e.type === "commandRefused" && e.assetId === "A1")
-      .map(({ action, reason, decidedAt }) => ({ type: "refused", action, reason, decidedAt })),
+      .map(({ action, reason, decidedAt, actor }) => ({
+        type: "refused", action, reason, decidedAt,
+        ...(actor.kind === "interface" && { requestedBy: deskId.deviceId }),
+      })),
   );
+  for (const decision of await north.workHistory("A1"))
+    assert.equal(decision.requestedBy, undefined);
   assert.deepEqual(await desk.assetAt("A1", history[2].decidedAt), before.assets[0]);
   assert.equal((await desk.workHistory(assetId))[0].action.command, "return-home");
 });

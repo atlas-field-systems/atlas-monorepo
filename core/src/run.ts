@@ -502,12 +502,7 @@ export function openRun(
         reason,
         decidedAt,
         doItNow,
-        requestedBy:
-          entry.actor.kind === "plugin"
-            ? entry.actor.id
-            : entry.actor.kind === "interface"
-              ? entry.actor.username
-              : undefined,
+        requestedBy: entry.actor.kind === "gateway" ? undefined : credit(entry.actor),
       });
     }
     if (entry.type === "registered") {
