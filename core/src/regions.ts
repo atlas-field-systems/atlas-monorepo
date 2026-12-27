@@ -105,6 +105,7 @@ export function regionFor(location: Location): Region | undefined {
   if (margin === 180) {
     const rings = [arc(outer)];
     if (inner > 0) rings.push(arc(inner).reverse());
+    for (const ring of rings) ring[ring.length - 1] = ring[0];
     return {
       height: "ground",
       outline: { type: "Polygon", coordinates: rings as Region["outline"]["coordinates"] },

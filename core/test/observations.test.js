@@ -639,3 +639,19 @@ test("Area margins shrink existing holes until collapse, including in history an
   );
   for (const s of live) assert.deepEqual(back.observation("A1", s.measurement.thread), s);
 });
+
+test("A range across the North Pole closes both rings and leaves the connection usable", async (t) => {
+  const { north } = await setup(t);
+  const location = {
+    form: "range",
+    origin: { latitude: 89.9999, longitude: 0 },
+    distance: 5000,
+    uncertainty: { distanceError: 0 },
+  };
+  const sighting = { ...first, sensor: "rf", location };
+  assert.equal((await north.request(report(sighting))).type, "accepted");
+  const rings = north.observation("A1", first.thread).region.outline.coordinates;
+  assert.equal(rings.length, 2);
+  for (const ring of rings) assert.deepEqual(ring.at(-1), ring[0]);
+  assert.equal((await north.request(report({ ...first, thread: 13 }))).type, "accepted");
+});
