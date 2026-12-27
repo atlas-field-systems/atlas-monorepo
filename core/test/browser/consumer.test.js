@@ -295,11 +295,14 @@ test("A sandboxed tab reloads the same session, reconnects with a new ticket, an
   const maps = await page.evaluate(async () => {
     const { tiles, terrain } = await desk.mapInfo();
     return desk.setMapProviders({
-      tiles: { provider: tiles.provider, key: "private map key" },
-      terrain: { provider: terrain.provider },
+      requestId: "maps",
+      selection: {
+        tiles: { provider: tiles.provider, key: "private map key" },
+        terrain: { provider: terrain.provider },
+      },
     });
   });
-  assert.deepEqual(maps.tiles, { provider: "openfreemap", keySet: true });
+  assert.deepEqual(maps.providers.tiles, { provider: "openfreemap", keySet: true });
   const failed = await page.evaluate(async () => {
     const stopped = Promise.withResolvers();
     desk.watchArea((area) => {

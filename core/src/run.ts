@@ -2,13 +2,7 @@ import { activeRun } from "./active.js";
 import { regionFor, terrainRegion, validGeometry, type HeightAt } from "./regions.js";
 import { createHash, randomUUID } from "node:crypto";
 import { access } from "./access.js";
-import {
-  writeFileSync,
-  appendFileSync,
-  mkdirSync,
-  renameSync,
-  readFileSync,
-} from "node:fs";
+import { writeFileSync, appendFileSync, mkdirSync, renameSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -1389,6 +1383,17 @@ export function openRun(
     },
     request,
     refusedCommand,
+    providersSelected(actor: Api["InterfaceSession"], { tiles, terrain }: Api["MapProviders"]) {
+      append({
+        type: "providersSelected",
+        source: "core",
+        actor,
+        decidedAt: now(),
+        tiles: tiles.provider,
+        terrain: terrain.provider,
+      });
+      publish({ gateways: [], assets: [] });
+    },
     get activityCount() {
       return activity.length;
     },

@@ -190,9 +190,12 @@ test("Installed Core permits maintenance only between Runs", async (t) => {
   assert.equal(resumed.task(taskId).execution.cancelRequested, true);
   assert.equal(resumed.picture().jobs[0].execution.cancelRequested, true);
   assert.deepEqual(inspection().unfinished, before.unfinished);
-  const providers = await resumed.setMapProviders({
-    tiles: { provider: "openfreemap", key: "hidden-map-key" },
-    terrain: { provider: "mapterhorn" },
+  const { providers } = await resumed.setMapProviders({
+    requestId: "maps",
+    selection: {
+      tiles: { provider: "openfreemap", key: "hidden-map-key" },
+      terrain: { provider: "mapterhorn" },
+    },
   });
   const cache = join(config.data, "maps/openfreemap/0/0");
   mkdirSync(cache, { recursive: true });

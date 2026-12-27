@@ -4,7 +4,8 @@ import {
   isGroundHeight,
   isMapInfo,
   isMapProviders,
-  isMapSelection,
+  isSetMapProviders,
+  isMapProvidersReply,
   isObjectId,
   isUpload,
   isUploadReply,
@@ -675,11 +676,12 @@ async function open(
       if (!isMapProviders(providers)) throw new ValidationError("Invalid providers");
       return providers;
     },
-    async setMapProviders(input: Api["MapSelection"]) {
-      if (!isMapSelection(input)) throw new ValidationError("Invalid provider selection");
-      const providers = await postRun("maps/providers", crypto.randomUUID(), JSON.stringify(input));
-      if (!isMapProviders(providers)) throw new ValidationError("Invalid providers");
-      return providers;
+    async setMapProviders(input: Api["SetMapProviders"]) {
+      if (!isSetMapProviders(input)) throw new ValidationError("Invalid provider selection");
+      const reply = await postRun("maps/providers", input.requestId, JSON.stringify(input));
+      if (!isMapProvidersReply(reply) || reply.requestId !== input.requestId)
+        throw new ValidationError("Invalid provider reply");
+      return reply;
     },
     async download(objectId: string) {
       if (!isObjectId(objectId)) throw new ValidationError("Invalid Object ID");

@@ -80,6 +80,43 @@
         }
       }
     },
+    "SetMapProviders": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requestId", "selection"],
+      "properties": {
+        "requestId": { "$ref": "#/$defs/RequestId" },
+        "selection": { "$ref": "#/$defs/MapSelection" }
+      }
+    },
+    "MapProvidersReply": {
+      "oneOf": [
+        { "$ref": "#/$defs/Refused" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "requestId", "providers"],
+          "properties": {
+            "type": { "const": "accepted" },
+            "requestId": { "$ref": "#/$defs/RequestId" },
+            "providers": { "$ref": "#/$defs/MapProviders" }
+          }
+        }
+      ]
+    },
+    "ProvidersSelected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "decidedAt", "tiles", "terrain"],
+      "properties": {
+        "type": { "const": "providersSelected" },
+        "source": { "const": "core" },
+        "actor": { "$ref": "#/$defs/InterfaceSession" },
+        "decidedAt": { "$ref": "#/$defs/Instant" },
+        "tiles": { "$ref": "#/$defs/MapSelection/properties/tiles/properties/provider" },
+        "terrain": { "$ref": "#/$defs/MapSelection/properties/terrain/properties/provider" }
+      }
+    },
     "MapSelection": {
       "type": "object",
       "additionalProperties": false,
@@ -930,6 +967,7 @@
     },
     "Entry": {
       "oneOf": [
+        { "$ref": "#/$defs/ProvidersSelected" },
         { "$ref": "#/$defs/AreaSelected" },
         { "$ref": "#/$defs/AreaUpdate" },
         {
@@ -2621,6 +2659,7 @@
     },
     "ActivityEvent": {
       "oneOf": [
+        { "$ref": "#/$defs/ProvidersSelected" },
         { "$ref": "#/$defs/AreaSelected" },
         {
           "$ref": "#/$defs/AvailabilityReceived"

@@ -77,9 +77,11 @@ export function regionFor(location: Location): Region | undefined {
       if (holes.some((hole) => PointLocation.isInRing(ring[0], hole))) rings.push(ring);
     }
     const outline = rings.map((ring) =>
-      ring.reverse().map(({ x, y }) =>
-        offset({ longitude, latitude }, Math.atan2(x, y) / radians, Math.hypot(x, y)),
-      ),
+      ring
+        .reverse()
+        .map(({ x, y }) =>
+          offset({ longitude, latitude }, Math.atan2(x, y) / radians, Math.hypot(x, y)),
+        ),
     );
     return {
       height: vertical,

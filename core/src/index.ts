@@ -11,7 +11,8 @@ import { WebSocketServer, WebSocket } from "ws";
 import {
   version,
   isActivity,
-  isMapSelection,
+  isSetMapProviders,
+  isMapProvidersReply,
   isMapInfo,
   isMapProviders,
   isGroundHeight,
@@ -395,20 +396,35 @@ export async function startCore(options: Options) {
       const input: unknown = await new Response(Readable.toWeb(req) as ReadableStream)
         .json()
         .catch(() => null);
-      const actor = ready.get(peer);
       if (
-        actor?.kind !== "interface" ||
-        actor.role !== "admin" ||
-        (state.auth && !state.auth.active(actor.id))
+        !input ||
+        typeof input !== "object" ||
+        !("requestId" in input) ||
+        !isRequestId(input.requestId)
       )
-        return res.writeHead(403).end();
-      if (!isMapSelection(input)) return res.writeHead(400).end();
+        return res.writeHead(400).end();
+      const actor = ready.get(peer);
+      if (!actor || peer.readyState !== WebSocket.OPEN) return res.writeHead(401).end();
+      const { requestId } = input;
+      const refuse = (reason: string) => ({ type: "refused", requestId, reason });
       try {
-        const result = maps.select(input);
-        if (!isMapProviders(result)) return res.writeHead(500).end();
+        let reply;
+        if (
+          actor.kind !== "interface" ||
+          actor.role !== "admin" ||
+          (state.auth && !state.auth.active(actor.id))
+        )
+          reply = refuse("Admin required");
+        else if (!isSetMapProviders(input)) reply = refuse("Invalid provider selection");
+        else {
+          const providers = maps.select(input.selection);
+          state.providersSelected(actor, providers);
+          reply = { type: "accepted", requestId, providers };
+        }
+        if (!isMapProvidersReply(reply)) return res.writeHead(500).end();
         return res
           .writeHead(200, { "Content-Type": "application/json" })
-          .end(JSON.stringify(result));
+          .end(JSON.stringify(reply));
       } catch {
         return res.writeHead(500).end();
       }

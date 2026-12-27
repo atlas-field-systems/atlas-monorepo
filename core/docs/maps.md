@@ -13,7 +13,7 @@ Use the [shared client](../../packages/atlas-client/README.md#maps-and-ground-he
 | GET `/terrain/{z}/{x}/{y}` | 512 × 512 Terrarium RGB PNG, `image/png`. Metres = R × 256 + G + B / 256 − 32768 |
 | GET `/height?latitude=47.4&longitude=8.5` | `GroundHeight`, e.g. `{"height":444.203125}` |
 | GET `/providers` | Admin only. `MapProviders` with each provider ID and `keySet` |
-| POST `/providers` | Admin only. Send `MapSelection` and receive `MapProviders` |
+| POST `/providers` | Admin only. Send `SetMapProviders` and receive a matching acceptance or refusal. Interface activity and the Run log record the actor, decision time and provider IDs without keys or key status. |
 
 XYZ uses Web Mercator with a northwest origin. Invalid coordinates return 400. An absent regional tile above zoom 12 returns 404. Core retains this coverage result to find the same parent tile offline. The two installed adapters are keyless. Optional provider keys stay in Core's owner-only `providers.json`, outside Run archives, logs and client responses.
 

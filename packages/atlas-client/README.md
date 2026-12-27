@@ -450,12 +450,15 @@ const surface = await client.terrainTile(18, 137261, 91774);
 const metres = await client.heightAt({ latitude: 47.4, longitude: 8.5 });
 ```
 
-Admins use `await client.mapProviders()` to read the selected provider IDs and each one's `keySet` boolean. The following call returns the same shape. Omit a key to retain it, send a string to replace it or send `null` to clear it. Both available providers work without keys.
+Admins use `await client.mapProviders()` to read the selected provider IDs and each one's `keySet` boolean. An accepted write returns that view in `providers`. A refusal gives a reason. Both echo your request ID. Omit a key to retain it, send a string to replace it or send `null` to clear it. Both available providers work without keys.
 
 ```js
 await client.setMapProviders({
-  tiles: { provider: "openfreemap" },
-  terrain: { provider: "mapterhorn" },
+  requestId: "maps",
+  selection: {
+    tiles: { provider: "openfreemap" },
+    terrain: { provider: "mapterhorn" },
+  },
 });
 ```
 

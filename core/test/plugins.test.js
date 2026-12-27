@@ -558,7 +558,7 @@ test("Only the worker confirms concurrent execution, direct failure, cancellatio
   assert.equal(jobs[2].execution.reason, "No imagery");
   const events = entries().filter((e) => e.job);
   events.sort((a, b) => {
-    const time = (e) => e.type === "jobReported" ? e.job.execution.eventTime : e.decidedAt;
+    const time = (e) => (e.type === "jobReported" ? e.job.execution.eventTime : e.decidedAt);
     return time(a).localeCompare(time(b));
   });
   assert.deepEqual(

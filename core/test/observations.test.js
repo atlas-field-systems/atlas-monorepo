@@ -604,10 +604,23 @@ test("Terrain for a superseded measurement cannot change its same-time correctio
 
 test("Area margins shrink existing holes until collapse, including in history and replay", async (t) => {
   const { north, desk, f, open } = await setup(t);
-  const square = (a, b) => [[a,a], [b,a], [b,b], [a,b], [a,a]];
-  const geometry = { type: "Polygon", coordinates: [square(0, 0.01), square(0.004, 0.006).reverse()] };
+  const square = (a, b) => [
+    [a, a],
+    [b, a],
+    [b, b],
+    [a, b],
+    [a, a],
+  ];
+  const geometry = {
+    type: "Polygon",
+    coordinates: [square(0, 0.01), square(0.004, 0.006).reverse()],
+  };
   const live = [];
-  for (const [thread, boundaryError] of [[1, 0], [2, 10], [3, 120]]) {
+  for (const [thread, boundaryError] of [
+    [1, 0],
+    [2, 10],
+    [3, 120],
+  ]) {
     const location = { form: "area", geometry, uncertainty: { boundaryError } };
     assert.equal((await north.request(report({ ...first, thread, location }))).type, "accepted");
     const sighting = north.observation("A1", thread);
@@ -620,6 +633,9 @@ test("Area margins shrink existing holes until collapse, including in history an
   }
   north.close();
   desk.close();
-  const back = await open({ kind: "interface", name: "Desk", deviceId: "west" }, (await f.restart()).url);
+  const back = await open(
+    { kind: "interface", name: "Desk", deviceId: "west" },
+    (await f.restart()).url,
+  );
   for (const s of live) assert.deepEqual(back.observation("A1", s.measurement.thread), s);
 });

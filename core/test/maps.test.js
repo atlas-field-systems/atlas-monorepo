@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { readFileSync, readdirSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { connect, login, resume } from "@atlas-field-systems/client";
+import { connect, login, resume, ValidationError } from "@atlas-field-systems/client";
 import { fixture } from "./fixture.js";
 import sharp from "sharp";
 import { writeArrayBuffer } from "geotiff";
@@ -10,8 +10,11 @@ import examples from "../../protocol/examples/observations.json" with { type: "j
 
 const desk = { kind: "interface", deviceId: "west", name: "Desk" };
 const settings = {
-  tiles: { provider: "openfreemap", key: "private-key" },
-  terrain: { provider: "mapterhorn" },
+  requestId: "maps",
+  selection: {
+    tiles: { provider: "openfreemap", key: "private-key" },
+    terrain: { provider: "mapterhorn" },
+  },
 };
 test("Map credits are public to connections, provider keys and setup stay private across Runs", async (t) => {
   const f = fixture(t);
@@ -28,14 +31,28 @@ test("Map credits are public to connections, provider keys and setup stay privat
   assert.equal(info.terrain.credits[0].url, "https://mapterhorn.com/attribution");
   assert.doesNotMatch(JSON.stringify(info), /key/i);
   await assert.rejects(gateway.mapProviders(), /403/);
-  await assert.rejects(gateway.setMapProviders(settings), /403/);
+  assert.deepEqual(await gateway.setMapProviders(settings), {
+    type: "refused",
+    requestId: "maps",
+    reason: "Admin required",
+  });
   assert.equal((await admin.mapProviders()).tiles.keySet, false);
-  const saved = await admin.setMapProviders(settings);
+  const after = admin.activityCount;
+  const reply = await admin.setMapProviders(settings);
+  assert.equal(reply.type, "accepted");
+  assert.equal(reply.requestId, "maps");
+  const saved = reply.providers;
+  const [event] = await admin.activity({ run: admin.run, after, through: after + 1 });
+  assert.equal(event.type, "providersSelected");
+  assert.equal(event.actor.id, admin.session.id);
+  assert.ok(event.decidedAt);
+  assert.doesNotMatch(JSON.stringify(event), /key/i);
+  assert.equal(admin.activityCount, after + 1);
   assert.deepEqual(saved, {
     tiles: { provider: "openfreemap", keySet: true },
     terrain: { provider: "mapterhorn", keySet: false },
   });
-  await assert.rejects(admin.setMapProviders({ ...settings, tiles: { provider: "other" } }));
+  await assert.rejects(admin.setMapProviders({ ...settings, requestId: "" }), ValidationError);
   assert.equal(
     (await admin.request({ type: "endRun", run: admin.run, requestId: "end" })).type,
     "accepted",
@@ -50,8 +67,12 @@ test("Map credits are public to connections, provider keys and setup stay privat
   assert.notEqual(next.run, admin.run);
   assert.deepEqual(await next.mapProviders(), saved);
   assert.equal(
-    (await next.setMapProviders({ ...settings, tiles: { provider: "openfreemap", key: null } }))
-      .tiles.keySet,
+    (
+      await next.setMapProviders({
+        ...settings,
+        selection: { ...settings.selection, tiles: { provider: "openfreemap", key: null } },
+      })
+    ).providers.tiles.keySet,
     false,
   );
 });
@@ -274,7 +295,11 @@ test("Every authenticated role can read maps and terrain. Only Admins see key st
     }
     t.after(reader.close);
     await assert.rejects(reader.mapProviders(), /403/);
-    await assert.rejects(reader.setMapProviders(settings), /403/);
+    assert.deepEqual(await reader.setMapProviders(settings), {
+      type: "refused",
+      requestId: "maps",
+      reason: "Admin required",
+    });
     assert.doesNotMatch(JSON.stringify(await reader.mapInfo()), /key/i);
     assert.deepEqual(await reader.vectorTile(12, 904, 1572), vector);
     assert.equal((await reader.terrainTile(12, 904, 1572))[0], 137);

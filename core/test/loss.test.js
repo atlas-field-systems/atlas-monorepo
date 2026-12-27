@@ -148,6 +148,13 @@ test("Core and client each detect silence first for all roles in open and normal
           });
           if (client === gateway) {
             await Promise.all(outages);
+            await admin.setMapProviders({
+              requestId: "offline-maps",
+              selection: {
+                tiles: { provider: "openfreemap", key: "secret" },
+                terrain: { provider: "mapterhorn" },
+              },
+            });
             const result = await admin.request({
               type: "command",
               requestId: assetId,
@@ -169,6 +176,8 @@ test("Core and client each detect silence first for all roles in open and normal
           assert.deepEqual(client.session, session);
           if (client === user) {
             const missed = await client.activity(client.outage);
+            assert.ok(missed.some((e) => e.type === "providersSelected"));
+            assert.doesNotMatch(JSON.stringify(missed), /secret|keySet/);
             assert.equal(client.outage.count, missed.length);
             assert.ok(client.outage.durationMs >= 990);
             assert.ok(missed.some((e) => e.type === "connected" && e.actor.id === session.id));
