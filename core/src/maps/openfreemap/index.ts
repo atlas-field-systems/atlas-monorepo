@@ -14,6 +14,7 @@ export const tiles = {
 } as const;
 
 function validTile(bytes: Buffer) {
+  if (bytes.length === 0) return true;
   try {
     const reader = new PbfReader(bytes);
     const layers = Object.values(new VectorTile(reader).layers);

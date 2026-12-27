@@ -745,3 +745,26 @@ test("A successful HTML response cannot populate vector cache or finish an area"
   invalid = true;
   assert.deepEqual(await admin.vectorTile(0, 0, 0), vector);
 });
+
+test("OpenFreeMap counts zero-byte tiles toward readiness and serves them offline", async (t) => {
+  const f = fixture(t);
+  const serve = await provider();
+  const empty = new Uint8Array();
+  let tile = new Uint8Array([0x1a, 0x80]); // Truncated layer length.
+  const mapFetch = async (url) => (url.endsWith(".pbf") ? new Response(tile) : serve(url));
+  const { url } = await f.start(true, { mapFetch });
+  const admin = await connect(url, desk);
+  t.after(admin.close);
+  await assert.rejects(admin.vectorTile(0, 0, 0), /503/);
+  await selectArea(admin);
+  assert.equal((await untilArea(admin, "failed")).percent, 0);
+
+  tile = empty;
+  assert.deepEqual(await admin.vectorTile(0, 0, 0), empty);
+  await selectArea(admin);
+  assert.equal((await untilArea(admin, "ready")).percent, 100);
+  const offline = await connect((await f.restart()).url, desk);
+  t.after(offline.close);
+  assert.deepEqual(await offline.vectorTile(0, 0, 0), empty);
+  assert.deepEqual(await offline.vectorTile(14, 3618, 6290), empty);
+});
