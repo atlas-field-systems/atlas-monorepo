@@ -557,19 +557,20 @@ test("Only the worker confirms concurrent execution, direct failure, cancellatio
   assert.ok(jobs.every((j) => !j.execution.cancelRequested));
   assert.equal(jobs[2].execution.reason, "No imagery");
   const events = entries().filter((e) => e.job);
-  events.sort((a, b) => {
-    const time = (e) => (e.type === "jobReported" ? e.job.execution.eventTime : e.decidedAt);
-    return time(a).localeCompare(time(b));
-  });
+  // All reports here carry the same 11:01 event time, after the 10:00 decisions.
+  const chronological = [
+    ...events.filter((e) => e.type !== "jobReported"),
+    ...events.filter((e) => e.type === "jobReported"),
+  ];
   assert.deepEqual(
     (await observer.activity()).filter((e) => e.job),
-    events,
+    chronological,
   );
   assert.deepEqual(observer.picture().jobs, jobs);
   for (const client of [admin, operator])
     assert.deepEqual(
       (await client.activity()).filter((e) => e.job),
-      events,
+      chronological,
     );
   assert.deepEqual(
     events.filter((e) => e.type === "jobCancelRequested").map((e) => e.actor.id),
@@ -963,4 +964,23 @@ test("Core checks HTTPS credentials and refuses an invalid set without partial r
   wire.close();
   await closed;
   assert.equal((await post([])).status, 401);
+});
+
+test("Delayed Job reports appear in execution order inside a missed activity range", async (t) => {
+  const { admin, identity, attach } = await setup(t, "open");
+  const worker = await attach({ ...(await identity("worker")).identity, pluginJobTypes });
+  await accept(admin, "startJob", search);
+  await accept(admin, "startJob", search);
+  const after = admin.activityCount;
+  for (const [jobId, eventTime] of [
+    ["J2", "2026-12-25T10:00:06.000Z"],
+    ["J1", "2026-12-25T10:00:05.000Z"],
+  ])
+    await accept(worker, "reportJob", { jobId, state: "running", eventTime });
+  const events = await admin.activity({ run: admin.run, after, through: after + 2 });
+  assert.deepEqual(
+    events.map((e) => e.job.id),
+    ["J1", "J2"],
+  );
+  assert.ok(events[0].receivedAt > events[1].receivedAt);
 });
