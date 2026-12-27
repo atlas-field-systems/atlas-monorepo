@@ -1,8 +1,7 @@
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { version } from "@atlas-field-systems/api";
-import { docker, inspect, type Installation } from "./plugins.js";
+import { apiLabel, docker, inspect, type Installation } from "./plugins.js";
 
 export type Core = {
   container: string;
@@ -25,9 +24,15 @@ export function stop(plugin: Installation) {
   if (running(container)) docker(["stop", container]);
 }
 
+export function coreApi(container: string) {
+  return apiLabel(
+    docker(["container", "inspect", "-f", '{{index .Config.Labels "org.atlas.api"}}', container]),
+  );
+}
+
 export function start(core: Core, plugin: Installation) {
   const { api } = inspect(plugin.imageId);
-  if (api !== version || running(containerName(plugin))) return;
+  if (api !== coreApi(core.container) || running(containerName(plugin))) return;
   const ca = "/atlas/ca.pem";
   const open = core.mode === "open";
   if (!open && !plugin.key) return;

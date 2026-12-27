@@ -52,7 +52,7 @@ test("Installed Core permits maintenance only between Runs", async (t) => {
     }
     for (const ref of [image, worker?.image, releases?.image])
       if (ref && docker("images", "-q", ref)) docker("image", "rm", ref);
-    for (const id of worker?.ids ?? [])
+    for (const id of [...(worker?.ids ?? []), ...(releases?.ids ?? [])])
       if (docker("images", "-aq", "--no-trunc").includes(id)) docker("image", "rm", id);
     rmSync(root, { recursive: true, force: true });
   });
@@ -76,6 +76,7 @@ test("Installed Core permits maintenance only between Runs", async (t) => {
     "--address",
     "127.0.0.2",
   );
+  assert.equal(config.api, 1);
   setDefaultCACertificates([readFileSync(config.ca, "utf8")]);
   const url = "https://127.0.0.1:" + port;
   async function client(options) {
@@ -240,12 +241,25 @@ test("Installed Core permits maintenance only between Runs", async (t) => {
   concurrent.close();
   await end("--stop");
   releases.requests.length = 0;
+  releases.release(3);
   const pulled = await prompt(["update", "--json"], "");
   assert.equal(JSON.parse(pulled.stdout).running, false);
   assert.ok(releases.requests.some((path) => path.endsWith("/manifests/latest")));
   releases.requests.length = 0;
   assert.match(docker("inspect", "-f", "{{.Config.Labels.fixture}}", config.container), /^core-/);
   assert.notEqual(current(), original);
+  assert.equal(JSON.parse(pulled.stdout).api, 3);
+  assert.match(JSON.parse(pulled.stdout).plugins[0].warning, /Radar.*Core API 3.*update Plugin/);
+  assert.match(run(bin, "plugin", "list"), /Radar.*API 1.*Core API 3.*update Plugin/);
+  const mismatched = cli("start");
+  assert.equal(mismatched.running, true);
+  assert.ok(mismatched.plugins.every((p) => !p.running));
+  assert.match(
+    cli("plugin", "start", incompatible.id).warning,
+    /Future.*API 2.*Core API 3.*update Plugin/,
+  );
+  await end("--stop");
+  cli("update", "--image", image);
   const upgraded = current();
   assert.equal(cli("mode", "open").running, false);
   assert.equal(current(), upgraded);

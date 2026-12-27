@@ -59,16 +59,6 @@ test("Local Plugin installations follow Core and resume their own Jobs and threa
     cli(["plugin", "edit", first.id, "--json"], "\n3\nother\n"),
     /Invalid setting/,
   );
-  release(0);
-  assert.match((await cli(["plugin", "update", first.id])).stdout, /Radar.*API 0.*update Plugin/);
-  release(2);
-  const updated = await json("plugin", "update", first.id);
-  assert.equal(updated.api, 2);
-  assert.match(updated.warning, /Radar.*API 2.*Core.*1.*update Core/);
-  assert.deepEqual(updated.settings, saved.settings);
-  assert.notEqual(updated.imageId, first.imageId);
-  release(1);
-  assert.equal((await json("plugin", "update", first.id)).imageId, first.imageId);
   const container = "core-" + randomUUID();
   const folder = join(home, "fixture");
   mkdirSync(folder);
@@ -115,6 +105,8 @@ test("Local Plugin installations follow Core and resume their own Jobs and threa
       "create",
       "--name",
       container,
+      "--label",
+      "org.atlas.api=1",
       "--user",
       process.getuid() + ":" + process.getgid(),
       "--network",
@@ -133,6 +125,17 @@ test("Local Plugin installations follow Core and resume their own Jobs and threa
     );
   }
   prepare("open");
+  release(0);
+  assert.match((await cli(["plugin", "update", first.id])).stdout, /Radar.*API 0.*update Plugin/);
+  release(2);
+  const updated = await json("plugin", "update", first.id);
+  assert.equal(updated.api, 2);
+  assert.match(updated.warning, /Radar.*API 2.*Core.*1.*update Core/);
+  assert.deepEqual(updated.settings, saved.settings);
+  assert.notEqual(updated.imageId, first.imageId);
+  release(1);
+  assert.equal((await json("plugin", "update", first.id)).imageId, first.imageId);
+
   const name = (id) => "atlas-plugin-" + id;
   const a = name(first.id);
   names.unshift(a);

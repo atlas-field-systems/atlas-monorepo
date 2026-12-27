@@ -19,9 +19,7 @@ export type Installation = {
 export function inspect(image: string) {
   const info = JSON.parse(docker(["image", "inspect", "--format", "{{json .}}", "--", image]));
   const labels = info.Config.Labels;
-  const api = Number(labels?.["org.atlas.api"]);
-  if (!Number.isSafeInteger(api) || !/^\d+$/.test(labels["org.atlas.api"]))
-    throw Error("Expected an integer org.atlas.api label");
+  const api = apiLabel(labels?.["org.atlas.api"]);
   const fields: PluginOption[] = JSON.parse(labels["org.atlas.settings"] ?? "null");
   if (
     !Array.isArray(fields) ||
@@ -65,4 +63,11 @@ export async function configure(fields: PluginOption[], previous: Installation["
   } finally {
     lines.close();
   }
+}
+
+export function apiLabel(value: string) {
+  const api = Number(value);
+  if (!Number.isSafeInteger(api) || !/^\d+$/.test(value))
+    throw Error("Expected an integer org.atlas.api label");
+  return api;
 }

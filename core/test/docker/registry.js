@@ -65,7 +65,7 @@ export async function registry(t, folder, env, coreImage) {
       },
     ];
     const labels = coreImage
-      ? { ...base.config.Labels, fixture: repo }
+      ? { ...base.config.Labels, fixture: repo, "org.atlas.api": String(version) }
       : {
           fixture: repo,
           "org.atlas.api": String(version),

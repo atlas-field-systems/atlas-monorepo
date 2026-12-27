@@ -11,7 +11,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { isLogin } from "@atlas-field-systems/api";
 import { access } from "../access.js";
 import { createAuthority, machineCertificate } from "./certificates.js";
-import { docker } from "./plugins.js";
+import { apiLabel, docker } from "./plugins.js";
 import { running, type Core } from "./containers.js";
 
 export const setupOptions = {
@@ -65,6 +65,7 @@ export function setup(
   });
   const { login, output } = credentials(options.username ?? "admin", options["password-file"]);
   const image = options.image ?? "ghcr.io/atlas-field-systems/atlas-core";
+  const { api, imageId } = coreImage(image);
   const container = "atlas-core-" + randomUUID();
   const network = container + "-net";
   const mode: Core["mode"] = options.open ? "open" : "normal";
@@ -75,7 +76,7 @@ export function setup(
   if (!options.open) docker(["network", "create", network]);
   try {
     machineCertificate(config);
-    createContainer(config, image);
+    createContainer(config, imageId);
   } catch (error) {
     if (!options.open) docker(["network", "rm", network]);
     throw error;
@@ -87,13 +88,21 @@ export function setup(
   return {
     ...config,
     ...output,
+    api,
     message:
-      "Core installed at " +
+      "Core API " +
+      api +
+      " installed at " +
       data +
       "\nAdmin: " +
       output.username +
       (output.password ? "\nPassword: " + output.password : ""),
   };
+}
+
+function coreImage(image: string) {
+  const info = JSON.parse(docker(["image", "inspect", "-f", "{{json .}}", "--", image]));
+  return { api: apiLabel(info.Config.Labels?.["org.atlas.api"]), imageId: info.Id as string };
 }
 
 function createContainer(config: Core, image: string) {
@@ -132,6 +141,7 @@ export function betweenRuns(config: Core, container = config.container) {
 export function replaceCore(file: string, config: Core, mode: Core["mode"], update?: string) {
   const { container, network } = config;
   const image = update ?? docker(["inspect", "-f", "{{.Image}}", container]);
+  const { api, imageId } = coreImage(image);
   const next = { ...config, mode, image: update ?? config.image };
   const previous = container + "-previous";
   const addNetwork = config.mode === "open" && mode === "normal";
@@ -142,7 +152,7 @@ export function replaceCore(file: string, config: Core, mode: Core["mode"], upda
     betweenRuns(config, previous);
     if (addNetwork) docker(["network", "create", network]);
     try {
-      createContainer(next, image);
+      createContainer(next, imageId);
     } catch (error) {
       if (addNetwork) docker(["network", "rm", network]);
       throw error;
@@ -156,9 +166,10 @@ export function replaceCore(file: string, config: Core, mode: Core["mode"], upda
   if (config.mode === "normal" && mode === "open") docker(["network", "rm", network]);
   return {
     mode,
+    api,
     image,
     running: false,
-    message: "Core stopped. Mode: " + mode + ". Image: " + image,
+    message: "Core API " + api + " stopped. Mode: " + mode + ". Image: " + image,
   };
 }
 

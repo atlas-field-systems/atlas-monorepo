@@ -4,14 +4,14 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { setupOptions, setup, launch, recover, local, betweenRuns, replaceCore } from "./setup.js";
 import { machineCertificate } from "./certificates.js";
 import { createInterface } from "node:readline";
-import { version, isRunInspection, isProgramKey } from "@atlas-field-systems/api";
+import { isRunInspection, isProgramKey } from "@atlas-field-systems/api";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { configure, docker, inspect, type Installation } from "./plugins.js";
-import { start, stop, running, containerName, type Core } from "./containers.js";
+import { coreApi, start, stop, running, containerName, type Core } from "./containers.js";
 
 const home = resolve(process.env.ATLAS_HOME ?? join(homedir(), ".atlas"));
 const file = join(home, "plugins.json");
@@ -37,10 +37,10 @@ function credential(path?: string) {
 }
 
 function summary({ key, ...plugin }: Installation) {
-  const update = plugin.api > version ? "Core" : "Plugin";
+  const version = existsSync(configFile) ? coreApi(core().container) : undefined;
   const warning =
-    plugin.api !== version
-      ? `${plugin.settings.name} API ${plugin.api}, Core API ${version} - update ${update}`
+    version !== undefined && plugin.api !== version
+      ? `${plugin.settings.name} API ${plugin.api}, Core API ${version} - update ${plugin.api > version ? "Core" : "Plugin"}`
       : !key && existsSync(configFile) && core().mode === "normal"
         ? plugin.settings.name + " needs a Plugin API key"
         : undefined;
@@ -101,8 +101,10 @@ async function command() {
     const image = values.image ?? config.image;
     if (!image) throw Error("Supply --image NAME:TAG");
     if (!values.image) docker(["pull", "--", image]);
-    docker(["image", "inspect", "-f", "{{.Id}}", "--", image]);
-    return replaceCore(configFile, config, config.mode, image);
+    const result = replaceCore(configFile, config, config.mode, image);
+    const installed = plugins.map(summary);
+    const warnings = installed.map((p) => p.warning).filter(Boolean);
+    return { ...result, plugins: installed, message: [result.message, ...warnings].join("\n") };
   }
   if (group === "inspect-run" || group === "end-run") {
     const config = core();

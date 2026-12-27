@@ -60,7 +60,7 @@ atlas-core start
 
 - `update` pulls the saved Core image reference. For an offline update, use `atlas-core update --image NAME:TAG` with a trusted local Core build. That becomes the saved reference. Use matching API 1 CLI and Core builds. Core never checks for releases, downloads updates or restarts on its own. If a Run starts during a requested download, the CLI leaves the running container in place.
 - `mode open` keeps the installed image and binds only to loopback. After another End Run and stop, `atlas-core mode normal` restores login and the saved network address. Both commands leave Core stopped. The CLI checks the same active log that Core uses on restart. An ordinary stop keeps that log and blocks both changes.
-- Start checks enabled Plugins against API 1 and names incompatible installations. Open mode supplies the installation ID and keeps saved keys private. In normal mode a Plugin without a key stays stopped. Add its key with `atlas-core plugin edit ID --key-file PATH`, then use `atlas-core plugin start ID`.
+- Setup and update read the Core image’s `org.atlas.api` label. Start and Plugin commands compare against the installed container’s label and name incompatible Plugins and the component to update. Open mode supplies the installation ID and keeps saved keys private. In normal mode a Plugin without a key stays stopped. Add its key with `atlas-core plugin edit ID --key-file PATH`, then use `atlas-core plugin start ID`.
 - The next Run starts with fresh registrations and work. Accounts, keys, TLS trust, map settings and cached tiles persist. Closed logs and uploads stay together under `archives/<Run start>/` in the data directory.
 
 ## Trust and recovery
