@@ -25,6 +25,7 @@ import {
   isInstant,
   isConnect,
   isRequest,
+  isRequestId,
   isRunInspected,
   isManagementAccepted,
   isDevices,
@@ -116,9 +117,12 @@ export async function logout(url: string, token = savedSession(url)) {
   await post(url, "/logout", token);
   forget(url, token);
 }
-export async function resume(url: string, name: string, token = savedSession(url)) {
+type ConnectOptions = { onVersionMismatch?: (error: VersionError) => void; signal?: AbortSignal };
+export async function resume(
+  url: string, name: string, token = savedSession(url), options?: ConnectOptions,
+) {
   if (!token) throw new AuthenticationError("Sign in required");
-  return connect(url, { kind: "interface", name, token });
+  return connect(url, { kind: "interface", name, token }, options);
 }
 
 export type ActivityRange = { run: string; after: number; through: number };
@@ -134,7 +138,7 @@ type Identity =
 export async function connect(
   url: string,
   identity: Identity,
-  options: { onVersionMismatch?: (error: VersionError) => void; signal?: AbortSignal } = {},
+  options: ConnectOptions = {},
 ) {
   for (;;) {
     options.signal?.throwIfAborted();
@@ -193,7 +197,8 @@ async function open(
     "token" in identity
       ? { kind: identity.kind, name: identity.name, type: "connect", version }
       : { ...identity, type: "connect", version };
-  if (!token && !isConnect(hello)) throw new ValidationError("Invalid identification");
+  if (token ? !isRequestId(identity.name) : !isConnect(hello))
+    throw new ValidationError("Invalid identification");
   const endpoint = new URL(url);
   if (endpoint.protocol !== "https:") throw new ValidationError("HTTPS required");
   endpoint.protocol = "wss:";

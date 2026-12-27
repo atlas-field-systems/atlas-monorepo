@@ -693,3 +693,27 @@ test("Core rejecting a live ticket asks the Interface to sign in", async (t) => 
     (_, res) => res.end(JSON.stringify({ ticket: crypto.randomUUID() })));
   await assert.rejects(resume(url, "Desk", "token"), AuthenticationError);
 });
+
+test("Resume validates before obtaining a ticket and exposes cancellable version retries", async (t) => {
+  let tickets = 0;
+  const url = await controlled(t, (socket) => {
+    socket.send(JSON.stringify({ type: "versionMismatch", version: 2 }));
+  }, (_, res) => {
+    tickets++;
+    res.end(JSON.stringify({ ticket: crypto.randomUUID() }));
+  });
+  await assert.rejects(resume(url, "", "token"), ValidationError);
+  assert.equal(tickets, 0);
+  const controller = new AbortController();
+  const seen = [];
+  await assert.rejects(resume(url, "Desk", "token", {
+    signal: controller.signal,
+    onVersionMismatch(error) {
+      seen.push(error);
+      controller.abort(Error("Stopped"));
+    },
+  }), /Stopped/);
+  assert.equal(tickets, 1);
+  assert.ok(seen[0] instanceof VersionError);
+  assert.equal(seen[0].coreVersion, 2);
+});
