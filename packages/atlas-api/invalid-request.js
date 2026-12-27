@@ -15,7 +15,7 @@ export function invalidRequest(input) {
   const field = path.join(".") || input.type;
   if (
     additionalProperty &&
-    ["register", "availability"].includes(input.type) &&
+    ["register", "availability", "command", "selectArea"].includes(input.type) &&
     checks.isRequestId(additionalProperty)
   )
     return `Unknown ${field} field ${additionalProperty}`;
