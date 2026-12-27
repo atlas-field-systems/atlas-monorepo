@@ -133,7 +133,9 @@ Read `queueDiffers` inside an Asset watch to compare the current orders after ea
 
 Send another running update to change the reason. Report done, failed or cancelled for an Asset outcome. Failure requires a nonblank reason.
 
-Use `stateAt` for the Asset and its Tasks together, or `assetAt` for just the Asset. `workHistory` keeps the original accepted Task and lists reorders, raw queues and execution reports with their own timestamps. Only Interfaces receive creator and reorder requester IDs.
+Use `stateAt` for the Asset and its Tasks together, or `assetAt` for just the Asset. `workHistory` keeps the original accepted Task and lists reorders, raw queues and execution reports in event order with their original timestamps. Only Interfaces receive creator and reorder requester IDs.
+
+Watch the Asset for contact changes. When `asset.staleWork` is present, both queues are stale. Read `asset.staleWork.taskIds` for every unfinished Task, including any outside both queues. A displaced Task can still say `running` in its last execution. Use `asset.running?.taskId` to identify the current Task. Returning contact clears the marker without settling work.
 
 ## Cancel and replace work
 

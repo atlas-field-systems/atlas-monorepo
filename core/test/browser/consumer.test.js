@@ -9,7 +9,7 @@ import { connect } from "@atlas-field-systems/client";
 import { fixture } from "../fixture.js";
 
 test("A sandboxed browser follows late fixes, queue confirmation and atomic replacement", async (t) => {
-  const { start, data } = fixture(t);
+  const { start, data, advance } = fixture(t);
   const { url } = await start();
   const north = await connect(url, { kind: "gateway", name: "North" });
   t.after(north.close);
@@ -129,6 +129,7 @@ test("A sandboxed browser follows late fixes, queue confirmation and atomic repl
   north.watchAsset("A1", record);
   north.watchTask("T1", record);
   north.watchTask("T2", record);
+  advance(30000);
   const effectiveAt = "2026-12-25T10:00:30.000Z";
   const queue = { effectiveAt, taskIds: ["T2", "T1"] };
   assert.equal(
@@ -187,6 +188,28 @@ test("A sandboxed browser follows late fixes, queue confirmation and atomic repl
     ["chrome", "chrome", undefined],
   );
   assert.deepEqual(north.delivery("A1").cancellations, ["T1", "T2"]);
+  for (const [state, second] of [
+    ["done", 35],
+    ["running", 34],
+  ]) {
+    const update = { taskId: "T1", state, eventTime: `2026-12-25T10:00:${second}.000Z` };
+    const reply = await north.request({
+      type: "task",
+      assetId: "A1",
+      requestId: state,
+      reportId: state,
+      update,
+    });
+    assert.equal(reply.type, "accepted");
+  }
+  await north.request({ type: "contact", assetId: "A1", requestId: "loss", status: "no" });
+  const offline = await consumer.evaluate((view) => view.staleWork());
+  assert.deepEqual(offline.live, offline.historical);
+  assert.deepEqual(offline.live.staleWork, { queues: true, taskIds: ["T2", "T3"] });
+  assert.deepEqual(offline.live.queue, { effectiveAt, taskIds: ["T2"] });
+  assert.deepEqual(offline.live.wantedQueue, ["T2", "T3"]);
+  assert.equal(offline.tasks[0].execution.state, "done");
+  assert.equal(offline.tasks[0].cancellation.requestedBy, "chrome");
   await consumer.evaluate((view) => view.close());
   assert.deepEqual(result.initial.reports, [current]);
   assert.deepEqual(result.marker, result.initial);

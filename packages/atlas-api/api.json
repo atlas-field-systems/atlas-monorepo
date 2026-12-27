@@ -104,6 +104,72 @@
         }
       }
     },
+    "AssetRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "description",
+        "contact",
+        "catchingUp",
+        "availability",
+        "requestedSettings",
+        "reports",
+        "wantedQueue"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset/properties/id"
+        },
+        "name": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset/properties/name"
+        },
+        "description": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset/properties/description"
+        },
+        "contact": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset/properties/contact"
+        },
+        "catchingUp": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset/properties/catchingUp"
+        },
+        "availability": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset/properties/availability"
+        },
+        "requestedSettings": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset/properties/requestedSettings"
+        },
+        "reports": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset/properties/reports"
+        },
+        "wantedQueue": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset/properties/wantedQueue"
+        },
+        "queue": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset/properties/queue"
+        },
+        "running": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset/properties/running"
+        },
+        "staleWork": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "queues",
+            "taskIds"
+          ],
+          "properties": {
+            "queues": {
+              "const": true
+            },
+            "taskIds": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset/properties/wantedQueue"
+            }
+          }
+        }
+      }
+    },
     "Records": {
       "type": "object",
       "additionalProperties": false,
@@ -118,7 +184,7 @@
         "assets": {
           "type": "array",
           "items": {
-            "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset"
+            "$ref": "#/$defs/AssetRecord"
           }
         },
         "tasks": {
@@ -639,7 +705,7 @@
           "$ref": "#/$defs/Instant"
         },
         "asset": {
-          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset"
+          "$ref": "#/$defs/AssetRecord"
         },
         "tasks": {
           "$ref": "#/$defs/Records/properties/tasks"

@@ -10,7 +10,7 @@ import {
   invalidRequest,
   isServerMessage,
   type Api,
-  type Asset,
+  type AssetRecord as Asset,
   type GatewayRecord,
   type Records,
   type Reply,

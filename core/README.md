@@ -86,9 +86,9 @@ The [API schema](../packages/atlas-api/api.json) stays at version 1. The [work t
 - An open Run Interface sends a `ReorderRequest` with every wanted ID exactly once. The running Task stays first. Core records `Reordered` with the device and decision time. Only the wanted order changes.
 - Only the registering Gateway sends `QueueRequest` and `TaskRequest` for Tasks assigned to the Asset. They carry Protocol's ConfirmedQueue and TaskUpdate respectively. Core writes `QueueReceived` or `TaskReceived` with the Asset source, Gateway actor, raw report and receipt time. Report IDs stay in diagnostics. All three requests use the existing accepted and refused replies.
 - Queue membership advances only pending Tasks. Core publishes the Asset and all changed Tasks in one update. Running pins the head of both orders. A new execution report replaces the reason. Final outcomes remove work from both orders and leave the Task available for inspection.
-- `WorkHistory.decisions` includes the original pending Task, reorders and raw reports in acceptance order. The live order can differ from the raw order while keeping the queue's effective time. `AssetState.tasks` supplies each Task at the selected instant, omitted when empty. Both HTTPS routes limit creator and reorder requester IDs to live Interface authorization.
+- `WorkHistory.decisions` includes the original pending Task, reorders and raw reports in event order. The live order can differ from the raw order while keeping the queue's effective time. `AssetState.tasks` supplies each Task at the selected instant, omitted when empty. Both HTTPS routes limit creator and reorder requester IDs to live Interface authorization.
 
-Protocol's queue and execution records cover these reports directly. The API carries the source, receipt time and authorization separately. Reconciliation of out-of-order work reports follows in ticket 08.
+Protocol's queue and execution records cover these reports directly. The API carries the source, receipt time and authorization separately.
 
 ## Cancel and replace work
 
@@ -101,3 +101,12 @@ Protocol's queue and execution records cover these reports directly. The API car
 - Protocol's closed Task has only `execution.cancelRequested` for cancellation. It cannot carry the requester, request time or confirmer. The API uses Protocol components in `AttributedTask` and `OperationalTask`, adding cancellation details. The flag clears on outcome. Confirmation records Core, Gateway ID or Asset ID and the decision, receipt or Asset event time respectively. Gateway views omit creator and requester on both transports.
 
 [Client examples](../packages/atlas-client/README.md#cancel-and-replace-work) show how to inspect outstanding cancellations and distinguish delivery from visibility.
+
+## Reconcile delayed work
+
+The [work checks](test/work.test.js) compare live watches, new clients and HTTPS state across all 24 arrival orders of two starts, the second completion and an empty queue. The [browser check](test/browser/consumer.test.js) also receives an earlier start after completion.
+
+- Core rebuilds one Asset’s work from accepted requests and handoff decisions, then applies its reports in event order. The same calculation supplies historical state using only events through the selected instant. A Task first appears at creation, even if its reported outcome predates creation. A later cancellation request retains its attribution when an earlier outcome arrives.
+- The first accepted final outcome stands. A displaced Task keeps its last execution until its own outcome arrives. Only the Asset’s current `running` record pins a queue head. Before any queue report, the first start supplies the effective time. Once reports exist, the latest queue’s effective time survives changes to the displayed order.
+- The Run log retains acceptance order. `WorkHistory.decisions` sorts by original event, decision or receipt time with acceptance order breaking ties. Raw reports keep their times, reasons, orders and receipt times, including reports that leave the picture unchanged.
+- Protocol’s closed Asset and Task records have no field for stale work. [API version 1](../packages/atlas-api/api.json) uses `AssetRecord` in snapshots, updates and HTTPS state. It references Protocol Asset fields and adds optional `staleWork`. On loss of Asset or Gateway contact, `queues: true` covers both orders and `taskIds` lists all unfinished Tasks, including displaced work. Returning contact removes the marker. Registration and Run entry shapes stay unchanged.

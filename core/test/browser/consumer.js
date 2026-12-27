@@ -71,6 +71,19 @@ export async function inspect() {
     return desk.picture().tasks;
   }
   return {
+    async staleWork() {
+      if (!desk.asset("A1").staleWork)
+        await new Promise((resolve) => {
+          const stop = desk.watchAsset("A1", (asset) => {
+            if (asset.staleWork) {
+              stop();
+              resolve();
+            }
+          });
+        });
+      const { asset, tasks } = await desk.stateAt("A1", "2026-12-25T10:01:00.000Z");
+      return { live: desk.asset("A1"), historical: asset, tasks };
+    },
     async replace() {
       const reply = await desk.request({
         type: "command",

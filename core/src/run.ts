@@ -1,10 +1,11 @@
 import { appendFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   isEntry,
   type Api,
-  type Asset,
+  type AssetRecord as Asset,
   type AssetReport,
   type Availability,
   type GatewayRecord,
@@ -137,10 +138,87 @@ function applyQueue(asset: Asset, tasks: Map<string, Task>, queue: Api["QueueRec
   return changed;
 }
 
+type WorkReport = Api["TaskReceived"] | Api["QueueReceived"];
+type WorkChange =
+  | WorkReport
+  | Api["ConfirmedUnsent"]
+  | Api["CancelRequested"]
+  | Api["Reordered"]
+  | Api["TaskRequested"];
+
+type TimedWork = WorkChange | Api["WorkDecision"];
+
+function workTime(change: TimedWork) {
+  if (change.type === "task") return change.update.eventTime;
+  if (change.type === "queue") return change.queue.effectiveAt;
+  return "decidedAt" in change ? change.decidedAt : change.receivedAt;
+}
+
+function byEventTime(a: TimedWork, b: TimedWork) {
+  return workTime(a).localeCompare(workTime(b));
+}
+
+// Rebuild the requested order and cancellation evidence known at this instant.
+// Then overlay Asset reports in event order, including outcomes predating a request.
+function reconcile(asset: Asset, changes: WorkChange[], at?: string) {
+  const tasks = new Map<string, Task>();
+  const reports: WorkReport[] = [];
+  const outcomes = new Set<string>();
+  asset.wantedQueue = [];
+  delete asset.running;
+  delete asset.queue;
+  for (const change of changes) {
+    // Only the first accepted outcome is authoritative, even for historical reads.
+    if (change.type === "task" && change.update.state !== "running") {
+      if (outcomes.has(change.update.taskId)) continue;
+      outcomes.add(change.update.taskId);
+    }
+    if (at && workTime(change) > at) continue;
+    switch (change.type) {
+      case "taskRequested":
+        applyRequest(asset, tasks, change);
+        break;
+      case "cancelRequested":
+        applyCancellation(asset, tasks, change);
+        break;
+      case "confirmedUnsent":
+        confirmUnsent(asset, tasks, change);
+        break;
+      case "reordered":
+        asset.wantedQueue = [...change.wantedQueue];
+        break;
+      default:
+        reports.push(change);
+    }
+  }
+  for (const report of reports.sort(byEventTime)) {
+    if (report.type === "task") {
+      if (tasks.has(report.update.taskId)) applyTask(asset, tasks, report.update);
+    } else {
+      applyQueue(asset, tasks, {
+        ...report.queue,
+        taskIds: report.queue.taskIds.filter((id) => tasks.has(id)),
+      });
+    }
+  }
+  return tasks;
+}
+
+function markStale(asset: Asset, tasks: Map<string, Task>) {
+  if (asset.contact.status === "no") {
+    asset.staleWork = {
+      queues: true,
+      taskIds: [...tasks.values()]
+        .filter((task) => task.assetId === asset.id && unfinished(task))
+        .map((task) => task.id),
+    };
+  } else delete asset.staleWork;
+}
+
 export function openRun(
   data: string,
   clock: () => Date,
-  publish: (records: Records, lateReport?: Api["LateReport"]) => void,
+  send: (records: Records, lateReport?: Api["LateReport"]) => void,
 ) {
   const now = () => clock().toISOString();
   const run = now();
@@ -162,6 +240,7 @@ export function openRun(
     string,
     {
       registration: Api["AssetRegistered"];
+      work: WorkChange[];
       decisions: Api["WorkDecision"][];
       verdict: Asset["contact"];
       connections: (Api["Connected"] | Api["Disconnected"])[];
@@ -170,24 +249,22 @@ export function openRun(
         | Api["ContactReceived"]
         | Api["AvailabilityReceived"]
         | Api["SettingRequested"]
-        | Api["TaskReceived"]
-        | Api["QueueReceived"]
-        | Api["ConfirmedUnsent"]
-        | Api["CancelRequested"]
-        | Api["Reordered"]
-        | Api["TaskRequested"]
         | Api["Measured"]
       )[];
     }
   >();
   const assets = new Map<string, Asset>();
+  function publish(records: Records, lateReport?: Api["LateReport"]) {
+    for (const asset of records.assets) markStale(asset, tasks);
+    send(records, lateReport);
+  }
   function append(entry: Api["Entry"]) {
     if (!isEntry(entry)) throw Error("Invalid Run entry");
     appendFileSync(path, JSON.stringify(entry) + "\n");
     if (entry.type === "settingRequested") history.get(entry.assetId)!.changes.push(entry);
     if (entry.type === "task") {
       const timeline = history.get(entry.source)!;
-      timeline.changes.push(entry);
+      timeline.work.push(entry);
       timeline.decisions.push({
         type: entry.type,
         receivedAt: entry.receivedAt,
@@ -197,7 +274,7 @@ export function openRun(
     }
     if (entry.type === "queue") {
       const timeline = history.get(entry.source)!;
-      timeline.changes.push(entry);
+      timeline.work.push(entry);
       timeline.decisions.push({
         type: entry.type,
         receivedAt: entry.receivedAt,
@@ -207,7 +284,7 @@ export function openRun(
     }
     if (entry.type === "confirmedUnsent" || entry.type === "handedOff") {
       const timeline = history.get(entry.assetId)!;
-      if (entry.type === "confirmedUnsent") timeline.changes.push(entry);
+      if (entry.type === "confirmedUnsent") timeline.work.push(entry);
       else handedOff.add(entry.taskId);
       timeline.decisions.push({
         type: entry.type,
@@ -218,7 +295,7 @@ export function openRun(
     }
     if (entry.type === "cancelRequested") {
       const timeline = history.get(entry.assetId)!;
-      timeline.changes.push(entry);
+      timeline.work.push(entry);
       timeline.decisions.push({
         type: entry.type,
         decidedAt: entry.decidedAt,
@@ -228,7 +305,7 @@ export function openRun(
     }
     if (entry.type === "reordered") {
       const timeline = history.get(entry.assetId)!;
-      timeline.changes.push(entry);
+      timeline.work.push(entry);
       timeline.decisions.push({
         type: entry.type,
         decidedAt: entry.decidedAt,
@@ -238,7 +315,7 @@ export function openRun(
     }
     if (entry.type === "taskRequested") {
       const timeline = history.get(entry.task.assetId)!;
-      timeline.changes.push(entry);
+      timeline.work.push(entry);
       timeline.decisions.push({
         type: "accepted",
         decidedAt: entry.decidedAt,
@@ -253,6 +330,7 @@ export function openRun(
     if (entry.type === "registered")
       history.set(entry.asset.id, {
         registration: structuredClone(entry),
+        work: [],
         decisions: [],
         changes: [],
         verdict: entry.asset.contact,
@@ -511,10 +589,12 @@ export function openRun(
             : { ...origin, type: "task", update: message.update },
         );
         appendFileSync(join(data, "diagnostics.log"), JSON.stringify(trace) + "\n");
-        const changed =
-          message.type === "queue"
-            ? applyQueue(asset, tasks, message.queue)
-            : applyTask(asset, tasks, message.update);
+        const changed: Task[] = [];
+        for (const [id, task] of reconcile(asset, history.get(assetId)!.work)) {
+          if (isDeepStrictEqual(task, tasks.get(id))) continue;
+          tasks.set(id, task);
+          changed.push(task);
+        }
         publish({ gateways: [], assets: [asset], tasks: changed });
         return { type: "accepted", requestId };
       }
@@ -608,28 +688,11 @@ export function openRun(
     const timeline = history.get(assetId);
     if (!timeline || timeline.registration.decidedAt > at) return;
     const asset = structuredClone(timeline.registration.asset);
-    const past = new Map<string, Task>();
+    const past = reconcile(asset, timeline.work, at);
     for (const change of timeline.changes) {
       if (change.type === "settingRequested") {
         if (change.decidedAt <= at)
           asset.requestedSettings[change.setting.setting] = change.setting.value;
-      } else if (change.type === "confirmedUnsent") {
-        if (change.receivedAt <= at) confirmUnsent(asset, past, change);
-      } else if (change.type === "cancelRequested") {
-        if (change.decidedAt <= at) applyCancellation(asset, past, change);
-      } else if (change.type === "reordered") {
-        if (change.decidedAt <= at) asset.wantedQueue = [...change.wantedQueue];
-      } else if (change.type === "taskRequested") {
-        if (change.decidedAt <= at) applyRequest(asset, past, change);
-      } else if (change.type === "task") {
-        if (change.update.eventTime <= at && past.has(change.update.taskId))
-          applyTask(asset, past, change.update);
-      } else if (change.type === "queue") {
-        if (change.queue.effectiveAt <= at)
-          applyQueue(asset, past, {
-            ...change.queue,
-            taskIds: change.queue.taskIds.filter((id) => past.has(id)),
-          });
       } else if (change.type === "backlog") {
         if (change.receivedAt <= at)
           asset.catchingUp = change.gatewayPending || change.fieldlinkPending;
@@ -641,6 +704,7 @@ export function openRun(
     }
     const connection = timeline.connections.findLast((event) => event.decidedAt <= at);
     if (connection?.type === "disconnected") asset.contact = { status: "no" };
+    markStale(asset, past);
     return { run, at, asset, tasks: past.size ? [...past.values()] : undefined };
   }
   function trail(assetId: string) {
@@ -670,7 +734,7 @@ export function openRun(
     },
     request,
     refusedCommand,
-    workHistory: (assetId: string) => history.get(assetId)?.decisions,
+    workHistory: (assetId: string) => history.get(assetId)?.decisions.toSorted(byEventTime),
     trail,
     assetAt,
     records: () => ({
