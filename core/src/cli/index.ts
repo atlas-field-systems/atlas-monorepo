@@ -1,7 +1,16 @@
 #!/usr/bin/env node
 import { boot } from "./boot.js";
 import { execFileSync, spawnSync } from "node:child_process";
-import { setupOptions, setup, launch, recover, local, betweenRuns, replaceCore } from "./setup.js";
+import {
+  configureCore,
+  setupOptions,
+  setup,
+  launch,
+  recover,
+  local,
+  betweenRuns,
+  replaceCore,
+} from "./setup.js";
 import { machineCertificate } from "./certificates.js";
 import { createInterface } from "node:readline";
 import { isRunInspection, isProgramKey } from "@atlas-field-systems/api";
@@ -23,6 +32,8 @@ function argumentsForCommand() {
     allowPositionals: true,
     options: {
       ...setupOptions,
+      "clear-address": { type: "boolean" },
+      "clear-interfaces": { type: "boolean" },
       stop: { type: "boolean" },
       json: { type: "boolean" },
       "key-file": { type: "string" },
@@ -72,6 +83,24 @@ async function command() {
     return { message: docker(["--version"]) };
   }
   if (group === "boot") return boot(home, action);
+  if (group === "configure") {
+    const settings = [
+      "port",
+      "data",
+      "tls",
+      "address",
+      "interface",
+      "clear-address",
+      "clear-interfaces",
+    ];
+    if (
+      action ||
+      Object.keys(values).some((key) => key !== "json" && !settings.includes(key)) ||
+      !settings.some((key) => key in values)
+    )
+      throw Error("Expected Core settings only");
+    return configureCore(configFile, core(), values);
+  }
   if (group === "setup") return setup(home, values);
   if ((group === "add-admin" || group === "reset-password") && action)
     return recover(core(), group === "add-admin", action, values["password-file"]);

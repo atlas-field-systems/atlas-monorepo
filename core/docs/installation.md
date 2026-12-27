@@ -37,6 +37,20 @@ atlas-core stop
 - Start checks TLS and starts enabled [Plugins](../README.md#manage-local-plugin-installations). Stop preserves the Run and installation. Logs include stdout and stderr from Core and enabled Plugins, plus Core diagnostics. The CLI redacts saved Plugin keys. Docker removes Plugin containers when stopped. Keep secrets out of Plugin output.
 - Boot enable installs a systemd unit for one Core on the machine. It runs the same start and stop commands after Docker starts and before Docker shuts down. `atlas-core boot disable` disables future startup.
 
+## Change local settings
+
+Stop Core before editing settings. An active Run can resume afterward with the same accounts, keys, work and CA trust.
+
+```sh
+atlas-core stop
+atlas-core configure --port 9443 --data /srv/atlas/data --tls /srv/atlas/tls --interface https://localhost:8443 --address 192.168.1.20
+atlas-core start
+```
+
+Omitted settings stay unchanged. Repeated `--interface` values replace the local origin list. Use `--clear-interfaces` or `--clear-address` to remove local origins or the extra network address. Open mode stays on loopback.
+
+Choose new, separate directories for relocation. The CLI copies the data, including archives and cache, and machine credentials to the requested locations. Existing destinations are refused. The old copies remain private backups and receive no further updates. Start checks the machine certificate against the new address. Configuration keeps the installed image and mode and leaves Core stopped.
+
 ## Between Runs
 
 Run these commands locally as the installation owner. Inspection and confirmation use the owner-only Unix socket in the data directory. To inspect or end a Run after an ordinary stop, resume it with `atlas-core start` first.

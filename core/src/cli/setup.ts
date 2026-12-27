@@ -2,8 +2,8 @@ import { activeRun } from "../active.js";
 import { request } from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { cpSync, renameSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 import { isIPv4 } from "node:net";
 import { connect } from "node:tls";
 import { once } from "node:events";
@@ -34,6 +34,25 @@ export function credentials(username: string, file?: string) {
   return { login, output: { username: login.username, password: supplied ? undefined : password } };
 }
 
+function networkSettings(options: {
+  port?: string;
+  address?: string;
+  interface?: string[];
+  open?: boolean;
+}) {
+  const port = Number(options.port ?? 8443);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error("Invalid port");
+  const address = options.address;
+  if (address && (options.open || !isIPv4(address) || address === "0.0.0.0"))
+    throw Error("Network address requires normal mode and a specific IPv4 address");
+  const interfaces = (options.interface ?? []).map((value) => {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.origin !== value) throw Error("Expected HTTPS origin");
+    return value;
+  });
+  return { port, address, interfaces };
+}
+
 export function setup(
   home: string,
   options: {
@@ -53,16 +72,7 @@ export function setup(
   const tls = resolve(options.tls ?? join(home, "tls"));
   const database = join(data, "atlas.sqlite");
   if (existsSync(file) || existsSync(database)) throw Error("Core is already set up");
-  const port = Number(options.port ?? 8443);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error("Invalid port");
-  const address = options.address;
-  if (address && (options.open || !isIPv4(address) || address === "0.0.0.0"))
-    throw Error("Network address requires normal mode and a specific IPv4 address");
-  const interfaces = (options.interface ?? []).map((value) => {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || url.origin !== value) throw Error("Expected HTTPS origin");
-    return value;
-  });
+  const { port, address, interfaces } = networkSettings(options);
   const { login, output } = credentials(options.username ?? "admin", options["password-file"]);
   const image = options.image ?? "ghcr.io/atlas-field-systems/atlas-core";
   const { api, imageId } = coreImage(image);
@@ -138,21 +148,93 @@ export function betweenRuns(config: Core, container = config.container) {
     throw Error("End the active Run with atlas-core end-run --stop before maintenance");
 }
 
+export function configureCore(
+  file: string,
+  config: Core,
+  options: {
+    port?: string;
+    data?: string;
+    tls?: string;
+    address?: string;
+    interface?: string[];
+    "clear-address"?: boolean;
+    "clear-interfaces"?: boolean;
+  },
+) {
+  if (!config.data || !config.tls) throw Error("Expected CLI setup");
+  const stopped = (name: string) => {
+    if (running(name)) throw Error("Stop Core before configuring settings");
+  };
+  stopped(config.container);
+  const network = networkSettings({
+    port: options.port ?? String(config.port),
+    address: options["clear-address"] ? undefined : (options.address ?? config.address),
+    interface: options["clear-interfaces"] ? [] : (options.interface ?? config.interfaces),
+    open: config.mode === "open" && options.address !== undefined,
+  });
+  const data = resolve(options.data ?? config.data);
+  const tls = resolve(options.tls ?? config.tls);
+  const next = { ...config, ...network, data, tls };
+  const copies = [
+    [config.data, data],
+    [config.tls, tls],
+  ].filter(([from, to]) => from !== to);
+  for (const [, to] of copies) {
+    if (existsSync(to)) throw Error("Destination already exists: " + to);
+    if (
+      [config.data, config.tls, data, tls].some((path) => to.startsWith(path + sep)) ||
+      data === tls
+    )
+      throw Error("Use separate data and certificate directories");
+  }
+  const image = docker(["inspect", "-f", "{{.Image}}", config.container]);
+  return recreate(file, config, next, image, stopped, () => {
+    for (const [from, to] of copies) {
+      cpSync(from, to, {
+        recursive: true,
+        force: false,
+        errorOnExist: true,
+        filter: (file) => file !== join(from, "admin.sock"),
+      });
+    }
+  });
+}
+
 export function replaceCore(file: string, config: Core, mode: Core["mode"], update?: string) {
-  const { container, network } = config;
-  const image = update ?? docker(["inspect", "-f", "{{.Image}}", container]);
-  const { api, imageId } = coreImage(image);
+  const image = update ?? docker(["inspect", "-f", "{{.Image}}", config.container]);
   const next = { ...config, mode, image: update ?? config.image };
+  return recreate(file, config, next, image, (name) => betweenRuns(config, name));
+}
+
+function recreate(
+  file: string,
+  config: Core,
+  next: Core,
+  image: string,
+  check: (name: string) => void,
+  prepare?: () => void,
+) {
+  const { container, network, mode } = next;
+  const { api, imageId } = coreImage(image);
   const previous = container + "-previous";
   const addNetwork = config.mode === "open" && mode === "normal";
   // A start may have finished during the pull. Reserve the name before the final check.
-  betweenRuns(config);
+  check(container);
   docker(["rename", container, previous]);
   try {
-    betweenRuns(config, previous);
+    check(previous);
+    prepare?.();
     if (addNetwork) docker(["network", "create", network]);
     try {
+      const pending = file + ".tmp";
+      writeFileSync(pending, JSON.stringify(next), { mode: 0o600 });
       createContainer(next, imageId);
+      try {
+        renameSync(pending, file);
+      } catch (error) {
+        docker(["rm", container]);
+        throw error;
+      }
     } catch (error) {
       if (addNetwork) docker(["network", "rm", network]);
       throw error;
@@ -161,7 +243,6 @@ export function replaceCore(file: string, config: Core, mode: Core["mode"], upda
     docker(["rename", previous, container]);
     throw error;
   }
-  writeFileSync(file, JSON.stringify(next), { mode: 0o600 });
   docker(["rm", previous]);
   if (config.mode === "normal" && mode === "open") docker(["network", "rm", network]);
   return {

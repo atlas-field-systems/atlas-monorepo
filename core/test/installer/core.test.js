@@ -244,6 +244,7 @@ test("The packed CLI installs independent Cores with local trust and one-time pa
     String(port),
   );
   installs.push(open);
+  assert.throws(() => cli("configure", "--address", "127.0.0.2"), /normal mode/);
   assert.equal(open.password, undefined);
   setDefaultCACertificates([readFileSync(open.ca, "utf8")]);
   assert.ok(!cli("start").includes(supplied));

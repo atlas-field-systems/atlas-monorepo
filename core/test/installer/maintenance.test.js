@@ -317,6 +317,62 @@ test("Installed Core permits maintenance only between Runs", async (t) => {
     "pull --",
     "pull --",
   ]);
+  const bytes = new TextEncoder().encode("active work");
+  const saved = await fresh.upload({ requestId: "keep", name: "notes" }, bytes);
   fresh.close();
+  assert.throws(() => cli("configure", "--port", "9443"), /Stop Core/);
+  cli("stop");
+  const newData = join(root, "relocated");
+  const newTls = join(root, "machine");
+  assert.throws(() => cli("configure", "--data", archive), /already exists/);
+  assert.throws(() => cli("configure", "--open"), /setting/);
+  assert.throws(() => cli("configure", "--image", image), /setting/);
+  const listener = createServer().listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  const nextPort = listener.address().port;
+  listener.close();
+  const changed = cli(
+    "configure",
+    "--port",
+    String(nextPort),
+    "--address",
+    "127.0.0.3",
+    "--data",
+    newData,
+    "--tls",
+    newTls,
+    "--interface",
+    "https://localhost:9997",
+  );
+  assert.equal(changed.running, false);
+  assert.equal(current(), original);
+  assert.equal(cli("certificate").cert, join(newTls, "machine.pem"));
+  assert.equal(readFileSync(join(newData, "archives", desk.run, desk.run + ".jsonl"), "utf8"), log);
+  cli("start");
+  const localUrl = "https://127.0.0.1:" + nextPort;
+  const token = await login("https://127.0.0.3:" + nextPort, "admin", config.password);
+  const moved = await connect(localUrl, { kind: "interface", name: "Desk", token });
+  t.after(moved.close);
+  assert.equal(moved.run, fresh.run);
+  assert.deepEqual(await moved.download(saved.objectId), bytes);
+  assert.deepEqual(await moved.mapProviders(), providers);
+  assert.deepEqual(await moved.vectorTile(0, 0, 0), vector);
+  const origin = () =>
+    fetch(localUrl + "/login", {
+      method: "OPTIONS",
+      headers: { origin: "https://localhost:9997", connection: "close" },
+    });
+  assert.equal((await origin()).status, 204);
+  moved.close();
+  cli("stop");
+  await delay(20);
+  cli("configure", "--clear-address", "--clear-interfaces");
+  cli("start");
+  await login(localUrl, "admin", config.password);
+  assert.equal((await origin()).status, 403);
+  await assert.rejects(
+    fetch("https://127.0.0.3:" + nextPort),
+    (e) => e.cause.code === "ECONNREFUSED",
+  );
   cli("stop");
 });
