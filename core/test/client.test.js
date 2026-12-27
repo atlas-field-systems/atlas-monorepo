@@ -395,11 +395,23 @@ test("A Gateway rejects attributed Tasks on the socket and in HTTPS work history
       peer = socket;
       welcome(socket, session);
     },
-    (_, res) => res.end(JSON.stringify(history)),
+    (req, res) =>
+      res.end(
+        JSON.stringify(
+          req.url.includes("/state?")
+            ? { run, at: run, asset: example("A1", "Scout"), tasks: [task] }
+            : history,
+        ),
+      ),
   );
   const gateway = await connect(url, { kind: "gateway", name: "North" });
   t.after(gateway.close);
   await assert.rejects(gateway.workHistory("A1"), ValidationError);
+  history.decisions = [
+    { type: "reordered", decidedAt: run, requestedBy: "west", wantedQueue: ["T1"] },
+  ];
+  await assert.rejects(gateway.workHistory("A1"), ValidationError);
+  await assert.rejects(gateway.stateAt("A1", run), ValidationError);
   const status = new Promise((resolve) => gateway.watchStatus(resolve));
   peer.send(
     JSON.stringify({ type: "update", records: { assets: [], gateways: [], tasks: [task] } }),

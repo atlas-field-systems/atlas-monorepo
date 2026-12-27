@@ -77,4 +77,15 @@ The [work checks](test/work.test.js) exercise [API version 1](../packages/atlas-
 - Protocol Task requires creator attribution. The API's `OperationalTask` selects ID, Asset, Command, execution and creation time for Gateways. The same projection applies to snapshots, updates and HTTPS. Work history defaults to this view. A live Interface snapshot supplies a random bearer token for attributed history, revoked on socket close and redacted from exercise captures. This is local open Run identification. Any local program can connect as an Interface.
 - Protocol Command excludes invalid inputs such as a move missing longitude. For recognizable malformed wire Commands, `AttemptedAction` retains the Command name and representable input fields with the exact refusal reason. Unknown extra values stay out of the log. Local validation failures never reach Core.
 
-A fresh registration always starts empty, including when a rover returns to a previous Gateway. A same-Run Gateway restart uses the saved Gateway ID and the registrations in its snapshot. Queue confirmation and execution are still pending implementation.
+A fresh registration always starts empty, including when a rover returns to a previous Gateway. A same-Run Gateway restart uses the saved Gateway ID and the registrations in its snapshot.
+
+## Confirm queues and execution
+
+The [API schema](../packages/atlas-api/api.json) stays at version 1. The [work tests](test/work.test.js) and [sandboxed browser](test/browser/consumer.test.js) exercise the [client calls](../packages/atlas-client/README.md#follow-confirmed-work).
+
+- An open Run Interface sends a `ReorderRequest` with every wanted ID exactly once. The running Task stays first. Core records `Reordered` with the device and decision time. Only the wanted order changes.
+- Only the registering Gateway sends `QueueRequest` and `TaskRequest` for Tasks assigned to the Asset. They carry Protocol's ConfirmedQueue and TaskUpdate respectively. Core writes `QueueReceived` or `TaskReceived` with the Asset source, Gateway actor, raw report and receipt time. Report IDs stay in diagnostics. All three requests use the existing accepted and refused replies.
+- Queue membership advances only pending Tasks. Core publishes the Asset and all changed Tasks in one update. Running pins the head of both orders. A new execution report replaces the reason. Final outcomes remove work from both orders and leave the Task available for inspection.
+- `WorkHistory.decisions` includes the original pending Task, reorders and raw reports in acceptance order. The live order can differ from the raw order while keeping the queue's effective time. `AssetState.tasks` supplies each Task at the selected instant, omitted when empty. Both HTTPS routes limit creator and reorder requester IDs to live Interface authorization.
+
+Protocol's queue and execution records cover these reports directly. The API carries the source, receipt time and authorization separately. Cancellation requests, handoff decisions and reconciliation of out-of-order work reports follow in later tickets.

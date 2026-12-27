@@ -51,5 +51,31 @@ export async function inspect() {
       history: await desk.workHistory("A1"),
     };
   }
-  return { work, history, next: changed.promise, nextStatus, close: desk.close };
+  async function observeConfirmation() {
+    await desk.request({
+      type: "command",
+      requestId: "second",
+      assetId: "A1",
+      action: { command: "land" },
+    });
+    const observations = [];
+    const confirmed = Promise.withResolvers();
+    function record() {
+      observations.push(desk.picture());
+      if (observations.length === 3) confirmed.resolve(observations);
+    }
+    desk.watchTask("T1", record);
+    desk.watchTask("T2", record);
+    desk.watchAsset("A1", record);
+    window.confirmed = confirmed.promise;
+    return desk.picture().tasks;
+  }
+  return {
+    observeConfirmation,
+    work,
+    history,
+    next: changed.promise,
+    nextStatus,
+    close: desk.close,
+  };
 }

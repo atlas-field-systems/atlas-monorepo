@@ -108,3 +108,29 @@ Send false to resume. Both requests preserve the queue. Work history lists each 
 Gateways can inspect every Task without creator information. Read `gateway.delivery(assetId)` after connecting and on Asset changes for the ordered Tasks and requested Settings. It returns a current snapshot only for the live registering Gateway. The Gateway reconciles that snapshot with its Fieldlink when contact returns. Reading it never confirms delivery.
 
 On restart, supply the saved `gatewayId` and reuse the Asset IDs in the snapshot. While the old connection survives, `connect` waits and retries once per second. Pass an AbortSignal through the options to stop waiting. An unknown ID still fails.
+
+## Follow confirmed work
+
+With two pending Tasks, the Interface can change the complete wanted order. The registering Gateway relays what the Asset actually reports.
+
+```ts
+await desk.request({
+  type: "reorder", requestId: "sort", assetId: "A1", wantedQueue: ["T2", "T1"],
+})
+await gateway.request({
+  type: "queue", requestId: "confirm", assetId: "A1", reportId: "q1",
+  queue: { effectiveAt: "2026-12-25T10:00:10.000Z", taskIds: ["T1", "T2"] },
+})
+console.log(desk.queueDiffers("A1"))
+await gateway.request({
+  type: "task", requestId: "start", assetId: "A1", reportId: "t1",
+  update: { taskId: "T1", state: "running", eventTime: "2026-12-25T10:00:11.000Z" },
+})
+const { asset, tasks } = await desk.stateAt("A1", "2026-12-25T10:00:10.500Z")
+```
+
+Read `queueDiffers` inside an Asset watch to compare the current orders after each update. An unreported queue has no confirmed IDs. All related Tasks are already readable when either watch fires. Keep the running ID first on reorder.
+
+Send another running update to change the reason. Report done, failed or cancelled for an Asset outcome. Failure requires a nonblank reason.
+
+Use `stateAt` for the Asset and its Tasks together, or `assetAt` for just the Asset. `workHistory` keeps the original accepted Task and lists reorders, raw queues and execution reports with their own timestamps. Only Interfaces receive creator and reorder requester IDs.

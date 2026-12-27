@@ -249,7 +249,7 @@ async function open(
   async function history(assetId: string, resource: string): Promise<unknown> {
     const path = "/runs/" + snapshot.run + "/assets/" + encodeURIComponent(assetId);
     const headers = new Headers();
-    if (resource === "work" && snapshot.historyToken)
+    if (resource !== "trail" && snapshot.historyToken)
       headers.set("Authorization", "Bearer " + snapshot.historyToken);
     const response = await fetch(new URL(path + "/" + resource, url), { headers });
     if (!response.ok) throw new TransportError("History HTTP " + response.status);
@@ -265,24 +265,27 @@ async function open(
       !isWorkHistory(body) ||
       body.run !== snapshot.run ||
       body.assetId !== assetId ||
-      body.decisions.some(
-        (d) => d.type === "accepted" && (d.task.assetId !== assetId || !allowedTask(d.task)),
+      body.decisions.some((d) =>
+        d.type === "reordered"
+          ? "requestedBy" in d !== (identity.kind === "interface")
+          : d.type === "accepted" && (d.task.assetId !== assetId || !allowedTask(d.task)),
       )
     )
       throw new ValidationError("Invalid work history");
     return body.decisions;
   }
-  async function assetAt(assetId: string, at: string) {
+  async function stateAt(assetId: string, at: string) {
     if (!isInstant(at)) throw new ValidationError("Invalid instant");
     const body = await history(assetId, "state?at=" + encodeURIComponent(at));
     if (
       !isAssetState(body) ||
       body.run !== snapshot.run ||
       body.at !== at ||
-      body.asset.id !== assetId
+      body.asset.id !== assetId ||
+      body.tasks?.some((task) => task.assetId !== assetId || !allowedTask(task))
     )
       throw new ValidationError("Invalid historical Asset");
-    return body.asset;
+    return { asset: body.asset, tasks: body.tasks ?? [] };
   }
   async function trail(assetId: string) {
     const body = await history(assetId, "trail");
@@ -297,8 +300,20 @@ async function open(
       tasks: [...tasks.values()],
     }),
     trail,
-    assetAt,
+    stateAt,
+    async assetAt(assetId: string, at: string) {
+      return (await stateAt(assetId, at)).asset;
+    },
     workHistory,
+    queueDiffers(assetId: string) {
+      const asset = assets.get(assetId);
+      if (!asset) return;
+      const confirmed = asset.queue?.taskIds ?? [];
+      return (
+        asset.wantedQueue.length !== confirmed.length ||
+        asset.wantedQueue.some((id, index) => id !== confirmed[index])
+      );
+    },
     delivery(assetId: string) {
       const { session } = snapshot;
       if (

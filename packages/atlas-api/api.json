@@ -268,6 +268,15 @@
         },
         {
           "$ref": "#/$defs/SettingRequest"
+        },
+        {
+          "$ref": "#/$defs/ReorderRequest"
+        },
+        {
+          "$ref": "#/$defs/QueueRequest"
+        },
+        {
+          "$ref": "#/$defs/TaskRequest"
         }
       ]
     },
@@ -463,6 +472,15 @@
         },
         {
           "$ref": "#/$defs/SettingRequested"
+        },
+        {
+          "$ref": "#/$defs/Reordered"
+        },
+        {
+          "$ref": "#/$defs/QueueReceived"
+        },
+        {
+          "$ref": "#/$defs/TaskReceived"
         }
       ]
     },
@@ -604,6 +622,9 @@
         },
         "asset": {
           "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset"
+        },
+        "tasks": {
+          "$ref": "#/$defs/Records/properties/tasks"
         }
       }
     },
@@ -1007,6 +1028,63 @@
               "$ref": "#/$defs/Instant"
             }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "decidedAt", "wantedQueue"],
+          "properties": {
+            "type": {
+              "const": "reordered"
+            },
+            "decidedAt": {
+              "$ref": "#/$defs/Instant"
+            },
+            "wantedQueue": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset/properties/wantedQueue"
+            },
+            "requestedBy": {
+              "$ref": "#/$defs/InterfaceSession/properties/id"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "gatewayId", "receivedAt", "queue"],
+          "properties": {
+            "type": {
+              "const": "queue"
+            },
+            "gatewayId": {
+              "$ref": "#/$defs/GatewaySession/properties/id"
+            },
+            "receivedAt": {
+              "$ref": "#/$defs/Instant"
+            },
+            "queue": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ConfirmedQueue"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "gatewayId", "receivedAt", "update"],
+          "properties": {
+            "type": {
+              "const": "task"
+            },
+            "gatewayId": {
+              "$ref": "#/$defs/GatewaySession/properties/id"
+            },
+            "receivedAt": {
+              "$ref": "#/$defs/Instant"
+            },
+            "update": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/TaskUpdate"
+            }
+          }
         }
       ]
     },
@@ -1073,6 +1151,138 @@
         },
         "setting": {
           "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetSetting"
+        }
+      }
+    },
+    "ReorderRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "assetId", "wantedQueue"],
+      "properties": {
+        "type": {
+          "const": "reorder"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "assetId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        },
+        "wantedQueue": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset/properties/wantedQueue"
+        }
+      }
+    },
+    "Reordered": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "assetId", "decidedAt", "wantedQueue"],
+      "properties": {
+        "type": {
+          "const": "reordered"
+        },
+        "source": {
+          "const": "core"
+        },
+        "actor": {
+          "$ref": "#/$defs/InterfaceSession"
+        },
+        "assetId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        },
+        "decidedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "wantedQueue": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset/properties/wantedQueue"
+        }
+      }
+    },
+    "QueueRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "assetId", "reportId", "queue"],
+      "properties": {
+        "type": {
+          "const": "queue"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "assetId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        },
+        "reportId": {
+          "$ref": "#/$defs/ReportRequest/properties/reportId"
+        },
+        "queue": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ConfirmedQueue"
+        }
+      }
+    },
+    "QueueReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "receivedAt", "queue"],
+      "properties": {
+        "type": {
+          "const": "queue"
+        },
+        "source": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        },
+        "actor": {
+          "$ref": "#/$defs/GatewaySession"
+        },
+        "receivedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "queue": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/ConfirmedQueue"
+        }
+      }
+    },
+    "TaskRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "assetId", "reportId", "update"],
+      "properties": {
+        "type": {
+          "const": "task"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "assetId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        },
+        "reportId": {
+          "$ref": "#/$defs/ReportRequest/properties/reportId"
+        },
+        "update": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/TaskUpdate"
+        }
+      }
+    },
+    "TaskReceived": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "receivedAt", "update"],
+      "properties": {
+        "type": {
+          "const": "task"
+        },
+        "source": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        },
+        "actor": {
+          "$ref": "#/$defs/GatewaySession"
+        },
+        "receivedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "update": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/TaskUpdate"
         }
       }
     }

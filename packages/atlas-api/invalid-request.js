@@ -3,6 +3,9 @@ import checks from "./dist/checks.js";
 // Use the matching schema so a different request branch cannot mask the bad field.
 const validators = new Map([
   ["command", checks.isCommandRequest],
+  ["reorder", checks.isReorderRequest],
+  ["queue", checks.isQueueRequest],
+  ["task", checks.isTaskRequest],
   ["setting", checks.isSettingRequest],
   ["register", checks.isRegister],
   ["availability", checks.isAvailabilityRequest],

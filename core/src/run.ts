@@ -29,6 +29,52 @@ function applyReport(asset: Asset, measurement: AssetReport) {
   return true;
 }
 
+type Task = Api["TaskRequested"]["task"];
+
+function waiting(task: Task) {
+  return task.execution.state === "pending" || task.execution.state === "queued";
+}
+
+function ordered(asset: Asset, tasks: Map<string, Task>, ids: string[]) {
+  const order = ids.filter((id) => waiting(tasks.get(id)!));
+  if (asset.running) order.unshift(asset.running.taskId);
+  return order;
+}
+
+function applyTask(asset: Asset, tasks: Map<string, Task>, update: Api["TaskReceived"]["update"]) {
+  const { taskId, ...execution } = update;
+  const task = tasks.get(taskId)!;
+  if (!waiting(task) && task.execution.state !== "running") return [];
+  const updated: Task = {
+    ...task,
+    execution: { ...execution, cancelRequested: task.execution.cancelRequested },
+  };
+  tasks.set(taskId, updated);
+  if (update.state === "running") {
+    asset.running = { ...update, state: "running" };
+    asset.queue ??= { effectiveAt: update.eventTime, taskIds: [] };
+  } else if (asset.running?.taskId === taskId) delete asset.running;
+  asset.wantedQueue = ordered(asset, tasks, asset.wantedQueue);
+  if (asset.queue) asset.queue.taskIds = ordered(asset, tasks, asset.queue.taskIds);
+  return [updated];
+}
+
+function applyQueue(asset: Asset, tasks: Map<string, Task>, queue: Api["QueueReceived"]["queue"]) {
+  const changed: Task[] = [];
+  asset.queue = { ...queue, taskIds: ordered(asset, tasks, queue.taskIds) };
+  for (const id of queue.taskIds) {
+    const task = tasks.get(id)!;
+    if (task.execution.state !== "pending") continue;
+    const updated: Task = {
+      ...task,
+      execution: { ...task.execution, state: "queued", eventTime: queue.effectiveAt },
+    };
+    tasks.set(id, updated);
+    changed.push(updated);
+  }
+  return changed;
+}
+
 export function openRun(
   data: string,
   clock: () => Date,
@@ -46,7 +92,7 @@ export function openRun(
     return kind + String(next.get(kind)!.last);
   }
 
-  const tasks = new Map<string, Api["TaskRequested"]["task"]>();
+  const tasks = new Map<string, Task>();
   const gateways = new Map<string, GatewayRecord>();
   const history = new Map<
     string,
@@ -60,6 +106,9 @@ export function openRun(
         | Api["ContactReceived"]
         | Api["AvailabilityReceived"]
         | Api["SettingRequested"]
+        | Api["TaskReceived"]
+        | Api["QueueReceived"]
+        | Api["Reordered"]
         | Api["TaskRequested"]
         | Api["Measured"]
       )[];
@@ -70,6 +119,36 @@ export function openRun(
     if (!isEntry(entry)) throw Error("Invalid Run entry");
     appendFileSync(path, JSON.stringify(entry) + "\n");
     if (entry.type === "settingRequested") history.get(entry.assetId)!.changes.push(entry);
+    if (entry.type === "task") {
+      const timeline = history.get(entry.source)!;
+      timeline.changes.push(entry);
+      timeline.decisions.push({
+        type: entry.type,
+        receivedAt: entry.receivedAt,
+        gatewayId: entry.actor.id,
+        update: entry.update,
+      });
+    }
+    if (entry.type === "queue") {
+      const timeline = history.get(entry.source)!;
+      timeline.changes.push(entry);
+      timeline.decisions.push({
+        type: entry.type,
+        receivedAt: entry.receivedAt,
+        gatewayId: entry.actor.id,
+        queue: entry.queue,
+      });
+    }
+    if (entry.type === "reordered") {
+      const timeline = history.get(entry.assetId)!;
+      timeline.changes.push(entry);
+      timeline.decisions.push({
+        type: entry.type,
+        decidedAt: entry.decidedAt,
+        wantedQueue: entry.wantedQueue,
+        requestedBy: entry.actor.id,
+      });
+    }
     if (entry.type === "taskRequested") {
       const timeline = history.get(entry.task.assetId)!;
       timeline.changes.push(entry);
@@ -165,6 +244,21 @@ export function openRun(
   function request(actor: Api["Session"], message: Api["Request"]): Reply {
     const { requestId } = message;
     const refuse = (reason: string): Reply => ({ type: "refused", requestId, reason });
+    if (message.type === "reorder") {
+      if (actor.kind !== "interface") return refuse("Interface required");
+      const { assetId, wantedQueue } = message;
+      const asset = assets.get(assetId);
+      if (!asset) return refuse("Unknown Asset");
+      const current = new Set(asset.wantedQueue);
+      if (wantedQueue.length !== current.size || wantedQueue.some((id) => !current.has(id)))
+        return refuse("Include every wanted Task exactly once");
+      if (asset.running && wantedQueue[0] !== asset.running.taskId)
+        return refuse("Running Task must stay first");
+      append({ type: "reordered", source: "core", actor, assetId, wantedQueue, decidedAt: now() });
+      asset.wantedQueue = [...wantedQueue];
+      publish({ gateways: [], assets: [asset] });
+      return { type: "accepted", requestId };
+    }
     if (message.type === "setting") {
       if (actor.kind !== "interface") return refuse("Interface required");
       const { assetId, setting } = message;
@@ -235,6 +329,36 @@ export function openRun(
       if (!gateway.assetIds.includes(assetId))
         return refuse("Asset is not registered to this Gateway");
       const asset = assets.get(assetId)!;
+      if (message.type === "queue" || message.type === "task") {
+        const ids = message.type === "queue" ? message.queue.taskIds : [message.update.taskId];
+        if (ids.some((id) => tasks.get(id)?.assetId !== assetId))
+          return refuse("Unknown Task for this Asset");
+        const receivedAt = now();
+        const origin = { source: assetId, actor, receivedAt };
+        const trace = {
+          run,
+          gatewayId: actor.id,
+          assetId,
+          reportId: message.reportId,
+          report: message.type,
+          receivedAt,
+          ...(message.type === "queue"
+            ? { effectiveAt: message.queue.effectiveAt }
+            : { eventTime: message.update.eventTime }),
+        };
+        append(
+          message.type === "queue"
+            ? { ...origin, type: "queue", queue: message.queue }
+            : { ...origin, type: "task", update: message.update },
+        );
+        appendFileSync(join(data, "diagnostics.log"), JSON.stringify(trace) + "\n");
+        const changed =
+          message.type === "queue"
+            ? applyQueue(asset, tasks, message.queue)
+            : applyTask(asset, tasks, message.update);
+        publish({ gateways: [], assets: [asset], tasks: changed });
+        return { type: "accepted", requestId };
+      }
       if (message.type === "backlog") {
         const { gatewayPending, fieldlinkPending } = message;
         const catchingUp = gatewayPending || fieldlinkPending;
@@ -325,12 +449,27 @@ export function openRun(
     const timeline = history.get(assetId);
     if (!timeline || timeline.registration.decidedAt > at) return;
     const asset = structuredClone(timeline.registration.asset);
+    const past = new Map<string, Task>();
     for (const change of timeline.changes) {
       if (change.type === "settingRequested") {
         if (change.decidedAt <= at)
           asset.requestedSettings[change.setting.setting] = change.setting.value;
+      } else if (change.type === "reordered") {
+        if (change.decidedAt <= at) asset.wantedQueue = [...change.wantedQueue];
       } else if (change.type === "taskRequested") {
-        if (change.decidedAt <= at) asset.wantedQueue.push(change.task.id);
+        if (change.decidedAt <= at) {
+          asset.wantedQueue.push(change.task.id);
+          past.set(change.task.id, change.task);
+        }
+      } else if (change.type === "task") {
+        if (change.update.eventTime <= at && past.has(change.update.taskId))
+          applyTask(asset, past, change.update);
+      } else if (change.type === "queue") {
+        if (change.queue.effectiveAt <= at)
+          applyQueue(asset, past, {
+            ...change.queue,
+            taskIds: change.queue.taskIds.filter((id) => past.has(id)),
+          });
       } else if (change.type === "backlog") {
         if (change.receivedAt <= at)
           asset.catchingUp = change.gatewayPending || change.fieldlinkPending;
@@ -342,7 +481,7 @@ export function openRun(
     }
     const connection = timeline.connections.findLast((event) => event.decidedAt <= at);
     if (connection?.type === "disconnected") asset.contact = { status: "no" };
-    return { run, at, asset };
+    return { run, at, asset, tasks: past.size ? [...past.values()] : undefined };
   }
   function trail(assetId: string) {
     const timeline = history.get(assetId);

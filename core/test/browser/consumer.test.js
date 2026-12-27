@@ -8,7 +8,7 @@ import { chromium } from "playwright-core";
 import { connect } from "@atlas-field-systems/client";
 import { fixture } from "../fixture.js";
 
-test("A sandboxed browser inspects a late fix while the marker stays live", async (t) => {
+test("A sandboxed browser follows late fixes and a single two-Task confirmation", async (t) => {
   const { start, data } = fixture(t);
   const { url } = await start();
   const north = await connect(url, { kind: "gateway", name: "North" });
@@ -109,6 +109,72 @@ test("A sandboxed browser inspects a late fix while the marker stays live", asyn
   assert.deepEqual(work.history[0].task, work.task);
   assert.deepEqual(work.requested, { pause: true });
   assert.equal(north.delivery("A1").tasks[0].id, "T1");
+  const pending = await consumer.evaluate((view) => view.observeConfirmation());
+  assert.deepEqual(
+    pending.map((t) => t.execution.state),
+    ["pending", "pending"],
+  );
+  await page.evaluate(() => {
+    window.confirmations = [];
+    window.wire.addEventListener("message", (event) => {
+      const frame = JSON.parse(event.data);
+      if (frame.type === "update" && (frame.records.assets.length || frame.records.tasks?.length))
+        window.confirmations.push(frame.records);
+    });
+  });
+  const observations = [];
+  function record() {
+    observations.push(north.picture());
+  }
+  north.watchAsset("A1", record);
+  north.watchTask("T1", record);
+  north.watchTask("T2", record);
+  const effectiveAt = "2026-12-25T10:00:30.000Z";
+  const queue = { effectiveAt, taskIds: ["T2", "T1"] };
+  assert.equal(
+    (
+      await north.request({
+        type: "queue",
+        requestId: "confirm",
+        assetId: "A1",
+        reportId: "q",
+        queue,
+      })
+    ).type,
+    "accepted",
+  );
+  const fresh = await connect(url, { kind: "interface", name: "New", deviceId: "new" });
+  t.after(fresh.close);
+  const { assets, tasks } = fresh.picture();
+  assert.deepEqual(assets[0].queue, queue);
+  assert.deepEqual(assets[0].wantedQueue, ["T1", "T2"]);
+  assert.deepEqual(
+    tasks,
+    pending.map((task) => ({
+      ...task,
+      execution: { state: "queued", eventTime: effectiveAt, cancelRequested: false },
+    })),
+  );
+  const browserViews = await page.evaluate(() => window.confirmed);
+  const frames = await page.evaluate(() => window.confirmations);
+  assert.equal(frames.length, 1);
+  assert.deepEqual(frames[0].assets, assets);
+  assert.deepEqual(frames[0].tasks.map((task) => task.id).sort(), ["T1", "T2"]);
+  assert.equal(observations.length, 3);
+  for (const view of browserViews) {
+    assert.deepEqual(view.assets, assets);
+    assert.deepEqual(view.tasks, tasks);
+  }
+  for (const view of observations) {
+    assert.deepEqual(view.assets, assets);
+    assert.deepEqual(
+      view.tasks,
+      tasks.map(({ attribution, ...task }) => ({
+        ...task,
+        createdAt: attribution.createdAt,
+      })),
+    );
+  }
   await consumer.evaluate((view) => view.close());
   assert.deepEqual(result.initial.reports, [current]);
   assert.deepEqual(result.marker, result.initial);

@@ -89,27 +89,35 @@ export async function startCore(options: Options) {
     const [, , assetId, resource] = match;
     const at = new URLSearchParams(query).get("at");
     if (resource === "state" && !isInstant(at)) return res.writeHead(400).end();
+    const full = interfaceTokens.has(req.headers.authorization ?? "");
     let body;
     if (resource === "work") {
       const decisions = state.workHistory(assetId);
       if (!decisions) return res.writeHead(404).end();
-      const full = interfaceTokens.has(req.headers.authorization ?? "");
+
       body = {
         run: state.run,
         assetId,
         decisions: decisions.map((decision) => {
+          if (decision.type === "queue" || decision.type === "task") return decision;
           const { type, decidedAt } = decision;
+          if (decision.type === "reordered")
+            return full ? decision : { type, decidedAt, wantedQueue: decision.wantedQueue };
           if (decision.type === "refused")
             return { type, decidedAt, action: decision.action, reason: decision.reason };
           return { type, decidedAt, task: full ? decision.task : operationalTask(decision.task) };
         }),
       };
       if (!isWorkHistory(body)) return res.writeHead(500).end();
+    } else if (resource === "state") {
+      const past = state.assetAt(assetId, at!);
+      if (!past) return res.writeHead(404).end();
+      body = full ? past : { ...past, tasks: past.tasks?.map(operationalTask) };
+      if (!isAssetState(body)) return res.writeHead(500).end();
     } else {
-      body = resource === "trail" ? state.trail(assetId) : state.assetAt(assetId, at!);
+      body = state.trail(assetId);
       if (!body) return res.writeHead(404).end();
-      if (!(resource === "trail" ? isTrail(body) : isAssetState(body)))
-        return res.writeHead(500).end();
+      if (!isTrail(body)) return res.writeHead(500).end();
     }
     res
       .writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })

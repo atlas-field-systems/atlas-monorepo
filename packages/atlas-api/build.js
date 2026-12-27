@@ -28,6 +28,10 @@ Object.assign(validationSchema.$defs.Command, {
   type: "object",
   discriminator: { propertyName: "command" },
 });
+Object.assign(validationSchema.$defs.TaskUpdate, {
+  type: "object",
+  discriminator: { propertyName: "state" },
+});
 ajv.addSchema(validationSchema).addSchema(api);
 // No polygon travels on this first route. Verify the Protocol keyword in this compiler too.
 const polygon = ajv.getSchema(protocol.$id + "#/$defs/Polygon");
