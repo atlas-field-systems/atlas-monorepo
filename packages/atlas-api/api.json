@@ -199,6 +199,7 @@
             "$ref": "#/$defs/TaskRecord"
           }
         },
+        "features": { "type": "array", "items": { "$ref": "#/$defs/FeatureRecord" } },
         "observations": {
           "type": "array",
           "items": {
@@ -428,6 +429,15 @@
         },
         {
           "$ref": "#/$defs/ResumeAssetRequest"
+        },
+        {
+          "$ref": "#/$defs/CreateFeatureRequest"
+        },
+        {
+          "$ref": "#/$defs/ReplaceFeatureRequest"
+        },
+        {
+          "$ref": "#/$defs/DeleteFeatureRequest"
         }
       ]
     },
@@ -500,6 +510,9 @@
         },
         {
           "$ref": "#/$defs/ManagementAccepted"
+        },
+        {
+          "$ref": "#/$defs/FeatureAccepted"
         }
       ]
     },
@@ -708,6 +721,9 @@
         },
         {
           "$ref": "#/$defs/Refined"
+        },
+        {
+          "$ref": "#/$defs/FeatureEvent"
         }
       ]
     },
@@ -2387,6 +2403,9 @@
         },
         {
           "$ref": "#/$defs/ManagementSummary"
+        },
+        {
+          "$ref": "#/$defs/FeatureEvent"
         }
       ]
     },
@@ -2955,6 +2974,321 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/Sighting"
+          }
+        }
+      }
+    },
+    "FeatureInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "label",
+        "colour",
+        "geometry"
+      ],
+      "properties": {
+        "label": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GeoFeature/properties/label",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "colour": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GeoFeature/properties/colour"
+        },
+        "geometry": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GeoFeature/properties/geometry"
+        },
+        "note": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GeoFeature/properties/note"
+        }
+      }
+    },
+    "CreateFeatureRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "requestId",
+        "feature"
+      ],
+      "properties": {
+        "type": {
+          "const": "createFeature"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "feature": {
+          "$ref": "#/$defs/FeatureInput"
+        }
+      }
+    },
+    "FeatureAccepted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "requestId",
+        "featureId"
+      ],
+      "properties": {
+        "type": {
+          "const": "accepted"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "featureId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GeoFeature/properties/id"
+        }
+      }
+    },
+    "ReplaceFeatureRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "requestId",
+        "featureId",
+        "feature"
+      ],
+      "properties": {
+        "type": {
+          "const": "replaceFeature"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "featureId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GeoFeature/properties/id"
+        },
+        "feature": {
+          "$ref": "#/$defs/FeatureInput"
+        }
+      }
+    },
+    "DeleteFeatureRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "requestId",
+        "featureId"
+      ],
+      "properties": {
+        "type": {
+          "const": "deleteFeature"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "featureId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GeoFeature/properties/id"
+        }
+      }
+    },
+    "DeletedFeature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "attribution",
+        "deletedAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GeoFeature/properties/id"
+        },
+        "attribution": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Attribution"
+        },
+        "deletedAt": {
+          "$ref": "#/$defs/Instant"
+        }
+      }
+    },
+    "FeatureRecord": { "oneOf": [ { "$ref": "#/$defs/AttributedFeature" }, { "$ref": "#/$defs/OperationalFeature" } ] },
+    "AttributedFeature": {
+      "oneOf": [
+        {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GeoFeature"
+        },
+        {
+          "$ref": "#/$defs/DeletedFeature"
+        }
+      ]
+    },
+    "FeatureEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "source",
+            "actor",
+            "decidedAt",
+            "feature"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "featureCreated",
+                "featureReplaced"
+              ]
+            },
+            "source": {
+              "const": "core"
+            },
+            "actor": {
+              "$ref": "#/$defs/InterfaceSession"
+            },
+            "decidedAt": {
+              "$ref": "#/$defs/Instant"
+            },
+            "feature": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GeoFeature"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "source",
+            "actor",
+            "decidedAt",
+            "feature"
+          ],
+          "properties": {
+            "type": {
+              "const": "featureDeleted"
+            },
+            "source": {
+              "const": "core"
+            },
+            "actor": {
+              "$ref": "#/$defs/InterfaceSession"
+            },
+            "decidedAt": {
+              "$ref": "#/$defs/Instant"
+            },
+            "feature": {
+              "$ref": "#/$defs/DeletedFeature"
+            }
+          }
+        }
+      ]
+    },
+    "OperationalFeature": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "createdAt",
+            "label",
+            "colour",
+            "geometry"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GeoFeature/properties/id"
+            },
+            "createdAt": {
+              "$ref": "#/$defs/Instant"
+            },
+            "label": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GeoFeature/properties/label",
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "colour": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GeoFeature/properties/colour"
+            },
+            "geometry": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GeoFeature/properties/geometry"
+            },
+            "note": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GeoFeature/properties/note"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "createdAt",
+            "deletedAt"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GeoFeature/properties/id"
+            },
+            "createdAt": {
+              "$ref": "#/$defs/Instant"
+            },
+            "deletedAt": {
+              "$ref": "#/$defs/Instant"
+            }
+          }
+        }
+      ]
+    },
+    "OperationalFeatureEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "decidedAt",
+        "feature"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "featureCreated",
+            "featureReplaced",
+            "featureDeleted"
+          ]
+        },
+        "decidedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "feature": {
+          "$ref": "#/$defs/OperationalFeature"
+        }
+      }
+    },
+    "FeatureHistory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run",
+        "featureId",
+        "events"
+      ],
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/Instant"
+        },
+        "featureId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/GeoFeature/properties/id"
+        },
+        "events": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/FeatureEvent"
+              },
+              {
+                "$ref": "#/$defs/OperationalFeatureEvent"
+              }
+            ]
           }
         }
       }

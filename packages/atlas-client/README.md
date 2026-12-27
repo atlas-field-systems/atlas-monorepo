@@ -311,3 +311,30 @@ The watch follows replacements of the current sighting. The HTTPS read returns a
 After reconnecting, a Gateway can request `{ type: "resumeAsset", requestId: "resume", assetId: "A1" }` for its own Asset. The accepted reply includes the Asset ID and highest thread number Core has seen. See the [Core contract](../../core/README.md#follow-observation-threads).
 
 Terrain can shorten a bearing after the full wedge arrives. Replace the outline for that source, thread and observed time when the updated sighting reaches `watchObservation` (current) or `watchLateReport` (earlier). The measurement and receipt time stay the same.
+
+## Shared map features
+
+Operators and Admins use `request` with a complete drawing. For example, after checking that the creation reply was accepted, use its ID to watch and replace the drawing.
+
+```js
+const feature = {
+  label: "North entrance",
+  colour: "green",
+  geometry: { type: "Point", coordinates: [-77.0365, 38.8984] },
+};
+const reply = await client.request({ type: "createFeature", requestId: "pin", feature });
+if (reply.type === "accepted" && "featureId" in reply) {
+  const { featureId } = reply;
+  const stop = client.watchFeature(featureId, render);
+  render(client.feature(featureId));
+  await client.request({
+    type: "replaceFeature", requestId: "edit", featureId,
+    feature: { ...feature, note: "Pedestrian access" },
+  });
+  await client.request({ type: "deleteFeature", requestId: "remove", featureId });
+  const changes = await client.featureHistory(featureId);
+  stop();
+}
+```
+
+Read `picture().features ?? []` for all current records. A record with `deletedAt` marks a deletion. Watches run after the local picture changes. History includes every accepted revision in order. Interfaces see creator attribution and the actor for each change. Gateways see drawing details and times only.

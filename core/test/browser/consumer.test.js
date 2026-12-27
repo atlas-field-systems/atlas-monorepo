@@ -62,6 +62,11 @@ test("A sandboxed browser follows late fixes, queue confirmation and atomic repl
   const consumer = await page.evaluateHandle(() => window.consumer.inspect());
   const late = await send(4);
   const result = await consumer.evaluate((view) => view.history());
+  const pin = await consumer.evaluate((view, point) => view.mark(point), result.point);
+  assert.deepEqual(pin.history[0].feature.geometry, result.point);
+  assert.equal(pin.history[0].feature.attribution.createdBy, "chrome");
+  assert.equal(pin.history[1].type, "featureDeleted");
+  assert.deepEqual(pin.changes, [pin.history[1].feature]);
   await consumer.evaluate((view) => view.followThread());
   const measurement = { ...sightings[0], sourceId: "A1" };
   await north.request({

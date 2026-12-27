@@ -1,4 +1,4 @@
-import { regionFor, terrainRegion, type HeightAt } from "./regions.js";
+import { regionFor, terrainRegion, validGeometry, type HeightAt } from "./regions.js";
 import { randomUUID } from "node:crypto";
 import { access } from "./access.js";
 import { appendFileSync, mkdirSync, renameSync, readdirSync, readFileSync } from "node:fs";
@@ -244,11 +244,12 @@ export function openRun(
   const next = db.prepare(
     "INSERT INTO counters VALUES (?,1) ON CONFLICT(kind) DO UPDATE SET last=last+1 RETURNING last",
   );
-  function id(kind: "G" | "A" | "T") {
+  function id(kind: "G" | "A" | "T" | "M") {
     return kind + String(next.get(kind)!.last);
   }
 
   const tasks = new Map<string, Task>();
+  const features = new Map<string, Api["FeatureEvent"][]>();
   const terrain = new AbortController();
   const threads = new Map<
     string,
@@ -309,6 +310,11 @@ export function openRun(
     if (entry.type === "dispatched") sent.add(entry.taskId);
     else if (isActivityEvent(entry))
       activity.push(entry.type === "registered" ? structuredClone(entry) : entry);
+    if ("feature" in entry) {
+      const timeline = features.get(entry.feature.id) ?? [];
+      timeline.push(entry);
+      features.set(entry.feature.id, timeline);
+    }
     if (entry.type === "started") {
       for (const gateway of gateways.values()) gateway.contact.status = "no";
       for (const device of devices.values()) device.contact.status = "no";
@@ -614,6 +620,39 @@ export function openRun(
       if (message.type === "command")
         refusedCommand(actor, message.assetId, message.action, reason, message.doItNow);
       return refuse(reason);
+    }
+    if (
+      message.type === "createFeature" ||
+      message.type === "replaceFeature" ||
+      message.type === "deleteFeature"
+    ) {
+      if (actor.kind !== "interface") return refuse("Interface required");
+      if ("feature" in message && !validGeometry(message.feature.geometry))
+        return refuse("Invalid feature geometry");
+      const previous =
+        "featureId" in message ? features.get(message.featureId)?.at(-1)?.feature : undefined;
+      if ("featureId" in message && (!previous || "deletedAt" in previous))
+        return refuse("Unknown or deleted feature");
+      const decidedAt = now();
+      const identity = {
+        id: previous?.id ?? id("M"),
+        attribution: previous?.attribution ?? {
+          createdBy: actor.username ?? actor.id,
+          createdAt: decidedAt,
+        },
+      };
+      const decision = { source: "core" as const, actor, decidedAt };
+      const entry: Api["FeatureEvent"] =
+        message.type === "deleteFeature"
+          ? { ...decision, type: "featureDeleted", feature: { ...identity, deletedAt: decidedAt } }
+          : {
+              ...decision,
+              type: previous ? "featureReplaced" : "featureCreated",
+              feature: { ...identity, ...message.feature },
+            };
+      append(entry);
+      publish({ gateways: [], assets: [], features: [entry.feature] });
+      return { type: "accepted", requestId, featureId: identity.id };
     }
     if (message.type === "cancel") {
       if (actor.kind !== "interface") return refuse("Interface required");
@@ -1042,7 +1081,11 @@ export function openRun(
         a.measurement.observedAt.localeCompare(b.measurement.observedAt),
       );
     },
+    featureHistory: (id: string) => features.get(id),
     records: () => ({
+      ...(features.size && {
+        features: Array.from(features.values(), (events) => events.at(-1)!.feature),
+      }),
       ...(threads.size && { observations: Array.from(threads.values(), (t) => t.latest) }),
       gateways: [...gateways.values()],
       assets: [...assets.values()],

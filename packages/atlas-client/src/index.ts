@@ -1,6 +1,7 @@
 import {
   version,
   isActivity,
+  isFeatureHistory,
   isTrail,
   isSightingHistory,
   isLogin,
@@ -179,11 +180,16 @@ async function open(
     status = next;
     for (const listener of listeners) listener(next);
   }
+  function allowedFeature(feature: Api["FeatureRecord"]) {
+    return "attribution" in feature === (identity.kind === "interface");
+  }
   function allowedTask(task: Api["TaskRecord"]) {
     return identity.kind === "gateway" ? isOperationalTask(task) : "attribution" in task;
   }
   const observationsChanged = watches<Api["Sighting"]>();
   const observations = new Map<string, Api["Sighting"]>();
+  const features = new Map<string, Api["FeatureRecord"]>();
+  const featuresChanged = watches<Api["FeatureRecord"]>();
   const tasks = new Map<string, Api["TaskRecord"]>();
   const tasksChanged = watches<Api["TaskRecord"]>();
   const assets = new Map<string, Asset>();
@@ -202,6 +208,7 @@ async function open(
       const { sourceId, thread } = sighting.measurement;
       observations.set(sourceId + "." + thread, sighting);
     }
+    for (const feature of records.features ?? []) features.set(feature.id, feature);
     for (const task of records.tasks ?? []) tasks.set(task.id, task);
     for (const asset of records.assets) assets.set(asset.id, asset);
     for (const gateway of records.gateways) gateways.set(gateway.id, gateway);
@@ -209,6 +216,7 @@ async function open(
       const { sourceId, thread } = sighting.measurement;
       observationsChanged.notify(sourceId + "." + thread, sighting);
     }
+    for (const feature of records.features ?? []) featuresChanged.notify(feature.id, feature);
     for (const task of records.tasks ?? []) tasksChanged.notify(task.id, task);
     for (const gateway of records.gateways) gatewaysChanged.notify(gateway.id, gateway);
     for (const asset of records.assets) assetsChanged.notify(asset.id, asset);
@@ -344,6 +352,11 @@ async function open(
         )
           return fail(new ValidationError("Unexpected Task view"));
         if (
+          (message.type === "snapshot" || message.type === "update") &&
+          message.records.features?.some((feature) => !allowedFeature(feature))
+        )
+          return fail(new ValidationError("Unexpected feature view"));
+        if (
           (isKeyCreated(message) || isKeyList(message)) &&
           (snapshot.session.kind !== "interface" ||
             snapshot.session.role !== "admin" ||
@@ -406,6 +419,7 @@ async function open(
             activityCount = message.activityCount;
             snapshot = message;
             observations.clear();
+            features.clear();
             tasks.clear();
             assets.clear();
             gateways.clear();
@@ -504,7 +518,10 @@ async function open(
       return body.sightings;
     },
     observation: (sourceId: string, thread: number) => observations.get(sourceId + "." + thread),
+    feature: (id: string) => features.get(id),
+    watchFeature: featuresChanged.watch,
     picture: (): Records => ({
+      ...(features.size && { features: [...features.values()] }),
       ...(observations.size && { observations: [...observations.values()] }),
       gateways: [...gateways.values()],
       assets: [...assets.values()],
@@ -516,6 +533,19 @@ async function open(
       return (await stateAt(assetId, at)).asset;
     },
     workHistory,
+    async featureHistory(featureId: string) {
+      const body = await readRun("features/" + encodeURIComponent(featureId));
+      if (
+        !isFeatureHistory(body) ||
+        body.run !== snapshot.run ||
+        body.featureId !== featureId ||
+        body.events.some(
+          (event) => event.feature.id !== featureId || !allowedFeature(event.feature),
+        )
+      )
+        throw new ValidationError("Invalid feature history");
+      return body.events;
+    },
     get outage() {
       return outage;
     },

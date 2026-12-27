@@ -9,6 +9,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import {
   version,
   isActivity,
+  isFeatureHistory,
   isTrail,
   isSightingHistory,
   isLogin,
@@ -63,6 +64,14 @@ function activitySummary(event: Api["ActivityEvent"]): Api["ActivityEvent"] {
     target: action.target,
     status: outcome.status,
   };
+}
+
+function operationalFeature(feature: Api["FeatureRecord"]): Api["OperationalFeature"] {
+  const { id } = feature;
+  const createdAt = "attribution" in feature ? feature.attribution.createdAt : feature.createdAt;
+  if ("deletedAt" in feature) return { id, createdAt, deletedAt: feature.deletedAt };
+  const { label, colour, geometry, note } = feature;
+  return { id, createdAt, label, colour, geometry, note };
 }
 
 function operationalTask(task: Api["TaskRecord"]): Api["OperationalTask"] {
@@ -155,6 +164,7 @@ function view(session: Api["Session"], records: Api["Records"]): Api["Records"] 
   return {
     gateways,
     observations: records.observations,
+    features: records.features?.map(operationalFeature),
     assets: records.assets.map(operationalAsset),
     tasks: records.tasks?.map(operationalTask),
   };
@@ -220,6 +230,7 @@ export async function startCore(options: Options) {
           !records.assets.length &&
           !records.gateways.length &&
           !records.observations?.length &&
+          !records.features?.length &&
           !records.tasks?.length
         )
           continue;
@@ -340,6 +351,27 @@ export async function startCore(options: Options) {
       };
       if (!isActivity(body)) return res.writeHead(500).end();
       return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+    }
+    const featurePath = /^\/runs\/([^/]+)\/features\/(M[0-9]+)$/.exec(path);
+    if (req.method === "GET" && featurePath?.[1] === state.run) {
+      const featureId = featurePath[2];
+      const events = state.featureHistory(featureId);
+      if (!events) return res.writeHead(404).end();
+      const body = {
+        run: state.run,
+        featureId,
+        events: full
+          ? events
+          : events.map(({ type, decidedAt, feature }) => ({
+              type,
+              decidedAt,
+              feature: operationalFeature(feature),
+            })),
+      };
+      if (!isFeatureHistory(body)) return res.writeHead(500).end();
+      return res
+        .writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+        .end(JSON.stringify(body));
     }
     const threadPath = /^\/runs\/([^/]+)\/observations\/(A[0-9]+)\/([1-9][0-9]*)$/.exec(path);
     if (req.method === "GET" && threadPath?.[1] === state.run) {

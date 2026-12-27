@@ -197,3 +197,14 @@ Pass an optional async `heightAt({ latitude, longitude })` to `startCore`. It re
 Core first shares the full bearing. For camera, thermal, lidar, radar and human sightings, it traces the same rays from the reported altitude or local ground. It samples the origin, each 10 metres and the range endpoint, interpolating the first rise above the sight line. A blocked ray ends at the origin. A fully blocked outline is a closed ring of origin coordinates.
 
 Only a changed outline adds a `Refined` Run entry. Core is both source and actor. The entry identifies the sighting by `sourceId`, `thread` and `observedAt` and stores the new `region` and `decidedAt`. The original measurement and receipt time stay intact. Core shares the complete sighting through the current or late channel and uses the saved region for history and restart. Replacing the same sighting or ending the Run discards outstanding results for it.
+
+## Shared map features
+
+[API 1](../packages/atlas-api/api.json) accepts `createFeature`, `replaceFeature` and `deleteFeature` from Operators and Admins. Each accepted reply returns `featureId`. Core allocates M IDs from a persistent counter. Replacement and deletion require a live feature in this Run.
+
+- Create and replace take a complete `FeatureInput`. Core checks the Protocol label, colour, geometry and optional note. The Protocol schema accepts whitespace-only text, zero-length lines and closed self-crossing rings. Core requires a nonblank label and checks line and polygon validity with JSTS.
+- The latest accepted replacement wins. Omitting a note removes it. Core supplies the [Geo Feature](../protocol/examples/geo-feature.json) ID and attribution, preserving the creator and creation time through all edits. An open Run credits the Interface ID. A normal Run credits the signed-in username.
+- `Records.features` contains the latest records. Deletion replaces the drawing with its ID, original attribution and `deletedAt`. The Run log and Interface activity contain `featureCreated`, `featureReplaced` and `featureDeleted` events with the resulting record, acting Interface and Core decision time. Replay restores the same records and history. The next Run starts empty.
+- HTTPS `GET /runs/{run}/features/{featureId}` returns `FeatureHistory` in acceptance order, including deletion. An unknown feature or closed Run returns 404. Protocol requires the creator on a Geo Feature, so the API defines a Gateway view. Snapshots, updates and history expose creation time as `createdAt` and omit creator and actor identities. Gateways cannot edit or read Interface activity.
+
+See the [TLS checks](test/features.test.js) and [shared client](../packages/atlas-client/README.md#shared-map-features).

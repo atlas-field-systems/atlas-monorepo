@@ -71,6 +71,15 @@ export async function inspect() {
     return desk.picture().tasks;
   }
   return {
+    async mark(point) {
+      const feature = { label: "Fix", geometry: point, colour: "blue" };
+      const { featureId } = await desk.request({ type: "createFeature", requestId: "pin", feature });
+      const changes = [];
+      const stop = desk.watchFeature(featureId, (record) => changes.push(record));
+      await desk.request({ type: "deleteFeature", requestId: "remove", featureId });
+      stop();
+      return { changes, history: await desk.featureHistory(featureId) };
+    },
     followThread() {
       const next = Promise.withResolvers();
       const stop = desk.watchObservation("A1", 12, (sighting) => {

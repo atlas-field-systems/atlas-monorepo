@@ -3,7 +3,7 @@ import GeoJSONReader from "jsts/org/locationtech/jts/io/GeoJSONReader.js";
 import IsValidOp from "jsts/org/locationtech/jts/operation/valid/IsValidOp.js";
 import BufferOp from "jsts/org/locationtech/jts/operation/buffer/BufferOp.js";
 import geodesic from "geographiclib-geodesic";
-import type { Coordinate, Location, Position, Region } from "@atlas-field-systems/api";
+import type { Coordinate, Geometry, Location, Position, Region } from "@atlas-field-systems/api";
 
 const earth = geodesic.Geodesic.WGS84;
 function offset(origin: Position, bearing: number, metres: number): Coordinate {
@@ -15,6 +15,10 @@ function height(altitude?: number, error?: number): Region["height"] {
   return altitude === undefined || error === undefined
     ? "ground"
     : { minimum: altitude - error, maximum: altitude + error };
+}
+
+export function validGeometry(geometry: Geometry) {
+  return geometry.type === "Point" || IsValidOp.isValid(new GeoJSONReader().read(geometry));
 }
 
 export function regionFor(location: Location): Region | undefined {
@@ -45,8 +49,7 @@ export function regionFor(location: Location): Region | undefined {
   }
   if (location.form === "area") {
     const { geometry, altitude, uncertainty } = location;
-    const reader = new GeoJSONReader();
-    if (!IsValidOp.isValid(reader.read(geometry))) return;
+    if (!validGeometry(geometry)) return;
     // Work in metres on a local azimuthal equidistant projection.
     const [longitude, latitude] = geometry.coordinates[0][0];
     const radians = Math.PI / 180;
@@ -58,7 +61,7 @@ export function regionFor(location: Location): Region | undefined {
       }),
     );
     const expanded = BufferOp.bufferOp(
-      reader.read({ type: "Polygon", coordinates }),
+      new GeoJSONReader().read({ type: "Polygon", coordinates }),
       uncertainty.boundaryError,
       32,
     );
