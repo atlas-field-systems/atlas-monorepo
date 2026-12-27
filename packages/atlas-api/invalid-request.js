@@ -8,7 +8,8 @@ export function invalidRequest(input) {
   const check = validators.get(input?.type);
   if (!check || check(input)) return "Invalid request";
   const error = check.errors[0];
-  const path = error.instancePath.split("/").slice(1);
+  const path = error.instancePath.split("/").slice(1)
+    .map((field) => field.replaceAll("~1", "/").replaceAll("~0", "~"));
   let value = input;
   for (const field of path) value = value[field];
   const { additionalProperty, missingProperty } = error.params;
