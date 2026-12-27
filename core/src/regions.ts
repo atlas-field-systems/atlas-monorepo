@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import GeoJSONReader from "jsts/org/locationtech/jts/io/GeoJSONReader.js";
 import IsValidOp from "jsts/org/locationtech/jts/operation/valid/IsValidOp.js";
 import BufferOp from "jsts/org/locationtech/jts/operation/buffer/BufferOp.js";
@@ -83,13 +84,9 @@ export function regionFor(location: Location): Region | undefined {
     location.form === "bearing"
       ? 0
       : Math.max(0, location.distance - location.uncertainty.distanceError);
-  const start = location.form === "range" || margin === 180 ? 0 : location.bearing + margin;
-  const steps = Math.max(2, Math.ceil(2 * margin));
-  // Decreasing compass bearings wind the exterior counterclockwise.
+  const angles = bearings(location.form === "range" ? 0 : location.bearing, margin);
   function arc(radius: number) {
-    return Array.from({ length: steps + 1 }, (_, i) =>
-      offset(origin, start - (i * 2 * margin) / steps, radius),
-    );
+    return angles.map((angle) => offset(origin, angle, radius));
   }
   if (margin === 180) {
     const rings = [arc(outer)];
@@ -103,6 +100,66 @@ export function regionFor(location: Location): Region | undefined {
   if (inner) ring.push(...arc(inner).reverse());
   else ring.unshift([origin.longitude, origin.latitude]);
   ring.push(ring[0]);
+  return {
+    height: "ground",
+    outline: { type: "Polygon", coordinates: [ring as Region["outline"]["coordinates"][0]] },
+  };
+}
+
+function bearings(bearing: number, margin: number) {
+  const start = margin === 180 ? 0 : bearing + margin;
+  const steps = Math.max(2, Math.ceil(2 * margin));
+  // Decreasing compass bearings wind the exterior counterclockwise.
+  return Array.from({ length: steps + 1 }, (_, i) => start - (i * 2 * margin) / steps);
+}
+
+export type HeightAt = (
+  point: Pick<Position, "latitude" | "longitude">,
+) => Promise<number | undefined>;
+
+export async function terrainRegion(
+  location: Extract<Location, { form: "bearing" }>,
+  heightAt: HeightAt,
+  signal: AbortSignal,
+): Promise<Region | undefined> {
+  const { origin, maxRange } = location;
+  const centre: Coordinate = [origin.longitude, origin.latitude];
+  async function sample([longitude, latitude]: Coordinate) {
+    try {
+      return await heightAt({ longitude, latitude });
+    } catch {
+      return undefined;
+    }
+  }
+  const ground = await sample(centre);
+  if (ground === undefined) return;
+  const altitude = origin.altitude ?? ground;
+  const margin = Math.min(180, location.uncertainty.bearingError);
+  const ring: Coordinate[] = margin === 180 ? [] : [centre];
+  let changed = false;
+  let samples = 0;
+  for (const angle of bearings(location.bearing, margin)) {
+    let previous = ground;
+    let range = ground > altitude ? 0 : maxRange;
+    for (let start = 0; start < range; start += 10) {
+      // Cached heights can resolve without yielding to incoming reports.
+      if (++samples % 256 === 0) await setImmediate();
+      if (signal.aborted) return;
+      const end = Math.min(start + 10, maxRange);
+      const next = await sample(offset(origin, angle, end));
+      if (next === undefined) return;
+      if (next > altitude) {
+        range = start + ((altitude - previous) / (next - previous)) * (end - start);
+        break;
+      }
+      previous = next;
+    }
+    if (range < maxRange) changed = true;
+    ring.push(range === 0 ? centre : offset(origin, angle, range));
+  }
+  if (!changed) return;
+  if (margin === 180) ring[ring.length - 1] = ring[0];
+  else ring.push(centre);
   return {
     height: "ground",
     outline: { type: "Polygon", coordinates: [ring as Region["outline"]["coordinates"][0]] },

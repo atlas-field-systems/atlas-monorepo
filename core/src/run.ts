@@ -1,4 +1,4 @@
-import { regionFor } from "./regions.js";
+import { regionFor, terrainRegion, type HeightAt } from "./regions.js";
 import { randomUUID } from "node:crypto";
 import { access } from "./access.js";
 import { appendFileSync, mkdirSync, renameSync, readdirSync, readFileSync } from "node:fs";
@@ -226,6 +226,7 @@ export function openRun(
   mode: Api["RunMode"],
   clock: () => Date,
   send: (records: Records, lateReport?: Api["LateReport"]) => void,
+  heightAt?: HeightAt,
   initialAdmin?: Api["Login"],
 ) {
   const now = () => clock().toISOString();
@@ -248,6 +249,7 @@ export function openRun(
   }
 
   const tasks = new Map<string, Task>();
+  const terrain = new AbortController();
   const threads = new Map<
     string,
     { latest: Api["Sighting"]; sightings: Map<string, Api["Sighting"]> }
@@ -287,6 +289,11 @@ export function openRun(
     index(entry);
   }
   function index(entry: Api["Entry"]) {
+    if (entry.type === "refined") {
+      const timeline = threads.get(entry.sourceId + "." + entry.thread)!;
+      timeline.sightings.get(entry.observedAt)!.region = entry.region;
+      return;
+    }
     if (entry.type === "observed") {
       const { measurement, region, receivedAt } = entry;
       const { sourceId, thread, observedAt } = measurement;
@@ -867,10 +874,40 @@ export function openRun(
         const region = regionFor(measurement.location);
         if (!region) return refuse("Invalid Observation polygon");
         append({ type: "observed", source: assetId, actor, measurement, region, receivedAt });
-        const { latest } = threads.get(assetId + "." + measurement.thread)!;
-        if (latest.measurement.observedAt === measurement.observedAt)
-          publish({ gateways: [], assets: [], observations: [latest] });
-        else publish({ gateways: [], assets: [] }, { assetId, measurement, region, receivedAt });
+        const { sourceId, thread, observedAt, sensor, location } = measurement;
+        const timeline = threads.get(sourceId + "." + thread)!;
+        const sighting = timeline.sightings.get(observedAt)!;
+        const share = () => {
+          if (timeline.latest === sighting)
+            publish({ gateways: [], assets: [], observations: [sighting] });
+          else publish({ gateways: [], assets: [] }, { assetId, ...sighting });
+        };
+        share();
+        if (
+          heightAt &&
+          location.form === "bearing" &&
+          ["camera", "thermal", "lidar", "radar", "human"].includes(sensor)
+        ) {
+          void terrainRegion(location, heightAt, terrain.signal).then((region) => {
+            if (
+              !region ||
+              terrain.signal.aborted ||
+              timeline.sightings.get(observedAt) !== sighting
+            )
+              return;
+            append({
+              type: "refined",
+              source: "core",
+              actor: "core",
+              sourceId,
+              thread,
+              observedAt,
+              region,
+              decidedAt: now(),
+            });
+            share();
+          });
+        }
       } else {
         append({ type: "measured", source: assetId, actor, measurement, receivedAt });
         if (applyReport(asset, measurement)) publish({ gateways: [], assets: [asset] });
@@ -955,6 +992,7 @@ export function openRun(
     manage,
     inspectRun,
     archive(actor: Api["Ended"]["actor"], stop: boolean) {
+      terrain.abort();
       const folder = join(data, "archives", run);
       mkdirSync(folder, { recursive: true });
       interruptManagement("Run ended");
@@ -1010,6 +1048,9 @@ export function openRun(
       assets: [...assets.values()],
       tasks: [...tasks.values()],
     }),
-    close: () => db.close(),
+    close() {
+      terrain.abort();
+      db.close();
+    },
   };
 }

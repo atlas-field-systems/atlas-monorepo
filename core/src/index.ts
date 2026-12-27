@@ -1,3 +1,4 @@
+import type { HeightAt } from "./regions.js";
 import { performance } from "node:perf_hooks";
 import { statfsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -166,6 +167,7 @@ type Options = {
   data: string;
   key: Buffer;
   cert: string;
+  heightAt?: HeightAt;
   now?: () => Date;
   port?: number;
 };
@@ -233,7 +235,7 @@ export async function startCore(options: Options) {
     }
   }
   const mode = options.mode ?? "open";
-  let state = openRun(options.data, mode, clock, broadcast, options.initialAdmin);
+  let state = openRun(options.data, mode, clock, broadcast, options.heightAt, options.initialAdmin);
   const boot = Date.parse(state.startedAt);
   const initialLoad = performance.eventLoopUtilization();
   let closing: Promise<void> | undefined;
@@ -252,7 +254,7 @@ export async function startCore(options: Options) {
       ready.clear();
       return (closing = shutdown(true));
     }
-    state = openRun(options.data, mode, clock, broadcast);
+    state = openRun(options.data, mode, clock, broadcast, options.heightAt);
     acknowledge?.();
     for (const peer of sockets.clients)
       peer.close(state.auth && ready.get(peer)?.kind !== "gateway" ? 4001 : 4000, "Run ended");

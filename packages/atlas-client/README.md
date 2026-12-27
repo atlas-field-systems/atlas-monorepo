@@ -309,3 +309,5 @@ const sightings = await desk.sightings("A1", 12)
 The watch follows replacements of the current sighting. The HTTPS read returns all sightings in observed order. Use `watchLateReport("A1", ...)` to fill earlier gaps while the thread stays open. A late Observation includes its region. Call `stopThread()` to unsubscribe.
 
 After reconnecting, a Gateway can request `{ type: "resumeAsset", requestId: "resume", assetId: "A1" }` for its own Asset. The accepted reply includes the Asset ID and highest thread number Core has seen. See the [Core contract](../../core/README.md#follow-observation-threads).
+
+Terrain can shorten a bearing after the full wedge arrives. Replace the outline for that source, thread and observed time when the updated sighting reaches `watchObservation` (current) or `watchLateReport` (earlier). The measurement and receipt time stay the same.

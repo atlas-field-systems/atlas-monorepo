@@ -30,9 +30,9 @@ const report = (measurement, assetId = "A1") => ({
   measurement,
 });
 const recover = { type: "resumeAsset", requestId: "resume", assetId: "A1" };
-async function setup(t) {
+async function setup(t, heightAt) {
   const f = fixture(t);
-  const { url } = await f.start();
+  const { url } = await f.start(true, { heightAt });
   async function open(identity, address = url) {
     const c = await connect(address, identity);
     t.after(c.close);
@@ -276,10 +276,15 @@ test("Area expansion fills a chamber when its narrow entrance closes and rejects
 test("Authenticated observation updates, HTTPS history and replay agree with attributed Run entries", async (t) => {
   const frames = capture(t);
   const f = fixture(t);
+  const gate = Promise.withResolvers();
   const password = "private password";
   const { url } = await f.start(true, {
     mode: "normal",
     initialAdmin: { username: "owner", password },
+    heightAt: async ({ longitude, latitude }) => {
+      await gate.promise;
+      return polar([longitude, latitude])[1] === 0 ? 70 : 90;
+    },
   });
   const admin = await resume(url, "Private desk", await login(url, "owner", password));
   t.after(admin.close);
@@ -335,10 +340,20 @@ test("Authenticated observation updates, HTTPS history and replay agree with att
     live.push(sighting);
   }
   assert.deepEqual(live[4].region.height, { minimum: 19, maximum: 23 });
-  const path = url + "/runs/" + north.run + "/observations/A1/1";
+  const changed = Promise.withResolvers();
+  observer.watchObservation("A1", 2, changed.resolve);
+  gate.resolve();
+  const refined = await changed.promise;
+  assert.deepEqual(refined.measurement, live[1].measurement);
+  assert.equal(refined.receivedAt, live[1].receivedAt);
+  assert.equal(polar(refined.region.outline.coordinates[0][1])[1], 5);
+  assert.deepEqual(await observer.sightings("A1", 2), [refined]);
+  assert.deepEqual(await north.sightings("A1", 2), [refined]);
+  assert.deepEqual(north.observation("A1", 2), refined);
+  const path = url + "/runs/" + north.run + "/observations/A1/2";
   assert.equal((await fetch(path)).status, 401);
   const history = await (await fetch(path, { headers: { authorization: "Bearer " + key } })).json();
-  assert.deepEqual(history, { run: north.run, sourceId: "A1", thread: 1, sightings: [live[0]] });
+  assert.deepEqual(history, { run: north.run, sourceId: "A1", thread: 2, sightings: [refined] });
   assert.doesNotMatch(
     JSON.stringify([history, gatewayFrames.map((f) => f.fromCore)]),
     /Private|owner|watcher|admin|actor|activityCount/,
@@ -352,7 +367,23 @@ test("Authenticated observation updates, HTTPS history and replay agree with att
     log.filter((e) => e.type === "observed"),
     live.map((s) => ({ type: "observed", source: "A1", actor: north.session, ...s })),
   );
+  const decisions = log.filter((e) => e.type === "refined");
+  assert.deepEqual(decisions, [
+    {
+      type: "refined",
+      source: "core",
+      actor: "core",
+      sourceId: "A1",
+      thread: 2,
+      observedAt: first.observedAt,
+      decidedAt: decisions[0].decidedAt,
+      region: refined.region,
+    },
+  ]);
+  assert.ok(decisions[0].decidedAt > refined.receivedAt);
   assert.ok(!JSON.stringify(log).includes(key));
+  assert.ok(!JSON.stringify(log).includes(password));
+  live[1] = refined;
   for (const client of [north, admin, observer]) client.close();
   const back = await connect((await f.restart({ mode: "normal" })).url, identity);
   t.after(back.close);
@@ -392,5 +423,181 @@ test("Core and client both identify open rings and the connection still accepts 
   assert.deepEqual(
     (await exchange(corrected)).records.observations[0].measurement,
     corrected.measurement,
+  );
+});
+
+test("Positions pass the full wedge while terrain resolves each ray to its first crossing", async (t) => {
+  const gate = Promise.withResolvers();
+  const samples = [];
+  const { north, desk } = await setup(t, async ({ longitude, latitude }) => {
+    await gate.promise;
+    const [angle, distance] = polar([longitude, latitude]);
+    samples.push([angle, distance]);
+    if (distance === 30 && angle > 50) return 100;
+    return distance >= 40 ? 85 : 75;
+  });
+  for (const [thread, sensor] of ["camera", "thermal", "lidar", "radar", "human"].entries()) {
+    const measurement = { ...first, thread: thread + 1, sensor, location: locations[1] };
+    const updates = [];
+    const done = Promise.withResolvers();
+    desk.watchObservation("A1", measurement.thread, (s) => {
+      updates.push(s);
+      if (updates.length === 2) done.resolve(s);
+    });
+    assert.equal((await north.request(report(measurement))).type, "accepted");
+    if (!thread) {
+      const moved = Promise.withResolvers();
+      desk.watchAsset("A1", moved.resolve);
+      const position = {
+        report: "position",
+        measuredAt: first.observedAt,
+        position: { latitude: 1, longitude: 2 },
+      };
+      await north.request(report(position));
+      assert.deepEqual((await moved.promise).reports, [position]);
+      assert.equal(updates.length, 1);
+      gate.resolve();
+    }
+    const refined = await done.promise;
+    assert.equal(refined.receivedAt, updates[0].receivedAt);
+    assert.deepEqual(refined.measurement, measurement);
+    assert.deepEqual(
+      updates[0].region.outline.coordinates[0].slice(1, -1).map(polar),
+      [55, 54, 53, 52, 51, 50, 49, 48, 47].map((a) => [a, 500]),
+    );
+    assert.deepEqual(
+      refined.region.outline.coordinates[0].slice(1, -1).map(polar),
+      [55, 54, 53, 52, 51, 50, 49, 48, 47].map((a) => [a, a > 50 ? 22 : 35]),
+    );
+    assert.deepEqual(await desk.sightings("A1", measurement.thread), [refined]);
+  }
+  assert.deepEqual(samples.filter(([a]) => a === 55).slice(0, 3), [
+    [55, 10],
+    [55, 20],
+    [55, 30],
+  ]);
+});
+
+test("Clear terrain, missing heights and sensors that see through hills keep their full wedge", async (t) => {
+  const { north, f } = await setup(t, async ({ longitude, latitude }) => {
+    const distance = polar([longitude, latitude])[1];
+    if (distance === 0) return 10;
+    if (distance === 10) return 20;
+    if (distance === 20) return undefined;
+    throw Error("Terrain unavailable");
+  });
+  for (const [sensor, maxRange, altitude] of [
+    ["camera", 10, 20],
+    ["thermal", 20, 30],
+    ["human", 15, 30],
+    ["rf", 10, 10],
+    ["acoustic", 10, 10],
+    ["other", 10, 10],
+  ]) {
+    const location = { ...locations[1], maxRange, origin: { ...locations[1].origin, altitude } };
+    const measurement = { ...first, sensor, location };
+    assert.equal((await north.request(report(measurement))).type, "accepted");
+    const [s] = await north.sightings("A1", 12);
+    assert.deepEqual(s.measurement, measurement);
+    assert.equal(polar(s.region.outline.coordinates[0][1])[1], maxRange);
+  }
+  assert.doesNotMatch(readFileSync(join(f.data, north.run + ".jsonl"), "utf8"), /"refined"/);
+});
+
+test("A delayed uphill sighting starts at local ground and only refines history after replacement", async (t) => {
+  const gate = Promise.withResolvers();
+  const { north, desk, f, open } = await setup(t, async ({ longitude, latitude }) => {
+    await gate.promise;
+    return polar([longitude, latitude])[1] === 0 ? 42 : 43;
+  });
+  const origin = { longitude: -77.0365, latitude: 38.8977 };
+  const bearing = { ...first, location: { ...locations[1], origin } };
+  const latest = { ...examples[1], sourceId: "A1" };
+  const current = [];
+  const late = Promise.withResolvers();
+  desk.watchObservation("A1", 12, (s) => current.push(s));
+  desk.watchLateReport("A1", late.resolve);
+  await north.request(report(bearing));
+  await north.request(report(latest));
+  gate.resolve();
+  const { assetId, ...blocked } = await late.promise;
+  assert.equal(assetId, "A1");
+  assert.equal(current.length, 2);
+  assert.equal(polar(current[0].region.outline.coordinates[0][1])[1], 500);
+  assert.deepEqual(blocked.measurement, bearing);
+  assert.equal(blocked.receivedAt, current[0].receivedAt);
+  for (const point of blocked.region.outline.coordinates[0])
+    assert.deepEqual(point, [origin.longitude, origin.latitude]);
+  assert.deepEqual(current[1].measurement, latest);
+  assert.deepEqual(desk.observation("A1", 12), current[1]);
+  assert.deepEqual(await north.sightings("A1", 12), [blocked, current[1]]);
+  desk.close();
+  north.close();
+  let queries = 0;
+  const restart = await f.restart({ heightAt: async () => ++queries });
+  const back = await open({ kind: "interface", name: "Desk", deviceId: "west" }, restart.url);
+  assert.deepEqual(back.observation("A1", 12), current[1]);
+  assert.deepEqual(await back.sightings("A1", 12), [blocked, current[1]]);
+  assert.equal(queries, 0);
+});
+
+test("A ground-level ray crosses a dip and stops within the final partial step", async (t) => {
+  const { north } = await setup(t, async ({ longitude, latitude }) => {
+    const distance = polar([longitude, latitude])[1];
+    return new Map([
+      [0, 42],
+      [10, 37],
+      [15, 47],
+    ]).get(distance);
+  });
+  const location = {
+    ...locations[1],
+    maxRange: 15,
+    uncertainty: { bearingError: 1.2 },
+    origin: { longitude: -77.0365, latitude: 38.8977 },
+  };
+  const done = Promise.withResolvers();
+  const updates = [];
+  north.watchObservation("A1", 12, (s) => {
+    updates.push(s);
+    if (updates.length === 2) done.resolve(s);
+  });
+  await north.request(report({ ...first, location }));
+  const arc = (await done.promise).region.outline.coordinates[0].slice(1, -1);
+  assert.equal(arc.length, 4);
+  const angles = arc.map(([lon, lat]) => {
+    const x = (lon + 77.0365) * 86750;
+    const y = (lat - 38.8977) * 111015;
+    assert.ok(Math.abs(Math.hypot(x, y) - 12.5) < 0.01);
+    return Math.round((Math.atan2(x, y) * 1800) / Math.PI) / 10;
+  });
+  assert.deepEqual(angles, [52.2, 51.4, 50.6, 49.8]);
+});
+
+test("Terrain for a superseded measurement cannot change its same-time correction", async (t) => {
+  const gate = Promise.withResolvers();
+  const { north, desk, f } = await setup(t, async () => {
+    await gate.promise;
+    return 90;
+  });
+  const bearing = { ...first, location: locations[1] };
+  const correction = { ...bearing, sensor: "rf" };
+  await north.request(report(bearing));
+  await north.request(report(correction));
+  const corrected = north.observation("A1", 12);
+  const next = Promise.withResolvers();
+  desk.watchObservation("A1", 13, next.resolve);
+  gate.resolve();
+  await north.request(report({ ...bearing, thread: 13 }));
+  await next.promise;
+  assert.deepEqual(await desk.sightings("A1", 12), [corrected]);
+  assert.deepEqual(desk.observation("A1", 12), corrected);
+  const log = readFileSync(join(f.data, north.run + ".jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map(JSON.parse);
+  assert.deepEqual(
+    log.filter((entry) => entry.type === "refined").map((entry) => entry.thread),
+    [13],
   );
 });

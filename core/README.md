@@ -189,3 +189,11 @@ Activity and service status belong to the API. No Protocol change was needed. Se
 Core uses WGS-84 geodesics for point bounds and radial measurements. Arcs sample at most one degree apart. Inner distances stop at zero. Bearings initially extend to maximum range. For areas, Core checks polygon topology, projects locally in metres around the first vertex, expands the boundary and takes the exterior ring so closed gaps fill. The original polygon stays in the measurement. Height is ground unless a point or area supplies both altitude and altitude error, including zero. The interval gives minimum and maximum EGM96 metres.
 
 The [Observation checks](test/observations.test.js) exercise all five regions and both transports. Protocol checks ring closure but deliberately leaves topology unchecked. A closed bow tie passes that structural check and Core refuses it. Protocol also allows altitude without an error. Core uses the ground rule in that case.
+
+### Terrain refinements
+
+Pass an optional async `heightAt({ latitude, longitude })` to `startCore`. It returns ground height in EGM96 metres for a WGS-84 point. Core has no bundled terrain provider. Without a lookup, or if any required sample is unavailable (`undefined` or rejection), the entire original wedge stays in place.
+
+Core first shares the full bearing. For camera, thermal, lidar, radar and human sightings, it traces the same rays from the reported altitude or local ground. It samples the origin, each 10 metres and the range endpoint, interpolating the first rise above the sight line. A blocked ray ends at the origin. A fully blocked outline is a closed ring of origin coordinates.
+
+Only a changed outline adds a `Refined` Run entry. Core is both source and actor. The entry identifies the sighting by `sourceId`, `thread` and `observedAt` and stores the new `region` and `decidedAt`. The original measurement and receipt time stay intact. Core shares the complete sighting through the current or late channel and uses the saved region for history and restart. Replacing the same sighting or ending the Run discards outstanding results for it.

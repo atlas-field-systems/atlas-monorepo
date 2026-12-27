@@ -705,6 +705,9 @@
         },
         {
           "$ref": "#/$defs/Observed"
+        },
+        {
+          "$ref": "#/$defs/Refined"
         }
       ]
     },
@@ -2917,6 +2920,21 @@
         "receivedAt": {
           "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
         }
+      }
+    },
+    "Refined": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "sourceId", "thread", "observedAt", "region", "decidedAt"],
+      "properties": {
+        "type": { "const": "refined" },
+        "source": { "const": "core" },
+        "actor": { "const": "core" },
+        "sourceId": { "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Observation/properties/sourceId" },
+        "thread": { "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Observation/properties/thread" },
+        "observedAt": { "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp" },
+        "region": { "$ref": "#/$defs/Region" },
+        "decidedAt": { "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp" }
       }
     },
     "SightingHistory": {
