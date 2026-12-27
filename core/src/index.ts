@@ -86,8 +86,8 @@ export async function startCore(options: Options) {
   const state = openRun(options.data, options.now ?? (() => new Date()), (records, lateReport) => {
     for (const [socket, session] of ready) {
       if (socket.readyState !== socket.OPEN) continue;
+      if (session.kind === "gateway") state.recordDispatch(session.id, records);
       send(socket, { type: "update", records: view(session, records), lateReport });
-      if (session.kind === "gateway") state.sentTo(session.id, records);
     }
   });
   server.on("request", (req, res) => {
@@ -186,6 +186,7 @@ export async function startCore(options: Options) {
           interfaceTokens.add("Bearer " + historyToken);
         }
         const records = state.records();
+        if (session.kind === "gateway") state.recordDispatch(session.id, records);
         send(socket, {
           type: "snapshot",
           historyToken,
@@ -195,7 +196,6 @@ export async function startCore(options: Options) {
           session,
           records: view(session, records),
         });
-        if (session.kind === "gateway") state.sentTo(session.id, records);
         ready.set(socket, session);
         silence.refresh();
         pulse = setInterval(() => send(socket, { type: "heartbeat" }), 1000);

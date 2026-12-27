@@ -52,7 +52,14 @@ console.log(core.url)
 JS
 ```
 
-This checkpoint starts a fresh Run each time. SQLite keeps the Gateway, Asset and Task counters across starts. Restoring a Run after Core restarts comes later.
+## Resume a Run
+
+Start Core again with the same data directory. The active Run is the single timestamp-named JSON Lines file at the top level. Its filename preserves the original start and Run ID. SQLite continues the Gateway, Asset and Task counters.
+
+- Core validates retained entries, rebuilds registrations and history, and appends a new `Started` decision to the same log. Shutdown disconnects and the next start show the maintenance gap. Each start leaves all Gateways and Assets out of contact. Heartbeats are live only, so the restored Gateway contact time comes from its last logged connection.
+- Core uses the same event ordering for restored work and HTTPS history. It restores the picture without issuing requests. Reconnect with the saved Gateway ID to recover the last contact verdict, queued work and outstanding cancellations. Send missing Positions with their original times. Interfaces receive fresh history tokens.
+- [API version 1](../packages/atlas-api/api.json) adds only a Run entry, `Dispatched`. It records Core as source and actor, the owner Gateway ID, Task ID and decision time immediately before the first update or snapshot that sends unfinished work to its owner. From then on Core cannot guarantee the Task stayed local, even if the write is interrupted. A dispatch does not establish Fieldlink handoff. The Gateway’s separate `HandedOff` report blocks Gateway cancellation confirmation across restarts.
+- [Restart checks](test/work.test.js) compare the running rover, all 24 delayed-report orders and a pre-creation completion with retained history. The [registration check](test/registration.test.js) verifies continued IDs. End and archive are separate work.
 
 ## Recover contact
 
@@ -94,7 +101,7 @@ Protocol's queue and execution records cover these reports directly. The API car
 
 [API version 1](../packages/atlas-api/api.json) uses the same accepted and refused replies. The [work checks](test/work.test.js) use independent TLS clients on both sides of each handoff. The [browser check](test/browser/consumer.test.js) replaces two queued Tasks in a single update.
 
-- Core counts a Task as sent when it writes the owning Gateway's update or snapshot to the open socket. A disconnect leaves that evidence intact. Other Gateways receive operational copies only.
+- Core records the first [dispatch](#resume-a-run) to the owning Gateway. A disconnect leaves that evidence intact. Other Gateways receive operational copies only.
 - An open Run Interface sends a `CancelRequest`. Core appends `CancelRequested` with requester, decision time and target. For work never sent to the owner, the target records Core confirmation immediately. Finished work stays visible and leaves delivery.
 - Only the registering Gateway can report `handoff` or attest with `confirmUnsent` that it dropped work before Fieldlink handoff. Core records `HandedOff` and `ConfirmedUnsent` with Gateway ID and receipt time. A recorded handoff, queue membership or execution prevents Gateway confirmation. The Gateway is responsible for knowing what it handed off. The Asset reports its actual outcome through the existing Task update.
 - With `doItNow` set to true, Core validates the Command before selecting every unfinished Task for the Asset, including those outside both queues. One `TaskRequested` entry holds the pending replacement and cancellation targets. Its creator and time apply to all targets. One update contains the Asset and affected Tasks. A refusal records the attempt and changes no work.

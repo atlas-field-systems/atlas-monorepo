@@ -1,9 +1,10 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   isEntry,
+  isInstant,
   type Api,
   type AssetRecord as Asset,
   type AssetReport,
@@ -221,7 +222,12 @@ export function openRun(
   send: (records: Records, lateReport?: Api["LateReport"]) => void,
 ) {
   const now = () => clock().toISOString();
-  const run = now();
+  const startedAt = now();
+  const active = readdirSync(data)
+    .filter((name) => name.endsWith(".jsonl"))
+    .map((name) => name.slice(0, -".jsonl".length))
+    .find(isInstant);
+  const run = active ?? startedAt;
   const path = join(data, run + ".jsonl");
   const db = new DatabaseSync(join(data, "atlas.sqlite"));
   db.exec("CREATE TABLE IF NOT EXISTS counters(kind TEXT PRIMARY KEY, last INTEGER NOT NULL)");
@@ -243,7 +249,7 @@ export function openRun(
       work: WorkChange[];
       decisions: Api["WorkDecision"][];
       verdict: Asset["contact"];
-      connections: (Api["Connected"] | Api["Disconnected"])[];
+      connections: (Api["Connected"] | Api["Disconnected"] | Api["Started"])[];
       changes: (
         | Api["BacklogReceived"]
         | Api["ContactReceived"]
@@ -261,6 +267,33 @@ export function openRun(
   function append(entry: Api["Entry"]) {
     if (!isEntry(entry)) throw Error("Invalid Run entry");
     appendFileSync(path, JSON.stringify(entry) + "\n");
+    index(entry);
+  }
+  function index(entry: Api["Entry"]) {
+    if (entry.type === "dispatched") sent.add(entry.taskId);
+    if (entry.type === "started") {
+      for (const gateway of gateways.values()) gateway.contact.status = "no";
+      for (const timeline of history.values()) timeline.connections.push(entry);
+    }
+    if (entry.type === "connected" || entry.type === "disconnected") {
+      const session = entry.type === "connected" ? entry.actor : entry.session;
+      if (session.kind !== "gateway") return;
+      const gateway = gateways.get(session.id) ?? {
+        id: session.id,
+        name: session.name,
+        assetIds: [],
+        contact: { status: "unknown" },
+      };
+      gateway.name = session.name;
+      gateway.contact =
+        entry.type === "connected"
+          ? { status: "yes", lastContactAt: entry.decidedAt }
+          : { ...gateway.contact, status: "no" };
+      gateways.set(session.id, gateway);
+      for (const id of gateway.assetIds) history.get(id)!.connections.push(entry);
+    }
+    if (entry.type === "health") gateways.get(entry.source)!.health = entry.health;
+    if (entry.type === "contact") history.get(entry.source)!.verdict = { status: entry.status };
     if (entry.type === "settingRequested") history.get(entry.assetId)!.changes.push(entry);
     if (entry.type === "task") {
       const timeline = history.get(entry.source)!;
@@ -314,6 +347,8 @@ export function openRun(
       });
     }
     if (entry.type === "taskRequested") {
+      // Reserve creation order across Assets before reconciling each Asset separately.
+      tasks.set(entry.task.id, entry.task);
       const timeline = history.get(entry.task.assetId)!;
       timeline.work.push(entry);
       timeline.decisions.push({
@@ -327,7 +362,8 @@ export function openRun(
       const { assetId, action, reason, decidedAt, doItNow } = entry;
       history.get(assetId)?.decisions.push({ type: "refused", action, reason, decidedAt, doItNow });
     }
-    if (entry.type === "registered")
+    if (entry.type === "registered") {
+      gateways.get(entry.source)!.assetIds.push(entry.asset.id);
       history.set(entry.asset.id, {
         registration: structuredClone(entry),
         work: [],
@@ -336,6 +372,7 @@ export function openRun(
         verdict: entry.asset.contact,
         connections: [],
       });
+    }
     if (
       entry.type === "backlog" ||
       entry.type === "contact" ||
@@ -344,17 +381,26 @@ export function openRun(
     )
       history.get(entry.source)!.changes.push(entry);
   }
-  append({ type: "started", source: "core", actor: "core", decidedAt: run });
+  if (active) {
+    for (const line of readFileSync(path, "utf8").trimEnd().split("\n")) {
+      const entry: unknown = JSON.parse(line);
+      if (!isEntry(entry)) throw Error("Invalid Run entry");
+      index(entry);
+    }
+  }
+  append({ type: "started", source: "core", actor: "core", decidedAt: startedAt });
+  for (const id of history.keys()) {
+    const restored = assetAt(id)!;
+    assets.set(id, restored.asset);
+    for (const task of restored.tasks ?? []) tasks.set(task.id, task);
+  }
 
-  function connection(gateway: GatewayRecord, entry: Api["Connected"] | Api["Disconnected"]) {
+  function connection(id: string, entry: Api["Connected"] | Api["Disconnected"]) {
     append(entry);
+    const gateway = gateways.get(id)!;
     const online = entry.type === "connected";
-    gateway.contact = online
-      ? { status: "yes", lastContactAt: entry.decidedAt }
-      : { ...gateway.contact, status: "no" };
     const affected = gateway.assetIds.map((id) => {
       const timeline = history.get(id)!;
-      timeline.connections.push(entry);
       const asset = assets.get(id)!;
       asset.contact = online ? timeline.verdict : { status: "no" };
       return asset;
@@ -369,7 +415,7 @@ export function openRun(
       session,
       decidedAt: now(),
     };
-    if (session.kind === "gateway") connection(gateways.get(session.id)!, entry);
+    if (session.kind === "gateway") connection(session.id, entry);
     else append(entry);
   }
   function identify(input: Api["Connect"]): Api["Session"] | "busy" | "unknown" {
@@ -387,12 +433,7 @@ export function openRun(
     if (input.gatewayId && !existing) return "unknown";
     if (existing && existing.contact.status === "yes") return "busy";
     const actor = { kind: input.kind, id: input.gatewayId ?? id("G"), name: input.name };
-    const gateway: GatewayRecord = {
-      ...(existing ?? { id: actor.id, assetIds: [], contact: { status: "unknown" } }),
-      name: actor.name,
-    };
-    connection(gateway, { type: "connected", actor, source: "core", decidedAt: now() });
-    gateways.set(actor.id, gateway);
+    connection(actor.id, { type: "connected", actor, source: "core", decidedAt: now() });
     return actor;
   }
   function refusedCommand(
@@ -523,7 +564,6 @@ export function openRun(
       const { health } = message;
       if (gateway.health !== health) {
         append({ type: "health", source: actor.id, actor, health, receivedAt: now() });
-        gateway.health = health;
         publish({ gateways: [gateway], assets: [] });
       }
       return { type: "accepted", requestId };
@@ -620,7 +660,6 @@ export function openRun(
         if (asset.contact.status !== status) {
           append({ type: "contact", source: assetId, actor, status, receivedAt: now() });
           asset.contact = { status };
-          history.get(assetId)!.verdict = asset.contact;
           publish({ gateways: [], assets: [asset] });
         }
         return { type: "accepted", requestId };
@@ -680,30 +719,29 @@ export function openRun(
     };
     append({ type: "registered", source: actor.id, actor, asset, decidedAt: now() });
     assets.set(asset.id, asset);
-    gateway.assetIds.push(asset.id);
     publish({ gateways: [gateway], assets: [asset] });
     return { type: "accepted", requestId, assetId: asset.id, lastThread: 0 };
   }
-  function assetAt(assetId: string, at: string) {
+  function assetAt(assetId: string, at?: string) {
     const timeline = history.get(assetId);
-    if (!timeline || timeline.registration.decidedAt > at) return;
+    if (!timeline || (at && timeline.registration.decidedAt > at)) return;
     const asset = structuredClone(timeline.registration.asset);
     const past = reconcile(asset, timeline.work, at);
     for (const change of timeline.changes) {
       if (change.type === "settingRequested") {
-        if (change.decidedAt <= at)
+        if (!at || change.decidedAt <= at)
           asset.requestedSettings[change.setting.setting] = change.setting.value;
       } else if (change.type === "backlog") {
-        if (change.receivedAt <= at)
+        if (!at || change.receivedAt <= at)
           asset.catchingUp = change.gatewayPending || change.fieldlinkPending;
       } else if (change.type === "contact") {
-        if (change.receivedAt <= at) asset.contact = { status: change.status };
+        if (!at || change.receivedAt <= at) asset.contact = { status: change.status };
       } else if (change.type === "availability") {
-        if (change.receivedAt <= at) asset.availability = change.availableCommands;
-      } else if (change.measurement.measuredAt <= at) applyReport(asset, change.measurement);
+        if (!at || change.receivedAt <= at) asset.availability = change.availableCommands;
+      } else if (!at || change.measurement.measuredAt <= at) applyReport(asset, change.measurement);
     }
-    const connection = timeline.connections.findLast((event) => event.decidedAt <= at);
-    if (connection?.type === "disconnected") asset.contact = { status: "no" };
+    const connection = timeline.connections.findLast((event) => !at || event.decidedAt <= at);
+    if (connection && connection.type !== "connected") asset.contact = { status: "no" };
     markStale(asset, past);
     return { run, at, asset, tasks: past.size ? [...past.values()] : undefined };
   }
@@ -721,9 +759,20 @@ export function openRun(
   return {
     run,
     identify,
-    sentTo(gatewayId: string, records: Records) {
+    recordDispatch(gatewayId: string, records: Records) {
       const owned = gateways.get(gatewayId)!.assetIds;
-      for (const task of records.tasks ?? []) if (owned.includes(task.assetId)) sent.add(task.id);
+      for (const task of records.tasks ?? []) {
+        if (!owned.includes(task.assetId) || sent.has(task.id) || !unfinished(tasks.get(task.id)!))
+          continue;
+        append({
+          type: "dispatched",
+          source: "core",
+          actor: "core",
+          gatewayId,
+          taskId: task.id,
+          decidedAt: now(),
+        });
+      }
     },
     disconnect,
     heartbeat(session: Api["Session"]) {

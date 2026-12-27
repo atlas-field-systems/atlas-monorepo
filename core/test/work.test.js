@@ -27,16 +27,23 @@ function register(gateway, asset = scout) {
 function command(action, assetId = "A1") {
   return { type: "command", requestId: "work", assetId, action };
 }
-async function setup(t) {
-  const { start, data, advance } = fixture(t);
-  const { url } = await start();
+async function setup(t, asset = scout) {
+  const { start, data, advance, restart: restartCore } = fixture(t);
+  let core = await start();
+  const clients = [];
+  t.after(() => clients.forEach((client) => client.close()));
+  async function restart() {
+    core = await restartCore();
+    for (const client of clients.splice(0)) client.close();
+    return open(deskId);
+  }
   async function open(identity) {
-    const client = await connect(url, identity);
-    t.after(client.close);
+    const client = await connect(core.url, identity);
+    clients.push(client);
     return client;
   }
   const north = await open(northId);
-  assert.equal((await register(north)).assetId, "A1");
+  assert.equal((await register(north, asset)).assetId, "A1");
   const desk = await open(deskId);
   const entries = () =>
     readFileSync(join(data, north.run + ".jsonl"), "utf8")
@@ -47,7 +54,17 @@ async function setup(t) {
         assert.ok(isEntry(entry));
         return entry;
       });
-  return { north, desk, open, entries, url, advance };
+  return {
+    north,
+    desk,
+    open,
+    entries,
+    get url() {
+      return core.url;
+    },
+    advance,
+    restart,
+  };
 }
 
 test("Unavailable Commands append pending Tasks atomically at or below the ceiling and with omitted altitude", async (t) => {
@@ -75,7 +92,7 @@ test("Unavailable Commands append pending Tasks atomically at or below the ceili
       requestId: "work",
       taskId,
     });
-    const entry = entries().at(-1);
+    const entry = entries().findLast((e) => e.type === "taskRequested");
     assert.equal(entry.type, "taskRequested");
     assert.deepEqual(entry.actor, desk.session);
     assert.deepEqual(entry.task, desk.task(taskId));
@@ -430,7 +447,7 @@ test("Only the owning Gateway can confirm membership and only pending members ad
   await register(north);
   for (const id of ["A1", "A1", "A1", "A2"]) await desk.request(command({ command: "land" }, id));
   const before = await desk.workHistory("A1");
-  const report = confirm(["T2", "T1"]);
+  const report = confirm(["T2", "T1"], 14);
   for (const [sender, input] of [
     [south, report],
     [desk, report],
@@ -458,10 +475,10 @@ test("Only the owning Gateway can confirm membership and only pending members ad
     ...before,
     { type: "queue", gatewayId: "G1", receivedAt: entry.receivedAt, queue: report.queue },
   ]);
-  assert.equal((await desk.assetAt("A1", atSecond(9))).queue, undefined);
-  assert.deepEqual(await desk.assetAt("A1", atSecond(10)), north.asset("A1"));
-  await north.request(confirm(["T1"], 12));
-  assert.equal(north.task("T1").execution.eventTime, atSecond(10));
+  assert.equal((await desk.assetAt("A1", atSecond(13))).queue, undefined);
+  assert.deepEqual(await desk.assetAt("A1", atSecond(14)), north.asset("A1"));
+  await north.request(confirm(["T1"], 16));
+  assert.equal(north.task("T1").execution.eventTime, atSecond(14));
   assert.equal(north.task("T2").execution.state, "queued");
 });
 
@@ -1043,7 +1060,7 @@ async function checkViews(live, fresh, at) {
 }
 
 test("A completion one millisecond before creation applies from creation with its raw time", async (t) => {
-  const { north, desk, entries, open } = await setup(t);
+  const { north, desk, entries, open, restart } = await setup(t);
   await desk.request(command({ command: "land" }));
   const { createdAt } = desk.task("T1").attribution;
   const before = new Date(Date.parse(createdAt) - 1).toISOString();
@@ -1072,6 +1089,12 @@ test("A completion one millisecond before creation applies from creation with it
     },
   );
   await checkViews(desk, await open({ ...deskId, deviceId: "fresh" }), createdAt);
+  const resumed = await restart();
+  assert.deepEqual((await resumed.stateAt("A1", before)).tasks, []);
+  assert.deepEqual((await resumed.stateAt("A1", createdAt)).tasks, [resumed.task("T1")]);
+  assert.deepEqual(resumed.task("T1"), desk.task("T1"));
+  assert.deepEqual(resumed.asset("A1").wantedQueue, []);
+  assert.deepEqual((await resumed.workHistory("A1"))[0].update, report.update);
 });
 
 function permutations(items) {
@@ -1113,6 +1136,7 @@ test("Delayed T1 outcome never promotes a displaced head", async (t) => {
     await t.test(order.join(", "), async (t) => {
       const context = await setup(t);
       const { north, desk, open } = context;
+      await north.request({ type: "contact", requestId: "radio", status: "yes", assetId: "A1" });
       await displace(context, order);
       checkDisplaced(desk);
       checkDisplaced(north);
@@ -1120,10 +1144,28 @@ test("Delayed T1 outcome never promotes a displaced head", async (t) => {
       assert.equal((await desk.assetAt("A1", atSecond(10))).running.taskId, "T1");
       assert.equal((await desk.assetAt("A1", atSecond(12))).running.taskId, "T2");
       assert.equal((await desk.assetAt("A1", atSecond(13))).running, undefined);
-      await north.request(execution("T1", "done", 11));
-      assert.equal(north.task("T1").execution.state, "done");
-      assert.deepEqual(north.asset("A1"), await north.assetAt("A1", atSecond(14)));
-      assert.equal(north.asset("A1").running, undefined);
+      const historical = await desk.stateAt("A1", atSecond(14));
+      const resumed = await context.restart();
+      checkDisplaced(resumed);
+      assert.deepEqual(await resumed.stateAt("A1", atSecond(14)), historical);
+      const stale = { queues: true, taskIds: ["T1"] };
+      assert.deepEqual(resumed.asset("A1").staleWork, stale);
+      await resumed.request(cancel("T1"));
+      checkDisplaced(resumed);
+      assert.deepEqual(resumed.asset("A1").staleWork, stale);
+      assert.deepEqual(resumed.outstandingCancellations("A1"), ["T1"]);
+      const requestedAt = resumed.task("T1").cancellation.requestedAt;
+      await checkViews(resumed, await open(deskId), requestedAt);
+      const stillOffline = await context.restart();
+      assert.deepEqual(stillOffline.asset("A1"), resumed.asset("A1"));
+      assert.deepEqual(stillOffline.task("T1"), resumed.task("T1"));
+      const owner = await open({ ...northId, gatewayId: "G1" });
+      assert.deepEqual(owner.delivery("A1").cancellations, ["T1"]);
+      assert.equal(owner.asset("A1").staleWork, undefined);
+      await owner.request(execution("T1", "done", 11));
+      assert.equal(owner.task("T1").execution.state, "done");
+      assert.deepEqual(owner.asset("A1"), await owner.assetAt("A1", atSecond(14)));
+      assert.equal(owner.asset("A1").running, undefined);
     });
   }
 });
@@ -1236,4 +1278,159 @@ test("A late conflicting outcome stays in history without replacing the confirme
     (await north.workHistory("A1")).slice(1).map((e) => e.update.state),
     ["failed", "done"],
   );
+});
+
+test("Restart preserves owner updates, snapshots and Fieldlink handoffs separately from unsent work", async (t) => {
+  const { north, desk, open, restart, entries } = await setup(t);
+  await open({ kind: "gateway", name: "Other" });
+  await desk.request(command({ command: "land" }));
+  await north.request({ type: "handoff", requestId: "sent", assetId: "A1", taskId: "T1" });
+  await disconnectOwner(desk, north);
+  await desk.request(command({ command: "land" }));
+  const owner = await open({ ...northId, gatewayId: "G1" });
+  assert.deepEqual(owner.asset("A1").wantedQueue, ["T1", "T2"]);
+  await disconnectOwner(desk, owner);
+  await desk.request(command({ command: "land" }));
+  const back = await restart();
+  for (const id of ["T1", "T2", "T3"]) await back.request(cancel(id));
+  assert.deepEqual(back.outstandingCancellations("A1"), ["T1", "T2"]);
+  assert.equal(back.task("T3").cancellation.confirmedBy, "core");
+  const again = await open({ ...northId, gatewayId: "G1" });
+  assert.deepEqual(again.delivery("A1").cancellations, ["T1", "T2"]);
+  assert.equal((await again.request(confirmUnsent("T1"))).type, "refused");
+  assert.equal((await again.request(confirmUnsent("T2"))).type, "accepted");
+  const last = await restart();
+  assert.deepEqual(last.outstandingCancellations("A1"), ["T1"]);
+  assert.equal(last.task("T2").cancellation.confirmedBy, "G1");
+  assert.deepEqual(
+    entries()
+      .filter((e) => e.type === "dispatched")
+      .map((e) => [e.gatewayId, e.taskId]),
+    [
+      ["G1", "T1"],
+      ["G1", "T2"],
+    ],
+  );
+});
+
+test("A running rover fills the maintenance gap and confirms cancellation under the same IDs", async (t) => {
+  const frames = capture(t);
+  const context = await setup(t, {
+    ...scout,
+    description: { ...scout.description, reports: ["position"] },
+  });
+  const { north, desk, open, entries, restart, advance } = context;
+  function fix(second) {
+    return {
+      type: "report",
+      requestId: "fix",
+      assetId: "A1",
+      reportId: "trace",
+      measurement: {
+        report: "position",
+        measuredAt: atSecond(second),
+        position: { latitude: second, longitude: 0 },
+      },
+    };
+  }
+  for (const request of [
+    { type: "contact", requestId: "radio", status: "yes", assetId: "A1" },
+    { type: "health", requestId: "health", health: "healthy" },
+    { type: "availability", requestId: "available", assetId: "A1", availableCommands: ["land"] },
+    {
+      type: "backlog",
+      requestId: "gap",
+      assetId: "A1",
+      gatewayPending: true,
+      fieldlinkPending: false,
+    },
+    fix(8),
+    applied(false, atSecond(9)),
+  ])
+    assert.equal((await north.request(request)).type, "accepted");
+  await desk.request(setting(true));
+  await desk.request(command({ command: "land" }));
+  await desk.request(command({ command: "return-home" }));
+  await desk.request(reorder(["T2", "T1"]));
+  const refused = await desk.request(replace({ command: "takeoff", altitude: 1 }));
+  assert.equal(refused.type, "refused");
+  advance(10000);
+  await north.request(confirm(["T2", "T1"], 20));
+  await north.request(execution("T2", "running", 21));
+  const history = await desk.workHistory("A1");
+  const trail = await desk.trail("A1");
+  const before = await desk.stateAt("A1", atSecond(25));
+  assert.equal(before.asset.running.taskId, "T2");
+  assert.equal(history.find((e) => e.type === "refused").reason, refused.reason);
+  const restored = await restart();
+  assert.equal(restored.run, north.run);
+  const starts = entries().filter((e) => e.type === "started");
+  assert.equal(starts.length, 2);
+  assert.equal(starts[0].decidedAt, north.run);
+  assert.ok(starts[1].decidedAt > atSecond(60));
+  assert.equal(restored.gateway("G1").contact.status, "no");
+  assert.equal(restored.gateway("G1").health, "healthy");
+  assert.deepEqual(restored.asset("A1"), {
+    ...before.asset,
+    contact: { status: "no" },
+    staleWork: { queues: true, taskIds: ["T1", "T2"] },
+  });
+  assert.deepEqual(restored.picture().tasks, before.tasks);
+  assert.deepEqual(await restored.stateAt("A1", atSecond(25)), before);
+  assert.deepEqual(await restored.assetAt("A1", atSecond(50)), restored.asset("A1"));
+  assert.deepEqual(await restored.workHistory("A1"), history);
+  assert.deepEqual(await restored.trail("A1"), trail);
+  const oldToken = frames[1][1].fromCore.historyToken;
+  assert.ok(oldToken);
+  const expired = await fetch(context.url + "/runs/" + restored.run + "/assets/A1/work", {
+    headers: { Authorization: "Bearer " + oldToken },
+  });
+  const other = await open({ kind: "gateway", name: "Other" });
+  assert.deepEqual((await expired.json()).decisions, await other.workHistory("A1"));
+  const owner = await open({ ...northId, gatewayId: "G1" });
+  assert.equal(owner.run, north.run);
+  assert.deepEqual(owner.asset("A1"), before.asset);
+  assert.equal(other.delivery("A1"), undefined);
+  for (const client of [other, restored]) {
+    assert.equal((await client.request(fix(50))).type, "refused");
+    assert.equal((await client.request(execution("T2", "cancelled", 55))).type, "refused");
+  }
+  for (const second of [60, 50]) await owner.request(fix(second));
+  assert.deepEqual(
+    (await restored.trail("A1")).points.map((p) => p.measurement),
+    [8, 50, 60].map((n) => fix(n).measurement),
+  );
+  assert.equal((await restored.assetAt("A1", atSecond(50))).contact.status, "no");
+  assert.deepEqual((await restored.assetAt("A1", atSecond(50))).reports[0], fix(50).measurement);
+  assert.deepEqual(owner.asset("A1").reports[0], fix(60).measurement);
+  assert.equal((await owner.request(cancel("T2"))).type, "refused");
+  await restored.request(cancel("T2"));
+  assert.equal(restored.task("T2").execution.state, "running");
+  assert.deepEqual(restored.outstandingCancellations("A1"), ["T2"]);
+  const done = changed(restored);
+  await owner.request(execution("T2", "cancelled", 98));
+  await done;
+  assert.equal(restored.task("T2").execution.state, "cancelled");
+  assert.equal(restored.task("T2").cancellation.confirmedBy, "A1");
+  assert.equal(restored.task("T2").cancellation.requestedBy, deskId.deviceId);
+  const log = entries();
+  assert.equal(log.filter((e) => e.type === "taskRequested").length, 2);
+  assert.equal(log.filter((e) => e.type === "registered").length, 1);
+  assert.equal(log.filter((e) => e.type === "dispatched").length, 2);
+  assert.deepEqual(log.find((e) => e.type === "commandRefused").actor, desk.session);
+  assert.deepEqual(log.find((e) => e.type === "cancelRequested").actor, restored.session);
+  assert.deepEqual(log.at(-1).actor, owner.session);
+  assert.doesNotMatch(JSON.stringify(log), /historyToken|Bearer|trace|password/);
+  assert.ok(!JSON.stringify(log).includes(oldToken));
+  for (const gateway of [owner, other]) {
+    assert.doesNotMatch(
+      JSON.stringify([
+        await gateway.workHistory("A1"),
+        await gateway.stateAt("A1", atSecond(120)),
+        await gateway.trail("A1"),
+        ...frames.slice(3),
+      ]),
+      /secret-device|Secret desk|requestedBy|createdBy|attribution|historyToken|admin/,
+    );
+  }
 });

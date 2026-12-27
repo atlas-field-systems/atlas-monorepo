@@ -83,7 +83,7 @@ test("Only a Gateway can register Scout and only its registering Gateway can rep
   assert.doesNotMatch(JSON.stringify(changes), /west-device|West Desk|admin/);
 });
 
-test("Fresh Runs in one data folder keep independent Gateway, Asset and Task counters", async (t) => {
+test("A resumed Run keeps registrations and independent Gateway, Asset and Task counters", async (t) => {
   const { start } = fixture(t);
   const first = await start(false);
   const scout = {
@@ -115,6 +115,11 @@ test("Fresh Runs in one data folder keep independent Gateway, Asset and Task cou
   const second = await start();
   const gateway = await connect(second.url, { kind: "gateway", name: "North" });
   assert.equal(gateway.session.id, "G3");
+  assert.equal(gateway.run, north.run);
+  assert.deepEqual(gateway.gateway("G1").assetIds, ["A1"]);
+  assert.equal(gateway.gateway("G1").contact.status, "no");
+  assert.equal(gateway.asset("A1").contact.status, "no");
+  assert.equal(gateway.task("T1").assetId, "A1");
   assert.equal((await gateway.request(scout)).assetId, "A2");
   assert.equal(await requestWork(second.url, "A2"), "T2");
   gateway.close();

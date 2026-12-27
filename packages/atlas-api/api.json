@@ -510,10 +510,32 @@
         }
       }
     },
+    "Dispatched": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "gatewayId", "taskId", "decidedAt"],
+      "properties": {
+        "type": { "const": "dispatched" },
+        "source": { "const": "core" },
+        "actor": { "const": "core" },
+        "gatewayId": {
+          "$ref": "#/$defs/GatewaySession/properties/id"
+        },
+        "taskId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/TaskId"
+        },
+        "decidedAt": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+        }
+      }
+    },
     "Entry": {
       "oneOf": [
         {
           "$ref": "#/$defs/AvailabilityReceived"
+        },
+        {
+          "$ref": "#/$defs/Dispatched"
         },
         {
           "$ref": "#/$defs/Started"

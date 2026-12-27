@@ -44,6 +44,11 @@ export function fixture(t) {
   }
   return {
     start,
+    async restart() {
+      await servers.pop().close();
+      tick += 60000;
+      return start();
+    },
     data,
     tls,
     advance(milliseconds) {
