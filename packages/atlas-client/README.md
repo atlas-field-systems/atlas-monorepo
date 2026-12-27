@@ -1,7 +1,23 @@
 # Atlas client
 
-This folder is reserved for the shared TypeScript client for browsers and Node. Its [contract](../../core/docs/api.md#client-library) lives with the Atlas API.
+This shared TypeScript client uses WebSocket and fetch. The first exercise runs on Node. Its [contract](../../core/docs/api.md#client-library) lives with the Atlas API.
 
 The client connects to Core, checks messages, matches replies and keeps one local picture per connection. It updates related records together before notifying readers. Core decides which records change. The [Atlas Protocol](../../protocol/README.md) defines the shared meanings of Asset records.
 
 The Interface, Gateway, Plugins and direct Simulator operator use this client. The [Fieldlink SDK](../../gateway/docs/fieldlinks.md#fieldlink-sdk) handles the separate boundary between a Gateway and its Fieldlink.
+
+## Read the current picture and trail
+
+After the [Core build](../../core/README.md#first-open-run), use the HTTPS origin printed by Core. Trust the certificate issuer in Node before starting the consumer. Each call to `connect` opens one secure WebSocket and resolves when the snapshot is ready.
+
+```ts
+import { connect } from "@atlas-field-systems/client"
+
+const desk = await connect(url, { kind: "interface", name: "Desk", deviceId: "west" })
+const [rover] = desk.picture().assets
+console.log(rover.reports)
+const stop = desk.watchAsset(rover.id, asset => console.log(asset.reports))
+const trail = await desk.trail(rover.id)
+```
+
+Call `stop()` to remove that watch and `desk.close()` to disconnect. See the [Node exercise](../../core/test/rover.test.js) for registration, reports and matching replies.

@@ -16,3 +16,32 @@ Start with the [principles](docs/principles.md) and [build plan](docs/build.md).
 | Background work and Plugin Jobs | [Plugins](docs/plugins.md) |
 
 The [Gateway](../gateway/README.md), [Interface](../interface/README.md) and [Simulator](../simulator/README.md) each have their own blueprint.
+
+## First open Run
+
+Use Node 24 or newer, npm and OpenSSL. Run from the repository root on Linux.
+
+```sh
+npm ci
+npm test
+npm run exercise
+```
+
+The build uses the local Protocol and [API schema](../packages/atlas-api/api.json). The tests start separate TLS servers on ephemeral loopback ports with temporary data folders, fresh certificates trusted by their own Node processes and controlled Run clocks. The exercise regenerates the [recorded example](evidence/01/README.md).
+
+To start Core alone after building, supply an existing data directory and a TLS certificate covering 127.0.0.1. Run this from the repository root with your own paths.
+
+```sh
+node --input-type=module <<'JS'
+import { readFileSync } from "node:fs"
+import { startCore } from "@atlas-field-systems/core"
+const core = await startCore({
+  data: "./data",
+  cert: readFileSync("cert.pem", "utf8"),
+  key: readFileSync("key.pem"),
+})
+console.log(core.url)
+JS
+```
+
+This checkpoint starts a fresh Run each time. SQLite keeps the Gateway and Asset counters across starts. Active Run recovery, contact tracking and additional report kinds come later.

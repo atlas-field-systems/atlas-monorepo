@@ -1,0 +1,63 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { fixture } from "./fixture.js";
+test("Core identifies incompatible versions and closes before registering a device", async (t) => {
+  const { url } = await fixture(t).start();
+  assert.match(url, /^https:\/\/127\.0\.0\.1:/);
+  for (const version of [0, 2, 1.5, "1"]) {
+    const socket = new WebSocket(url.replace("https", "wss"));
+    await once(socket, "open");
+    const closed = once(socket, "close");
+    socket.send(
+      JSON.stringify({
+        type: "connect",
+        kind: "interface",
+        deviceId: "desk",
+        name: "Desk",
+        version,
+      }),
+    );
+    const [event] = await once(socket, "message");
+    assert.deepEqual(JSON.parse(event.data), { type: "versionMismatch", version: 1 });
+    await closed;
+  }
+});
+
+test("A malformed measurement gets a matched refusal on a usable connection", async (t) => {
+  const { url } = await fixture(t).start();
+  const socket = new WebSocket(url.replace("https", "wss"));
+  await once(socket, "open");
+  async function exchange(input) {
+    socket.send(JSON.stringify(input));
+    const [event] = await once(socket, "message");
+    return JSON.parse(event.data);
+  }
+  await exchange({ type: "connect", kind: "gateway", name: "North", version: 1 });
+  const request = {
+    type: "report",
+    assetId: "A1",
+    reportId: "fix",
+    requestId: "bad",
+    measurement: {
+      report: "position",
+      measuredAt: "2026-02-30T00:00:00.000Z",
+      position: { latitude: 0, longitude: 0 },
+    },
+  };
+  const reply = await exchange(request);
+  assert.equal(reply.type, "refused");
+  assert.equal(reply.requestId, "bad");
+  assert.equal(reply.reason, "Invalid request");
+  const update = await exchange({
+    type: "register",
+    requestId: "ok",
+    asset: {
+      name: "Scout",
+      description: { type: "rover", commands: [], reports: ["position"], settings: [], limits: {} },
+      availableCommands: [],
+    },
+  });
+  assert.equal(update.records.assets[0].id, "A1");
+  socket.close();
+});

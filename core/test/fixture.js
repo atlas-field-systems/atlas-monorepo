@@ -1,0 +1,42 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setDefaultCACertificates } from "node:tls";
+import { startCore } from "@atlas-field-systems/core";
+
+export function fixture(t) {
+  const data = mkdtempSync(join(tmpdir(), "atlas-"));
+  t.after(() => rmSync(data, { recursive: true, force: true }));
+  execFileSync(
+    "openssl",
+    [
+      "req",
+      "-x509",
+      "-newkey",
+      "ec",
+      "-pkeyopt",
+      "ec_paramgen_curve:P-256",
+      "-nodes",
+      "-subj",
+      "/CN=localhost",
+      "-addext",
+      "subjectAltName=IP:127.0.0.1",
+      "-keyout",
+      "key",
+      "-out",
+      "cert",
+    ],
+    { cwd: data, stdio: "ignore" },
+  );
+  const cert = readFileSync(join(data, "cert"), "utf8");
+  setDefaultCACertificates([cert]);
+  let tick = Date.parse("2026-12-25T10:00:00.000Z");
+  const tls = { key: readFileSync(join(data, "key")), cert };
+  async function start(cleanup = true) {
+    const core = await startCore({ data, ...tls, now: () => new Date((tick += 1000)) });
+    if (cleanup) t.after(core.close);
+    return core;
+  }
+  return { start, data, tls };
+}

@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import Ajv from "ajv/dist/2020.js";
+import formats from "ajv-formats";
+import standalone from "ajv/dist/standalone/index.js";
+import { build } from "esbuild";
+import { compile } from "json-schema-to-typescript";
+import protocol from "@atlas-field-systems/protocol/protocol.json" with { type: "json" };
+import { addProtocolKeywords } from "@atlas-field-systems/protocol/ajv";
+import api from "./api.json" with { type: "json" };
+
+const ajv = new Ajv({
+  strict: true,
+  inlineRefs: false,
+  allowUnionTypes: true,
+  code: { source: true },
+});
+formats(ajv);
+addProtocolKeywords(ajv);
+ajv.addSchema(protocol).addSchema(api);
+// No polygon travels on this first route. Verify the Protocol keyword in this compiler too.
+const polygon = ajv.getSchema(protocol.$id + "#/$defs/Polygon");
+assert.ok(
+  polygon({
+    type: "Polygon",
+    coordinates: [
+      [
+        [0, 0],
+        [0, 1],
+        [1, 1],
+        [0, 0],
+      ],
+    ],
+  }),
+);
+assert.equal(
+  polygon({
+    type: "Polygon",
+    coordinates: [
+      [
+        [0, 0],
+        [0, 1],
+        [1, 1],
+        [1, 0],
+      ],
+    ],
+  }),
+  false,
+);
+const names = Object.keys(api.$defs);
+const checks = Object.fromEntries(names.map((n) => ["is" + n, api.$id + "#/$defs/" + n]));
+await mkdir("dist", { recursive: true });
+await build({
+  stdin: { contents: standalone(ajv, checks), resolveDir: process.cwd() },
+  bundle: true,
+  platform: "browser",
+  format: "esm",
+  outfile: "dist/checks.js",
+});
+
+// Give the type generator one local definition graph, with no network resolver.
+const local = JSON.parse(JSON.stringify(api.$defs).replaceAll(protocol.$id + "#", "#"));
+for (const name of names) if (name in protocol.$defs) throw Error("Duplicate definition " + name);
+const types = await compile(
+  {
+    $defs: { ...protocol.$defs, ...local },
+    type: "object",
+    additionalProperties: false,
+    required: names,
+    properties: Object.fromEntries(names.map((n) => [n, { $ref: "#/$defs/" + n }])),
+  },
+  "Api",
+);
+await writeFile(
+  "dist/index.d.ts",
+  types +
+    '\nexport const version: Api["Version"];\n' +
+    names
+      .map((n) => "export function is" + n + '(value:unknown): value is Api["' + n + '"];')
+      .join("\n"),
+);
+await writeFile(
+  "dist/index.js",
+  `import checks from './checks.js'
+export const { ${Object.keys(checks).join(",")} }=checks
+export const version=${api.$defs.Version.const}
+`,
+);

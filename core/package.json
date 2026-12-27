@@ -1,0 +1,17 @@
+{
+  "name": "@atlas-field-systems/core",
+  "private": true,
+  "type": "module",
+  "exports": "./dist/index.js",
+  "scripts": {
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@atlas-field-systems/api": "*",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@atlas-field-systems/client": "*",
+    "@types/ws": "^8"
+  }
+}

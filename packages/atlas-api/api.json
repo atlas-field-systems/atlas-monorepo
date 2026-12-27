@@ -1,0 +1,502 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://atlas-field-systems.github.io/api/api.json",
+  "$defs": {
+    "Version": {
+      "const": 1
+    },
+    "VersionMismatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "version"],
+      "properties": {
+        "type": {
+          "const": "versionMismatch"
+        },
+        "version": {
+          "type": "integer"
+        }
+      }
+    },
+    "GatewayConnect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "version", "kind", "name"],
+      "properties": {
+        "type": {
+          "const": "connect"
+        },
+        "version": {
+          "$ref": "#/$defs/Version"
+        },
+        "kind": {
+          "const": "gateway"
+        },
+        "name": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "Connect": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/GatewayConnect"
+        },
+        {
+          "$ref": "#/$defs/InterfaceConnect"
+        }
+      ]
+    },
+    "GatewaySession": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name"],
+      "properties": {
+        "kind": {
+          "const": "gateway"
+        },
+        "id": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/id"
+        },
+        "name": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "Session": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/GatewaySession"
+        },
+        {
+          "$ref": "#/$defs/InterfaceSession"
+        }
+      ]
+    },
+    "GatewayRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "assetIds"],
+      "properties": {
+        "id": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/id"
+        },
+        "name": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1
+        },
+        "assetIds": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/assetIds"
+        }
+      }
+    },
+    "Records": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gateways", "assets"],
+      "properties": {
+        "gateways": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayRecord"
+          }
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset"
+          }
+        }
+      }
+    },
+    "Snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "version", "mode", "run", "session", "records"],
+      "properties": {
+        "type": {
+          "const": "snapshot"
+        },
+        "version": {
+          "$ref": "#/$defs/Version"
+        },
+        "mode": {
+          "const": "open"
+        },
+        "run": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+        },
+        "session": {
+          "$ref": "#/$defs/Session"
+        },
+        "records": {
+          "$ref": "#/$defs/Records"
+        }
+      }
+    },
+    "Update": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "records"],
+      "properties": {
+        "type": {
+          "const": "update"
+        },
+        "records": {
+          "$ref": "#/$defs/Records"
+        }
+      }
+    },
+    "Declaration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description", "availableCommands"],
+      "properties": {
+        "name": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Description"
+        },
+        "availableCommands": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Availability"
+        }
+      }
+    },
+    "Register": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "asset"],
+      "properties": {
+        "type": {
+          "const": "register"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "asset": {
+          "$ref": "#/$defs/Declaration"
+        }
+      }
+    },
+    "Request": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Register"
+        },
+        {
+          "$ref": "#/$defs/ReportRequest"
+        }
+      ]
+    },
+    "Registered": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "assetId", "lastThread"],
+      "properties": {
+        "type": {
+          "const": "accepted"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "assetId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        },
+        "lastThread": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "Refused": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "reason"],
+      "properties": {
+        "type": {
+          "const": "refused"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "reason": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "Reply": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Registered"
+        },
+        {
+          "$ref": "#/$defs/Refused"
+        },
+        {
+          "$ref": "#/$defs/Reported"
+        }
+      ]
+    },
+    "ServerMessage": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Snapshot"
+        },
+        {
+          "$ref": "#/$defs/Update"
+        },
+        {
+          "$ref": "#/$defs/Reply"
+        },
+        {
+          "$ref": "#/$defs/VersionMismatch"
+        }
+      ]
+    },
+    "Started": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "decidedAt"],
+      "properties": {
+        "type": {
+          "const": "started"
+        },
+        "source": {
+          "const": "core"
+        },
+        "actor": {
+          "const": "core"
+        },
+        "decidedAt": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+        }
+      }
+    },
+    "Connected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "decidedAt"],
+      "properties": {
+        "type": {
+          "const": "connected"
+        },
+        "source": {
+          "const": "core"
+        },
+        "actor": {
+          "$ref": "#/$defs/Session"
+        },
+        "decidedAt": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+        }
+      }
+    },
+    "AssetRegistered": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "decidedAt", "asset"],
+      "properties": {
+        "type": {
+          "const": "registered"
+        },
+        "source": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/id"
+        },
+        "actor": {
+          "$ref": "#/$defs/GatewaySession"
+        },
+        "decidedAt": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+        },
+        "asset": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset"
+        }
+      }
+    },
+    "Entry": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Started"
+        },
+        {
+          "$ref": "#/$defs/Connected"
+        },
+        {
+          "$ref": "#/$defs/AssetRegistered"
+        },
+        {
+          "$ref": "#/$defs/Measured"
+        }
+      ]
+    },
+    "InterfaceConnect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "version", "kind", "name", "deviceId"],
+      "properties": {
+        "type": {
+          "const": "connect"
+        },
+        "version": {
+          "$ref": "#/$defs/Version"
+        },
+        "kind": {
+          "const": "interface"
+        },
+        "name": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1
+        },
+        "deviceId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "InterfaceSession": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name", "role"],
+      "properties": {
+        "kind": {
+          "const": "interface"
+        },
+        "id": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "const": "admin"
+        }
+      }
+    },
+    "PositionReport": {
+      "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetReport",
+      "type": "object",
+      "properties": {
+        "report": {
+          "const": "position"
+        }
+      }
+    },
+    "ReportRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "assetId", "reportId", "measurement"],
+      "properties": {
+        "type": {
+          "const": "report"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "assetId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        },
+        "reportId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1
+        },
+        "measurement": {
+          "$ref": "#/$defs/PositionReport"
+        }
+      }
+    },
+    "Reported": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId"],
+      "properties": {
+        "type": {
+          "const": "accepted"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        }
+      }
+    },
+    "Measured": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "receivedAt", "reportId", "measurement"],
+      "properties": {
+        "type": {
+          "const": "measured"
+        },
+        "source": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        },
+        "actor": {
+          "$ref": "#/$defs/GatewaySession"
+        },
+        "receivedAt": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+        },
+        "reportId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+          "type": "string",
+          "minLength": 1
+        },
+        "measurement": {
+          "$ref": "#/$defs/PositionReport"
+        }
+      }
+    },
+    "RequestId": {
+      "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Text",
+      "type": "string",
+      "minLength": 1
+    },
+    "TrailPoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["measurement", "receivedAt"],
+      "properties": {
+        "measurement": {
+          "$ref": "#/$defs/PositionReport"
+        },
+        "receivedAt": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+        }
+      }
+    },
+    "Trail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "assetId", "points"],
+      "properties": {
+        "run": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+        },
+        "assetId": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TrailPoint"
+          }
+        }
+      }
+    }
+  }
+}

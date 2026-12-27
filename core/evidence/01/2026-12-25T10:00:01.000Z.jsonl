@@ -1,0 +1,8 @@
+{"type":"started","source":"core","actor":"core","decidedAt":"2026-12-25T10:00:01.000Z"}
+{"type":"connected","actor":{"kind":"gateway","id":"G1","name":"North"},"source":"core","decidedAt":"2026-12-25T10:00:02.000Z"}
+{"type":"registered","source":"G1","actor":{"kind":"gateway","id":"G1","name":"North"},"asset":{"id":"A1","name":"Scout","description":{"type":"rover","commands":[],"reports":["position"],"settings":[],"limits":{}},"availability":[],"contact":{"status":"unknown"},"catchingUp":false,"requestedSettings":{},"reports":[],"wantedQueue":[]},"decidedAt":"2026-12-25T10:00:03.000Z"}
+{"type":"measured","source":"A1","actor":{"kind":"gateway","id":"G1","name":"North"},"measurement":{"report":"position","measuredAt":"2026-12-25T10:00:03.100Z","position":{"latitude":35,"longitude":-81,"altitude":0},"heading":0},"receivedAt":"2026-12-25T10:00:04.000Z","reportId":"fix1"}
+{"type":"connected","actor":{"kind":"interface","id":"east","name":"Desk","role":"admin"},"source":"core","decidedAt":"2026-12-25T10:00:05.000Z"}
+{"type":"measured","source":"A1","actor":{"kind":"gateway","id":"G1","name":"North"},"measurement":{"report":"position","measuredAt":"2026-12-25T10:00:04.100Z","position":{"latitude":35.001,"longitude":-81}},"receivedAt":"2026-12-25T10:00:06.000Z","reportId":"fix2"}
+{"type":"connected","actor":{"kind":"interface","id":"west","name":"Desk","role":"admin"},"source":"core","decidedAt":"2026-12-25T10:00:07.000Z"}
+{"type":"measured","source":"A1","actor":{"kind":"gateway","id":"G1","name":"North"},"measurement":{"report":"position","measuredAt":"2026-12-25T10:00:06.100Z","position":{"latitude":35.002,"longitude":-81}},"receivedAt":"2026-12-25T10:00:08.000Z","reportId":"fix3"}

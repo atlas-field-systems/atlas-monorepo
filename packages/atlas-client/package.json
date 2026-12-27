@@ -1,0 +1,12 @@
+{
+  "name": "@atlas-field-systems/client",
+  "private": true,
+  "type": "module",
+  "exports": "./dist/index.js",
+  "scripts": {
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@atlas-field-systems/api": "*"
+  }
+}
