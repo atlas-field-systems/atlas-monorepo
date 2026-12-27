@@ -42,21 +42,25 @@ export function openRun(
   const next = db.prepare(
     "INSERT INTO counters VALUES (?,1) ON CONFLICT(kind) DO UPDATE SET last=last+1 RETURNING last",
   );
-  function id(kind: "G" | "A") {
+  function id(kind: "G" | "A" | "T") {
     return kind + String(next.get(kind)!.last);
   }
 
+  const tasks = new Map<string, Api["TaskRequested"]["task"]>();
   const gateways = new Map<string, GatewayRecord>();
   const history = new Map<
     string,
     {
       registration: Api["AssetRegistered"];
+      decisions: Api["WorkDecision"][];
       verdict: Asset["contact"];
       connections: (Api["Connected"] | Api["Disconnected"])[];
       changes: (
         | Api["BacklogReceived"]
         | Api["ContactReceived"]
         | Api["AvailabilityReceived"]
+        | Api["SettingRequested"]
+        | Api["TaskRequested"]
         | Api["Measured"]
       )[];
     }
@@ -65,9 +69,20 @@ export function openRun(
   function append(entry: Api["Entry"]) {
     if (!isEntry(entry)) throw Error("Invalid Run entry");
     appendFileSync(path, JSON.stringify(entry) + "\n");
+    if (entry.type === "settingRequested") history.get(entry.assetId)!.changes.push(entry);
+    if (entry.type === "taskRequested") {
+      const timeline = history.get(entry.task.assetId)!;
+      timeline.changes.push(entry);
+      timeline.decisions.push({ type: "accepted", decidedAt: entry.decidedAt, task: entry.task });
+    }
+    if (entry.type === "commandRefused") {
+      const { assetId, action, reason, decidedAt } = entry;
+      history.get(assetId)?.decisions.push({ type: "refused", action, reason, decidedAt });
+    }
     if (entry.type === "registered")
       history.set(entry.asset.id, {
         registration: structuredClone(entry),
+        decisions: [],
         changes: [],
         verdict: entry.asset.contact,
         connections: [],
@@ -131,9 +146,78 @@ export function openRun(
     gateways.set(actor.id, gateway);
     return actor;
   }
+  function refusedCommand(
+    actor: Api["Session"],
+    assetId: string,
+    action: Api["AttemptedAction"],
+    reason: string,
+  ) {
+    append({
+      type: "commandRefused",
+      source: "core",
+      actor,
+      decidedAt: now(),
+      assetId,
+      action,
+      reason,
+    });
+  }
   function request(actor: Api["Session"], message: Api["Request"]): Reply {
     const { requestId } = message;
     const refuse = (reason: string): Reply => ({ type: "refused", requestId, reason });
+    if (message.type === "setting") {
+      if (actor.kind !== "interface") return refuse("Interface required");
+      const { assetId, setting } = message;
+      const asset = assets.get(assetId);
+      if (!asset) return refuse("Unknown Asset");
+      if (!asset.description.settings.includes(setting.setting))
+        return refuse("Setting pause not declared");
+      append({
+        type: "settingRequested",
+        source: "core",
+        actor,
+        assetId,
+        setting,
+        decidedAt: now(),
+      });
+      asset.requestedSettings[setting.setting] = setting.value;
+      publish({ gateways: [], assets: [asset] });
+      return { type: "accepted", requestId };
+    }
+    if (message.type === "command") {
+      const { assetId, action } = message;
+      const reject = (reason: string) => {
+        refusedCommand(actor, assetId, action, reason);
+        return refuse(reason);
+      };
+      if (actor.kind !== "interface") return reject("Interface required");
+      const asset = assets.get(assetId);
+      if (!asset) return reject("Unknown Asset");
+      if (!asset.description.commands.includes(action.command))
+        return reject(`Command ${action.command} not declared`);
+      const { maxAltitude } = asset.description.limits;
+      const altitude =
+        action.command === "move-to"
+          ? action.position.altitude
+          : action.command === "takeoff"
+            ? action.altitude
+            : undefined;
+      if (altitude !== undefined && maxAltitude !== undefined && altitude > maxAltitude)
+        return reject(`Altitude exceeds maxAltitude ${maxAltitude}`);
+      const decidedAt = now();
+      const task: Api["TaskRequested"]["task"] = {
+        id: id("T"),
+        assetId,
+        action,
+        attribution: { createdBy: actor.id, createdAt: decidedAt },
+        execution: { state: "pending", eventTime: decidedAt, cancelRequested: false },
+      };
+      append({ type: "taskRequested", source: "core", actor, decidedAt, task });
+      tasks.set(task.id, task);
+      asset.wantedQueue.push(task.id);
+      publish({ gateways: [], assets: [asset], tasks: [task] });
+      return { type: "accepted", requestId, taskId: task.id };
+    }
     if (actor.kind !== "gateway") return refuse("Gateway required");
 
     const gateway = gateways.get(actor.id)!;
@@ -242,7 +326,12 @@ export function openRun(
     if (!timeline || timeline.registration.decidedAt > at) return;
     const asset = structuredClone(timeline.registration.asset);
     for (const change of timeline.changes) {
-      if (change.type === "backlog") {
+      if (change.type === "settingRequested") {
+        if (change.decidedAt <= at)
+          asset.requestedSettings[change.setting.setting] = change.setting.value;
+      } else if (change.type === "taskRequested") {
+        if (change.decidedAt <= at) asset.wantedQueue.push(change.task.id);
+      } else if (change.type === "backlog") {
         if (change.receivedAt <= at)
           asset.catchingUp = change.gatewayPending || change.fieldlinkPending;
       } else if (change.type === "contact") {
@@ -277,9 +366,15 @@ export function openRun(
       publish({ gateways: [gateway], assets: [] });
     },
     request,
+    refusedCommand,
+    workHistory: (assetId: string) => history.get(assetId)?.decisions,
     trail,
     assetAt,
-    records: () => ({ gateways: [...gateways.values()], assets: [...assets.values()] }),
+    records: () => ({
+      gateways: [...gateways.values()],
+      assets: [...assets.values()],
+      tasks: [...tasks.values()],
+    }),
     close: () => db.close(),
   };
 }

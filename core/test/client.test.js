@@ -376,3 +376,34 @@ test("Interface replaces the stale snapshot before notifying restored Gateway an
   );
   assert.deepEqual(await late, lateReport);
 });
+
+test("A Gateway rejects attributed Tasks on the socket and in HTTPS work history", async (t) => {
+  const run = "2026-12-25T10:00:01.000Z";
+  const session = { kind: "gateway", id: "G1", name: "North" };
+  const task = {
+    id: "T1",
+    assetId: "A1",
+    action: { command: "land" },
+    attribution: { createdAt: run, createdBy: "west" },
+    execution: { state: "pending", eventTime: run, cancelRequested: false },
+  };
+  const history = { run, assetId: "A1", decisions: [{ type: "accepted", task, decidedAt: run }] };
+  let peer;
+  const url = await controlled(
+    t,
+    (socket) => {
+      peer = socket;
+      welcome(socket, session);
+    },
+    (_, res) => res.end(JSON.stringify(history)),
+  );
+  const gateway = await connect(url, { kind: "gateway", name: "North" });
+  t.after(gateway.close);
+  await assert.rejects(gateway.workHistory("A1"), ValidationError);
+  const status = new Promise((resolve) => gateway.watchStatus(resolve));
+  peer.send(
+    JSON.stringify({ type: "update", records: { assets: [], gateways: [], tasks: [task] } }),
+  );
+  assert.equal(await status, "closed");
+  assert.equal(gateway.task("T1"), undefined);
+});

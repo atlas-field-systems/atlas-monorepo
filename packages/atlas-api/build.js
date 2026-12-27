@@ -24,6 +24,10 @@ Object.assign(validationSchema.$defs.AssetReport, {
   type: "object",
   discriminator: { propertyName: "report" },
 });
+Object.assign(validationSchema.$defs.Command, {
+  type: "object",
+  discriminator: { propertyName: "command" },
+});
 ajv.addSchema(validationSchema).addSchema(api);
 // No polygon travels on this first route. Verify the Protocol keyword in this compiler too.
 const polygon = ajv.getSchema(protocol.$id + "#/$defs/Polygon");
@@ -82,7 +86,7 @@ await writeFile(
   "dist/index.d.ts",
   types +
     '\nexport const version: Api["Version"];\n' +
-    'export function invalidRequest(input: unknown): string;\n' +
+    "export function invalidRequest(input: unknown): string;\n" +
     names
       .map((n) => "export function is" + n + '(value:unknown): value is Api["' + n + '"];')
       .join("\n"),

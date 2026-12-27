@@ -15,7 +15,13 @@ test("A sandboxed browser inspects a late fix while the marker stays live", asyn
   t.after(north.close);
   const asset = {
     name: "Scout",
-    description: { type: "rover", commands: [], reports: ["position"], settings: [], limits: {} },
+    description: {
+      type: "rover",
+      commands: ["land"],
+      reports: ["position"],
+      settings: ["pause"],
+      limits: {},
+    },
     availableCommands: [],
   };
   await north.request({ type: "register", requestId: "register", asset });
@@ -96,6 +102,13 @@ test("A sandboxed browser inspects a late fix while the marker stays live", asyn
   const restored = await page.evaluate(() => window.reconnected);
   assert.equal(restored.status, "live");
   assert.deepEqual(restored.asset.reports, [missed]);
+  const work = await consumer.evaluate((view) => view.work());
+  assert.deepEqual(work.order, ["T1"]);
+  assert.equal(work.task.attribution.createdBy, "chrome");
+  assert.equal(work.task.execution.state, "pending");
+  assert.deepEqual(work.history[0].task, work.task);
+  assert.deepEqual(work.requested, { pause: true });
+  assert.equal(north.delivery("A1").tasks[0].id, "T1");
   await consumer.evaluate((view) => view.close());
   assert.deepEqual(result.initial.reports, [current]);
   assert.deepEqual(result.marker, result.initial);

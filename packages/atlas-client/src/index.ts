@@ -1,6 +1,8 @@
 import {
   version,
   isTrail,
+  isWorkHistory,
+  isOperationalTask,
   isAssetState,
   isInstant,
   isConnect,
@@ -24,6 +26,7 @@ export class TransportError extends Error {
     super(message);
   }
 }
+class GatewayBusy extends TransportError {}
 export class VersionError extends Error {
   readonly clientVersion = version;
   readonly update: "core" | Api["Connect"]["kind"];
@@ -50,8 +53,10 @@ export async function connect(
     try {
       return await open(url, identity, options.signal, options.onVersionMismatch);
     } catch (error) {
-      if (!(error instanceof VersionError) || identity.kind !== "interface") throw error;
-      options.onVersionMismatch?.(error);
+      if (error instanceof VersionError && identity.kind === "interface")
+        options.onVersionMismatch?.(error);
+      else if (!(error instanceof GatewayBusy && identity.kind === "gateway" && identity.gatewayId))
+        throw error;
       options.signal?.throwIfAborted();
       await new Promise<void>((resolve, reject) => {
         const stop = () => {
@@ -105,14 +110,21 @@ async function open(
     status = next;
     for (const listener of listeners) listener(next);
   }
+  function allowedTask(task: Api["TaskRecord"]) {
+    return identity.kind === "gateway" ? isOperationalTask(task) : "attribution" in task;
+  }
+  const tasks = new Map<string, Api["TaskRecord"]>();
+  const tasksChanged = watches<Api["TaskRecord"]>();
   const assets = new Map<string, Asset>();
   const gateways = new Map<string, GatewayRecord>();
   const assetsChanged = watches<Asset>();
   const gatewaysChanged = watches<GatewayRecord>();
   const lateReports = watches<Api["LateReport"]>();
   function apply(records: Records) {
+    for (const task of records.tasks ?? []) tasks.set(task.id, task);
     for (const asset of records.assets) assets.set(asset.id, asset);
     for (const gateway of records.gateways) gateways.set(gateway.id, gateway);
+    for (const task of records.tasks ?? []) tasksChanged.notify(task.id, task);
     for (const gateway of records.gateways) gatewaysChanged.notify(gateway.id, gateway);
     for (const asset of records.assets) assetsChanged.notify(asset.id, asset);
   }
@@ -169,7 +181,12 @@ async function open(
         peer.send(JSON.stringify(gatewayId ? { ...hello, gatewayId } : hello));
       };
       peer.onclose = (event) =>
-        fail(new TransportError(event.reason || "Connection lost."), event.code === 4004);
+        fail(
+          event.code === 4009
+            ? new GatewayBusy(event.reason)
+            : new TransportError(event.reason || "Connection lost."),
+          event.code === 4004,
+        );
       peer.onerror = () => fail(new TransportError("Connection failed."));
       peer.onmessage = (event) => {
         if (ended) return;
@@ -182,6 +199,17 @@ async function open(
         if (!isServerMessage(message)) return fail(new ValidationError("Invalid response"));
         if (!initialized && message.type !== "snapshot" && message.type !== "versionMismatch")
           return fail(new ValidationError("Expected initial snapshot"));
+        if (
+          message.type === "snapshot" &&
+          (message.session.kind !== identity.kind ||
+            (identity.kind === "gateway" && message.historyToken))
+        )
+          return fail(new ValidationError("Unexpected session"));
+        if (
+          (message.type === "snapshot" || message.type === "update") &&
+          message.records.tasks?.some((task) => !allowedTask(task))
+        )
+          return fail(new ValidationError("Unexpected Task view"));
         switch (message.type) {
           case "heartbeat":
             reset();
@@ -198,6 +226,7 @@ async function open(
             signal?.removeEventListener("abort", stop);
             reset();
             snapshot = message;
+            tasks.clear();
             assets.clear();
             gateways.clear();
             status = "live";
@@ -219,13 +248,29 @@ async function open(
   });
   async function history(assetId: string, resource: string): Promise<unknown> {
     const path = "/runs/" + snapshot.run + "/assets/" + encodeURIComponent(assetId);
-    const response = await fetch(new URL(path + "/" + resource, url));
+    const headers = new Headers();
+    if (resource === "work" && snapshot.historyToken)
+      headers.set("Authorization", "Bearer " + snapshot.historyToken);
+    const response = await fetch(new URL(path + "/" + resource, url), { headers });
     if (!response.ok) throw new TransportError("History HTTP " + response.status);
     try {
       return await response.json();
     } catch {
       throw new ValidationError("Invalid history JSON");
     }
+  }
+  async function workHistory(assetId: string) {
+    const body = await history(assetId, "work");
+    if (
+      !isWorkHistory(body) ||
+      body.run !== snapshot.run ||
+      body.assetId !== assetId ||
+      body.decisions.some(
+        (d) => d.type === "accepted" && (d.task.assetId !== assetId || !allowedTask(d.task)),
+      )
+    )
+      throw new ValidationError("Invalid work history");
+    return body.decisions;
   }
   async function assetAt(assetId: string, at: string) {
     if (!isInstant(at)) throw new ValidationError("Invalid instant");
@@ -246,9 +291,30 @@ async function open(
     return body;
   }
   return {
-    picture: (): Records => ({ gateways: [...gateways.values()], assets: [...assets.values()] }),
+    picture: (): Records => ({
+      gateways: [...gateways.values()],
+      assets: [...assets.values()],
+      tasks: [...tasks.values()],
+    }),
     trail,
     assetAt,
+    workHistory,
+    delivery(assetId: string) {
+      const { session } = snapshot;
+      if (
+        status !== "live" ||
+        session.kind !== "gateway" ||
+        !gateways.get(session.id)?.assetIds.includes(assetId)
+      )
+        return;
+      const asset = assets.get(assetId)!;
+      return {
+        tasks: asset.wantedQueue.map((id) => tasks.get(id)!),
+        requestedSettings: asset.requestedSettings,
+      };
+    },
+    task: (id: string) => tasks.get(id),
+    watchTask: tasksChanged.watch,
     watchAsset: assetsChanged.watch,
     watchGateway: gatewaysChanged.watch,
     watchLateReport: lateReports.watch,

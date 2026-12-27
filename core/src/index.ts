@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:https";
 import { once } from "node:events";
 import { openRun } from "./run.js";
@@ -5,6 +6,9 @@ import { WebSocketServer, type WebSocket } from "ws";
 import {
   version,
   isTrail,
+  isWorkHistory,
+  isTargetAsset,
+  isAttemptedAction,
   isAssetState,
   isInstant,
   isConnect,
@@ -16,6 +20,50 @@ import {
   type Api,
 } from "@atlas-field-systems/api";
 
+// Preserve recognizable Command inputs without copying arbitrary request fields into history.
+function attemptedAction(input: unknown) {
+  if (!input || typeof input !== "object" || !("command" in input)) return;
+  const action = {
+    command: input.command,
+    altitude: "altitude" in input ? input.altitude : undefined,
+    position:
+      "position" in input && input.position && typeof input.position === "object"
+        ? {
+            latitude: "latitude" in input.position ? input.position.latitude : undefined,
+            longitude: "longitude" in input.position ? input.position.longitude : undefined,
+            altitude: "altitude" in input.position ? input.position.altitude : undefined,
+          }
+        : undefined,
+  };
+  if (isAttemptedAction(action)) return action;
+  const name = { command: input.command };
+  if (isAttemptedAction(name)) return name;
+}
+
+function operationalTask(task: Api["TaskRecord"]): Api["OperationalTask"] {
+  return {
+    id: task.id,
+    assetId: task.assetId,
+    action: task.action,
+    execution: task.execution,
+    createdAt: "attribution" in task ? task.attribution.createdAt : task.createdAt,
+  };
+}
+function view(session: Api["Session"], records: Api["Records"]): Api["Records"] {
+  if (session.kind === "interface") return records;
+  return {
+    gateways: records.gateways.map(({ id, name, assetIds, contact, health }) => ({
+      id,
+      name,
+      assetIds,
+      contact,
+      health,
+    })),
+    assets: records.assets,
+    tasks: records.tasks?.map(operationalTask),
+  };
+}
+
 type Options = { data: string; key: Buffer; cert: string; now?: () => Date; port?: number };
 export async function startCore(options: Options) {
   const server = createServer({ key: options.key, cert: options.cert });
@@ -24,34 +72,56 @@ export async function startCore(options: Options) {
     verifyClient: ({ origin, req }: { origin: string; req: import("node:http").IncomingMessage }) =>
       !origin || origin === "https://" + req.headers.host,
   });
-  const ready = new Set<WebSocket>();
+  const interfaceTokens = new Set<string>();
+  const ready = new Map<WebSocket, Api["Session"]>();
   function send(socket: WebSocket, message: Api["ServerMessage"]) {
     if (!isServerMessage(message)) throw Error("Invalid Core message");
     socket.send(JSON.stringify(message));
   }
   const state = openRun(options.data, options.now ?? (() => new Date()), (records, lateReport) => {
-    for (const socket of ready) send(socket, { type: "update", records, lateReport });
+    for (const [socket, session] of ready)
+      send(socket, { type: "update", records: view(session, records), lateReport });
   });
   server.on("request", (req, res) => {
     const [path, query] = (req.url ?? "").split("?");
-    const match = /^\/runs\/([^/]+)\/assets\/(A[0-9]+)\/(trail|state)$/.exec(path);
+    const match = /^\/runs\/([^/]+)\/assets\/(A[0-9]+)\/(trail|state|work)$/.exec(path);
     if (req.method !== "GET" || match?.[1] !== state.run) return res.writeHead(404).end();
     const [, , assetId, resource] = match;
     const at = new URLSearchParams(query).get("at");
     if (resource === "state" && !isInstant(at)) return res.writeHead(400).end();
-    const body = resource === "trail" ? state.trail(assetId) : state.assetAt(assetId, at!);
-    if (!body) return res.writeHead(404).end();
-    if (!(resource === "trail" ? isTrail(body) : isAssetState(body)))
-      return res.writeHead(500).end();
+    let body;
+    if (resource === "work") {
+      const decisions = state.workHistory(assetId);
+      if (!decisions) return res.writeHead(404).end();
+      const full = interfaceTokens.has(req.headers.authorization ?? "");
+      body = {
+        run: state.run,
+        assetId,
+        decisions: decisions.map((decision) => {
+          const { type, decidedAt } = decision;
+          if (decision.type === "refused")
+            return { type, decidedAt, action: decision.action, reason: decision.reason };
+          return { type, decidedAt, task: full ? decision.task : operationalTask(decision.task) };
+        }),
+      };
+      if (!isWorkHistory(body)) return res.writeHead(500).end();
+    } else {
+      body = resource === "trail" ? state.trail(assetId) : state.assetAt(assetId, at!);
+      if (!body) return res.writeHead(404).end();
+      if (!(resource === "trail" ? isTrail(body) : isAssetState(body)))
+        return res.writeHead(500).end();
+    }
     res
       .writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
       .end(JSON.stringify(body));
   });
   sockets.on("connection", (socket) => {
+    let historyToken: string | undefined;
     let session: Api["Session"] | undefined;
     let pulse: ReturnType<typeof setInterval>;
     const silence = setTimeout(() => socket.terminate(), 5000);
     socket.on("close", () => {
+      if (historyToken) interfaceTokens.delete("Bearer " + historyToken);
       clearInterval(pulse);
       clearTimeout(silence);
       if (ready.delete(socket) && session) state.disconnect(session);
@@ -76,15 +146,20 @@ export async function startCore(options: Options) {
         if (result === "busy") return socket.close(4009, "Gateway still connected");
         if (result === "unknown") return socket.close(4004, "Unknown Gateway");
         session = result;
+        if (session.kind === "interface") {
+          historyToken = randomUUID();
+          interfaceTokens.add("Bearer " + historyToken);
+        }
         send(socket, {
           type: "snapshot",
+          historyToken,
           version,
           mode: "open",
           run: state.run,
           session,
-          records: state.records(),
+          records: view(session, state.records()),
         });
-        ready.add(socket);
+        ready.set(socket, session);
         silence.refresh();
         pulse = setInterval(() => send(socket, { type: "heartbeat" }), 1000);
       } else if (isHeartbeat(input)) {
@@ -93,11 +168,12 @@ export async function startCore(options: Options) {
       } else if (isRequest(input)) {
         send(socket, state.request(session, input));
       } else if (isRequestId(input?.requestId)) {
-        send(socket, {
-          type: "refused",
-          requestId: input.requestId,
-          reason: invalidRequest(input),
-        });
+        const reason = invalidRequest(input);
+        if (input.type === "command" && isTargetAsset(input.assetId)) {
+          const action = attemptedAction(input.action);
+          if (action) state.refusedCommand(session, input.assetId, action, reason);
+        }
+        send(socket, { type: "refused", requestId: input.requestId, reason });
       } else socket.close(1008);
     });
   });

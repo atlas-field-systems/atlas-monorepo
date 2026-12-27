@@ -42,5 +42,12 @@ export function fixture(t) {
     if (cleanup) servers.push(core);
     return core;
   }
-  return { start, data, tls };
+  return {
+    start,
+    data,
+    tls,
+    advance(milliseconds) {
+      tick += milliseconds;
+    },
+  };
 }

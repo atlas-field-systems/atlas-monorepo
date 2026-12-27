@@ -83,20 +83,40 @@ test("Only a Gateway can register Scout and only its registering Gateway can rep
   assert.doesNotMatch(JSON.stringify(changes), /west-device|West Desk|admin/);
 });
 
-test("Fresh Runs in one data folder keep independent Gateway and Asset counters", async (t) => {
+test("Fresh Runs in one data folder keep independent Gateway, Asset and Task counters", async (t) => {
   const { start } = fixture(t);
   const first = await start(false);
+  const scout = {
+    ...registration,
+    asset: {
+      ...registration.asset,
+      description: { ...registration.asset.description, commands: ["land"] },
+    },
+  };
+  async function requestWork(url, assetId) {
+    const desk = await connect(url, { kind: "interface", deviceId: "west", name: "Desk" });
+    const reply = await desk.request({
+      type: "command",
+      requestId: "work",
+      assetId,
+      action: { command: "land" },
+    });
+    desk.close();
+    return reply.taskId;
+  }
   const north = await connect(first.url, { kind: "gateway", name: "North" });
   const south = await connect(first.url, { kind: "gateway", name: "South" });
   assert.equal(south.session.id, "G2");
-  assert.equal((await north.request(registration)).assetId, "A1");
+  assert.equal((await north.request(scout)).assetId, "A1");
+  assert.equal(await requestWork(first.url, "A1"), "T1");
   north.close();
   south.close();
   await first.close();
   const second = await start();
   const gateway = await connect(second.url, { kind: "gateway", name: "North" });
   assert.equal(gateway.session.id, "G3");
-  assert.equal((await gateway.request(registration)).assetId, "A2");
+  assert.equal((await gateway.request(scout)).assetId, "A2");
+  assert.equal(await requestWork(second.url, "A2"), "T2");
   gateway.close();
 });
 

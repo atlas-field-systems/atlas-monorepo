@@ -52,7 +52,7 @@ console.log(core.url)
 JS
 ```
 
-This checkpoint starts a fresh Run each time. SQLite keeps the Gateway and Asset counters across starts. Restoring a Run after Core restarts comes later.
+This checkpoint starts a fresh Run each time. SQLite keeps the Gateway, Asset and Task counters across starts. Restoring a Run after Core restarts comes later.
 
 ## Recover contact
 
@@ -66,3 +66,15 @@ The [API schema](../packages/atlas-api/api.json) stays at version 1 until releas
 - `HealthRequest`, `ContactRequest` and `BacklogRequest` use the existing accepted and refused replies. Core records changes to health, verdict and per-Asset catch-up with the reporting Gateway and receipt time. Historical Asset reads apply the saved verdict unless the Gateway was disconnected at the selected instant.
 
 See the [client recovery guide](../packages/atlas-client/README.md#recover-a-connection) for the caller's responsibilities.
+
+## Request work offline
+
+The [work checks](test/work.test.js) exercise [API version 1](../packages/atlas-api/api.json) with independent TLS clients. The [client examples](../packages/atlas-client/README.md#queue-work-and-request-pause) show how to compare requested and applied pause.
+
+- An open Run Interface sends a `CommandRequest` with a Protocol Command. Core checks registration, support and explicit altitude against the declared ceiling. Availability and contact never expire pending work. A `TaskAccepted` reply identifies the Task. One update contains the pending Task and the Asset with its entire wanted queue.
+- A `SettingRequest` carries a Protocol AssetSetting. A request updates only the requested value. The owner's latest applied Setting report remains independent. Historical Asset reads include the requests effective at that instant.
+- Core appends `TaskRequested`, `CommandRefused` and `SettingRequested` with actor and decision time. The open Run device ID credits each Task. A refused Command targeting an unknown Asset stays in the log. Registered Assets expose accepted and refused decisions in order through `WorkHistory` at `GET /runs/{run}/assets/{assetId}/work`.
+- Protocol Task requires creator attribution. The API's `OperationalTask` selects ID, Asset, Command, execution and creation time for Gateways. The same projection applies to snapshots, updates and HTTPS. Work history defaults to this view. A live Interface snapshot supplies a random bearer token for attributed history, revoked on socket close and redacted from exercise captures. This is local open Run identification. Any local program can connect as an Interface.
+- Protocol Command excludes invalid inputs such as a move missing longitude. For recognizable malformed wire Commands, `AttemptedAction` retains the Command name and representable input fields with the exact refusal reason. Unknown extra values stay out of the log. Local validation failures never reach Core.
+
+A fresh registration always starts empty, including when a rover returns to a previous Gateway. A same-Run Gateway restart uses the saved Gateway ID and the registrations in its snapshot. Queue confirmation and execution are still pending implementation.

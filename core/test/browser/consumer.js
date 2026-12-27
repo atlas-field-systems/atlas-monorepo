@@ -30,5 +30,26 @@ export async function inspect() {
       });
     });
   }
-  return { history, next: changed.promise, nextStatus, close: desk.close };
+  async function work() {
+    const { taskId } = await desk.request({
+      type: "command",
+      requestId: "land",
+      assetId: "A1",
+      action: { command: "land" },
+    });
+    await desk.request({
+      type: "setting",
+      requestId: "pause",
+      assetId: "A1",
+      setting: { setting: "pause", value: true },
+    });
+    const asset = desk.asset("A1");
+    return {
+      order: asset.wantedQueue,
+      task: desk.task(taskId),
+      requested: asset.requestedSettings,
+      history: await desk.workHistory("A1"),
+    };
+  }
+  return { work, history, next: changed.promise, nextStatus, close: desk.close };
 }

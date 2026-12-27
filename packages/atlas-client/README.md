@@ -80,3 +80,31 @@ await gateway.request({
 ```
 
 Send the newest measurements first, then the missing earlier ones. Send both backlog flags together for each Asset. Only two false values clear its `catchingUp` flag. Contact starts unknown and follows the Gateway's yes or no verdict. While the Gateway is offline, Core shows no and keeps the verdict for its return.
+
+## Queue work and request pause
+
+An online Interface can queue work for an offline Asset. Core keeps accepted Tasks pending for the Run. Each Asset watch sees the full wanted order with the corresponding Tasks already readable.
+
+```ts
+const result = await desk.request({
+  type: "command", requestId: "move", assetId: "A1",
+  action: { command: "move-to", position: { latitude: 35, longitude: -81 } },
+})
+if (result.type === "accepted" && "taskId" in result) {
+  console.log(desk.task(result.taskId))
+  desk.watchTask(result.taskId, task => console.log(task.execution))
+}
+await desk.request({
+  type: "setting", requestId: "hold", assetId: "A1",
+  setting: { setting: "pause", value: true },
+})
+const asset = desk.asset("A1")
+console.log(asset?.requestedSettings.pause, asset?.reports.find(r => r.report === "setting"))
+console.log(await desk.workHistory("A1"))
+```
+
+Send false to resume. Both requests preserve the queue. Work history lists each accepted Task and each refused Command with Core's decision time and refusal reason. The client uses the live Interface's authorization for attributed HTTPS history.
+
+Gateways can inspect every Task without creator information. Read `gateway.delivery(assetId)` after connecting and on Asset changes for the ordered Tasks and requested Settings. It returns a current snapshot only for the live registering Gateway. The Gateway reconciles that snapshot with its Fieldlink when contact returns. Reading it never confirms delivery.
+
+On restart, supply the saved `gatewayId` and reuse the Asset IDs in the snapshot. While the old connection survives, `connect` waits and retries once per second. Pass an AbortSignal through the options to stop waiting. An unknown ID still fails.

@@ -151,7 +151,6 @@ test("An open Gateway resumes its registration and saved verdicts across a recor
   await north.request(backlog("A1", false, true));
   const west = await open(desk);
   const resume = { ...identity, gatewayId: "G1" };
-  await assert.rejects(open(resume), TransportError);
   await assert.rejects(open({ ...identity, gatewayId: "G99" }), TransportError);
   assert.equal((await north.request(health)).type, "accepted");
   const lost = nextAsset(west);
@@ -309,9 +308,25 @@ test("The client retries by ID while the original connection survives and never 
   const lost = nextAsset(observer);
   Original.prototype.close.call(first);
   await lost;
+  const waiting = [];
+  north.watchTask("T1", (task) => waiting.push([task.id, north.asset("A1").wantedQueue]));
+  assert.equal(
+    (
+      await observer.request({
+        type: "command",
+        requestId: "wait",
+        assetId: "A1",
+        action: { command: "land" },
+      })
+    ).taskId,
+    "T1",
+  );
+  assert.equal(north.delivery("A1"), undefined);
   const recovered = nextAsset(north);
   t.mock.timers.tick(1000);
   assert.deepEqual((await recovered).reports, [report("A1", 6).measurement]);
+  assert.deepEqual(waiting, [["T1", ["T1"]]]);
+  assert.deepEqual(north.delivery("A1").tasks, [north.task("T1")]);
   assert.deepEqual(statuses, ["stale", "live"]);
   assert.deepEqual(watched, ["yes"]);
   assert.equal(north.session.id, "G1");
