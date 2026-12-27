@@ -7,6 +7,7 @@ import {
   isInstant,
   isConnect,
   isRequest,
+  isRunInspected,
   invalidRequest,
   isServerMessage,
   type Api,
@@ -183,7 +184,9 @@ async function open(
       peer.onopen = () => {
         if (ended) return;
         const gatewayId = snapshot?.session.kind === "gateway" ? snapshot.session.id : undefined;
-        peer.send(JSON.stringify(gatewayId ? { ...hello, gatewayId } : hello));
+        peer.send(
+          JSON.stringify(gatewayId ? { ...hello, gatewayId, previousRun: snapshot.run } : hello),
+        );
       };
       peer.onclose = (event) =>
         fail(
@@ -215,6 +218,11 @@ async function open(
           message.records.tasks?.some((task) => !allowedTask(task))
         )
           return fail(new ValidationError("Unexpected Task view"));
+        if (
+          isRunInspected(message) &&
+          (identity.kind !== "interface" || message.inspection.run !== snapshot.run)
+        )
+          return fail(new ValidationError("Unexpected Run inspection"));
         switch (message.type) {
           case "heartbeat":
             reset();

@@ -160,3 +160,21 @@ await gateway.request({ type: "handoff", requestId: "sent", assetId: "A1", taskI
 ```
 
 If handoff is uncertain, await the Asset's outcome. Pending work may already be on its way.
+
+## Inspect and end a Run
+
+**Ending a Run cannot stop physical motion.** An Admin can inspect the entire Run over the live connection.
+
+```js
+const reply = await desk.request({ type: "inspectRun", requestId: "review" });
+if (reply.type === "accepted" && "inspection" in reply) {
+  const { run, warning, unfinished } = reply.inspection;
+  console.log(run, warning, unfinished);
+}
+```
+
+Each unfinished Task shows its latest execution, even when absent from both queues. Check `execution.cancelRequested` for outstanding cancellations. Use the separate [cancel request](#cancel-and-replace-work) and watch the Task or inspect again to follow confirmation.
+
+After an explicit decision, send `desk.request({ type: "endRun", requestId: "end", run })` with the reviewed Run ID. Core can accept with unfinished work. Connections close and open Run clients retry with a fresh snapshot.
+
+Gateway retries include the last Run and Gateway ID. A new Gateway process can supply both `previousRun` and `gatewayId` to `connect`. A Core restart within the same Run preserves the registration. When the Run changes, Core assigns a new Gateway ID. Discard buffered reports for the old Run and register Assets again. Core rejects old Asset and Task IDs. Keep original IDs on buffered reports so they remain tied to their registration.

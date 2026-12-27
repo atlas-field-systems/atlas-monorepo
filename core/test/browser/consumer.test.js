@@ -210,6 +210,11 @@ test("A sandboxed browser follows late fixes, queue confirmation and atomic repl
   assert.deepEqual(offline.live.wantedQueue, ["T2", "T3"]);
   assert.equal(offline.tasks[0].execution.state, "done");
   assert.equal(offline.tasks[0].cancellation.requestedBy, "chrome");
+  const { inspection } = await consumer.evaluate((view) => view.inspectRun());
+  assert.deepEqual(inspection.unfinished, offline.tasks.slice(1));
+  assert.match(inspection.warning, /cannot stop physical motion/);
+  const end = await consumer.evaluate((view, run) => view.endRun(run), inspection.run);
+  assert.deepEqual(end, { type: "accepted", requestId: "end" });
   await consumer.evaluate((view) => view.close());
   assert.deepEqual(result.initial.reports, [current]);
   assert.deepEqual(result.marker, result.initial);

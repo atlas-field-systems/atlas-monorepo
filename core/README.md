@@ -59,7 +59,16 @@ Start Core again with the same data directory. The active Run is the single time
 - Core validates retained entries, rebuilds registrations and history, and appends a new `Started` decision to the same log. Shutdown disconnects and the next start show the maintenance gap. Each start leaves all Gateways and Assets out of contact. Heartbeats are live only, so the restored Gateway contact time comes from its last logged connection.
 - Core uses the same event ordering for restored work and HTTPS history. It restores the picture without issuing requests. Reconnect with the saved Gateway ID to recover the last contact verdict, queued work and outstanding cancellations. Send missing Positions with their original times. Interfaces receive fresh history tokens.
 - [API version 1](../packages/atlas-api/api.json) adds only a Run entry, `Dispatched`. It records Core as source and actor, the owner Gateway ID, Task ID and decision time immediately before the first update or snapshot that sends unfinished work to its owner. From then on Core cannot guarantee the Task stayed local, even if the write is interrupted. A dispatch does not establish Fieldlink handoff. The Gateway’s separate `HandedOff` report blocks Gateway cancellation confirmation across restarts.
-- [Restart checks](test/work.test.js) compare the running rover, all 24 delayed-report orders and a pre-creation completion with retained history. The [registration check](test/registration.test.js) verifies continued IDs. End and archive are separate work.
+- [Restart checks](test/work.test.js) compare the running rover, all 24 delayed-report orders and a pre-creation completion with retained history. The [registration check](test/registration.test.js) verifies continued IDs.
+
+## Inspect and end a Run
+
+**Ending a Run cannot stop physical motion.** Inspect the work, request cancellation separately if needed and check for confirmed outcomes. An Admin can also end with work outstanding.
+
+- [API version 1](../packages/atlas-api/api.json) adds `InspectRunRequest` and the accepted `RunInspected` reply. Its `RunInspection` includes the Run ID, warning and all unfinished attributed Tasks, including displaced work. Each outstanding cancellation has `execution.cancelRequested` set and carries its requester and time. Only an Admin can inspect or send `EndRunRequest`. The request names the Run to end and gets the usual accepted or refused reply.
+- Local callers use `core.inspectRun()` and `await core.endRun(run)`. Only the local call supports `await core.endRun(run, { stop: true })` for maintenance. This leaves Core stopped until the next startup. Ordinary `core.close()` preserves the active Run.
+- Core writes a final `Ended` decision with the Interface session or `local` actor, time and stop choice. It moves the timestamped log and entire `uploads/` directory together under `archives/<run>/`. Archives stay local until manually deleted. The [Run checks](test/run.test.js) place bytes directly in the upload directory ahead of the file API.
+- Core retires history tokens and closes live connections. By default it immediately serves a new Run on the same port with an empty picture, history and uploads. SQLite counters and setup outside the Run stay in place. The [shared client](../packages/atlas-client/README.md#inspect-and-end-a-run) supplies the prior Run on Gateway retries.
 
 ## Recover contact
 

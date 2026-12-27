@@ -83,13 +83,33 @@ export async function startCore(options: Options) {
     if (!isServerMessage(message)) throw Error("Invalid Core message");
     socket.send(JSON.stringify(message));
   }
-  const state = openRun(options.data, options.now ?? (() => new Date()), (records, lateReport) => {
+  const clock = options.now ?? (() => new Date());
+  function broadcast(records: Api["Records"], lateReport?: Api["LateReport"]) {
     for (const [socket, session] of ready) {
       if (socket.readyState !== socket.OPEN) continue;
       if (session.kind === "gateway") state.recordDispatch(session.id, records);
       send(socket, { type: "update", records: view(session, records), lateReport });
     }
-  });
+  }
+  let state = openRun(options.data, clock, broadcast);
+  let closing: Promise<void> | undefined;
+  async function shutdown(archived: boolean) {
+    const closed = Promise.all([once(sockets, "close"), once(server, "close")]);
+    sockets.close();
+    for (const socket of sockets.clients) socket.terminate();
+    server.close();
+    await closed;
+    if (!archived) state.close();
+  }
+  function endRun(actor: Api["Ended"]["actor"], stop: boolean, acknowledge?: () => void) {
+    state.archive(actor, stop);
+    ready.clear();
+    interfaceTokens.clear();
+    if (stop) return (closing = shutdown(true));
+    state = openRun(options.data, clock, broadcast);
+    acknowledge?.();
+    for (const peer of sockets.clients) peer.close(4000, "Run ended");
+  }
   server.on("request", (req, res) => {
     const [path, query] = (req.url ?? "").split("?");
     const match = /^\/runs\/([^/]+)\/assets\/(A[0-9]+)\/(trail|state|work)$/.exec(path);
@@ -203,7 +223,13 @@ export async function startCore(options: Options) {
         silence.refresh();
         state.heartbeat(session);
       } else if (isRequest(input)) {
-        send(socket, state.request(session, input));
+        if (input.type !== "endRun") return send(socket, state.request(session, input));
+        const { requestId } = input;
+        if (session.kind !== "interface" || session.role !== "admin")
+          return send(socket, { type: "refused", requestId, reason: "Admin required" });
+        if (input.run !== state.run)
+          return send(socket, { type: "refused", requestId, reason: "Run no longer active" });
+        endRun(session, false, () => send(socket, { type: "accepted", requestId }));
       } else if (isRequestId(input?.requestId)) {
         const reason = invalidRequest(input);
         if (input.type === "command" && isTargetAsset(input.assetId)) {
@@ -227,13 +253,16 @@ export async function startCore(options: Options) {
   if (!address || typeof address === "string") throw Error("Expected TCP address");
   return {
     url: "https://127.0.0.1:" + address.port,
-    async close() {
-      const closed = once(sockets, "close");
-      sockets.close();
-      for (const socket of sockets.clients) socket.terminate();
-      server.close();
-      await Promise.all([closed, once(server, "close")]);
-      state.close();
+    inspectRun() {
+      if (closing) throw Error("Core has no active Run connection");
+      return state.inspectRun();
+    },
+    async endRun(run: string, { stop = false } = {}) {
+      if (closing || run !== state.run) throw Error("Run no longer active");
+      await endRun("local", stop);
+    },
+    close() {
+      return (closing ??= shutdown(false));
     },
   };
 }

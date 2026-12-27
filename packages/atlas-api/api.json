@@ -37,6 +37,9 @@
           "type": "string",
           "minLength": 1
         },
+        "previousRun": {
+          "$ref": "#/$defs/Instant"
+        },
         "gatewayId": {
           "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Gateway/properties/id"
         }
@@ -312,6 +315,12 @@
     "Request": {
       "oneOf": [
         {
+          "$ref": "#/$defs/EndRunRequest"
+        },
+        {
+          "$ref": "#/$defs/InspectRunRequest"
+        },
+        {
           "$ref": "#/$defs/AvailabilityRequest"
         },
         {
@@ -395,6 +404,9 @@
     },
     "Reply": {
       "oneOf": [
+        {
+          "$ref": "#/$defs/RunInspected"
+        },
         {
           "$ref": "#/$defs/Registered"
         },
@@ -531,6 +543,9 @@
     },
     "Entry": {
       "oneOf": [
+        {
+          "$ref": "#/$defs/Ended"
+        },
         {
           "$ref": "#/$defs/AvailabilityReceived"
         },
@@ -1683,6 +1698,92 @@
         },
         "assetId": {
           "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/AssetId"
+        }
+      }
+    },
+    "InspectRunRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId"],
+      "properties": {
+        "type": {
+          "const": "inspectRun"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        }
+      }
+    },
+    "RunInspection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "warning", "unfinished"],
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/Instant"
+        },
+        "warning": {
+          "const": "Ending a Run cannot stop physical motion."
+        },
+        "unfinished": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AttributedTask"
+          }
+        }
+      }
+    },
+    "RunInspected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "inspection"],
+      "properties": {
+        "type": {
+          "const": "accepted"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "inspection": {
+          "$ref": "#/$defs/RunInspection"
+        }
+      }
+    },
+    "EndRunRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "run"],
+      "properties": {
+        "type": {
+          "const": "endRun"
+        },
+        "requestId": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "run": {
+          "$ref": "#/$defs/Instant"
+        }
+      }
+    },
+    "Ended": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "source", "actor", "decidedAt", "stop"],
+      "properties": {
+        "type": {
+          "const": "ended"
+        },
+        "source": {
+          "const": "core"
+        },
+        "actor": {
+          "oneOf": [{ "$ref": "#/$defs/InterfaceSession" }, { "const": "local" }]
+        },
+        "decidedAt": {
+          "$ref": "#/$defs/Instant"
+        },
+        "stop": {
+          "type": "boolean"
         }
       }
     }

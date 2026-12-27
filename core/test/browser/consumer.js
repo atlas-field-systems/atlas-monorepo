@@ -71,6 +71,8 @@ export async function inspect() {
     return desk.picture().tasks;
   }
   return {
+    inspectRun: () => desk.request({ type: "inspectRun", requestId: "inspect" }),
+    endRun: (run) => desk.request({ type: "endRun", requestId: "end", run }),
     async staleWork() {
       if (!desk.asset("A1").staleWork)
         await new Promise((resolve) => {

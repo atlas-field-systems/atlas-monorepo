@@ -1,4 +1,4 @@
-import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, renameSync, readdirSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -229,6 +229,8 @@ export function openRun(
     .find(isInstant);
   const run = active ?? startedAt;
   const path = join(data, run + ".jsonl");
+  const uploads = join(data, "uploads");
+  mkdirSync(uploads, { recursive: true });
   const db = new DatabaseSync(join(data, "atlas.sqlite"));
   db.exec("CREATE TABLE IF NOT EXISTS counters(kind TEXT PRIMARY KEY, last INTEGER NOT NULL)");
   const next = db.prepare(
@@ -429,10 +431,11 @@ export function openRun(
       append({ type: "connected", actor, source: "core", decidedAt: now() });
       return actor;
     }
-    const existing = input.gatewayId ? gateways.get(input.gatewayId) : undefined;
-    if (input.gatewayId && !existing) return "unknown";
+    const resume = input.previousRun && input.previousRun !== run ? undefined : input.gatewayId;
+    const existing = resume ? gateways.get(resume) : undefined;
+    if (resume && !existing) return "unknown";
     if (existing && existing.contact.status === "yes") return "busy";
-    const actor = { kind: input.kind, id: input.gatewayId ?? id("G"), name: input.name };
+    const actor = { kind: input.kind, id: resume ?? id("G"), name: input.name };
     connection(actor.id, { type: "connected", actor, source: "core", decidedAt: now() });
     return actor;
   }
@@ -457,9 +460,23 @@ export function openRun(
   function cancellationTarget(task: Task): Api["CancellationTargets"][number] {
     return { taskId: task.id, ...(!sent.has(task.id) && { confirmedBy: "core" }) };
   }
-  function request(actor: Api["Session"], message: Api["Request"]): Reply {
+  function inspectRun(): Api["RunInspection"] {
+    return {
+      run,
+      warning: "Ending a Run cannot stop physical motion.",
+      unfinished: structuredClone([...tasks.values()].filter(unfinished)),
+    };
+  }
+  function request(
+    actor: Api["Session"],
+    message: Exclude<Api["Request"], Api["EndRunRequest"]>,
+  ): Reply {
     const { requestId } = message;
     const refuse = (reason: string): Reply => ({ type: "refused", requestId, reason });
+    if (message.type === "inspectRun") {
+      if (actor.kind !== "interface" || actor.role !== "admin") return refuse("Admin required");
+      return { type: "accepted", requestId, inspection: inspectRun() };
+    }
     if (message.type === "cancel") {
       if (actor.kind !== "interface") return refuse("Interface required");
       const task = tasks.get(message.taskId);
@@ -759,6 +776,15 @@ export function openRun(
   return {
     run,
     identify,
+    inspectRun,
+    archive(actor: Api["Ended"]["actor"], stop: boolean) {
+      const folder = join(data, "archives", run);
+      mkdirSync(folder, { recursive: true });
+      append({ type: "ended", source: "core", actor, decidedAt: now(), stop });
+      renameSync(uploads, join(folder, "uploads"));
+      renameSync(path, join(folder, run + ".jsonl"));
+      db.close();
+    },
     recordDispatch(gatewayId: string, records: Records) {
       const owned = gateways.get(gatewayId)!.assetIds;
       for (const task of records.tasks ?? []) {

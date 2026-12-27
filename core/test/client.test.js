@@ -423,3 +423,29 @@ test("A Gateway rejects attributed Tasks on the socket and in HTTPS work history
   assert.equal(await status, "closed");
   assert.equal(gateway.task("T1"), undefined);
 });
+
+test("A Gateway client rejects an attributed Admin inspection reply", async (t) => {
+  const url = await controlled(t, (socket) => {
+    welcome(socket, { kind: "gateway", id: "G1", name: "North" });
+    socket.once("message", () =>
+      socket.send(
+        JSON.stringify({
+          type: "accepted",
+          requestId: "inspect",
+          inspection: {
+            run: "2026-12-25T10:00:01.000Z",
+            warning: "Ending a Run cannot stop physical motion.",
+            unfinished: [],
+          },
+        }),
+      ),
+    );
+  });
+  const gateway = await connect(url, { kind: "gateway", name: "North" });
+  t.after(gateway.close);
+  await assert.rejects(
+    gateway.request({ type: "inspectRun", requestId: "inspect" }),
+    TransportError,
+  );
+  assert.equal(gateway.status(), "closed");
+});
