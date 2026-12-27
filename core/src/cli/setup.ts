@@ -128,6 +128,7 @@ function createContainer(config: Core, image: string) {
     "--name",
     container,
     "--init",
+    "--restart=on-failure",
     "--user",
     process.getuid!() + ":" + process.getgid!(),
     ...bindings,

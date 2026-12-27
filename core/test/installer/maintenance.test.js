@@ -164,8 +164,42 @@ test("Installed Core permits maintenance only between Runs", async (t) => {
     options: {},
   });
   assert.equal(jobId, "J1");
+  for (let i = 0; i < 50 && desk.job(jobId).execution.state !== "running"; i++) await delay(100);
+  assert.equal(desk.job(jobId).execution.state, "running");
   await desk.request({ type: "cancelJob", jobId, requestId: "stop" });
   assert.match(run(bin, "inspect-run"), /J1.*P1.*watch-entrance.*cancellation requested/);
+  async function crash(interfaceClient, relay, workerId) {
+    const originalRun = interfaceClient.run;
+    const gatewayId = relay.session.id;
+    const statuses = [interfaceClient, relay].map((client) => {
+      const changes = [];
+      client.watchStatus((status) => changes.push(status));
+      return changes;
+    });
+    // Kill Core under Docker's init without issuing an intentional container stop.
+    docker("exec", config.container, "sh", "-c", "kill -KILL $(cat /proc/1/task/1/children)");
+    for (let i = 0; i < 80 && !statuses.every((changes) => changes.length >= 2); i++)
+      await delay(100);
+    const normal = interfaceClient === desk;
+    assert.deepEqual(statuses, [["stale", normal ? "closed" : "live"], ["stale", "live"]]);
+    const reader = normal ? await admin() : interfaceClient;
+    assert.equal(reader.run, originalRun);
+    assert.equal(relay.run, originalRun);
+    assert.equal(relay.session.id, gatewayId);
+    for (let i = 0; i < 50 && reader.plugin(workerId)?.contact.status !== "yes"; i++)
+      await delay(100);
+    assert.equal(reader.plugin(workerId).contact.status, "yes");
+    assert.equal(docker("inspect", "-f", "{{.RestartCount}}", config.container), "1");
+    return reader;
+  }
+  const signedIn = await crash(desk, gateway, pluginId);
+  assert.equal(gateway.task(taskId).execution.cancelRequested, true);
+  assert.equal(signedIn.job(jobId).execution.cancelRequested, true);
+  signedIn.close();
+  async function staysStopped() {
+    await delay(1000);
+    assert.equal(docker("inspect", "-f", "{{.State.Status}}", config.container), "exited");
+  }
   worker.release(2);
   const incompatible = await install("Future");
   worker.requests.length = 0;
@@ -178,6 +212,7 @@ test("Installed Core permits maintenance only between Runs", async (t) => {
     assert.throws(() => cli(...operation), /active Run/);
   }
   assert.equal(cli("stop").running, false);
+  await staysStopped();
   const activeLog = join(config.data, desk.run + ".jsonl");
   const stopped = readFileSync(activeLog);
   for (const operation of [["update"], ["update", "--image", image], ["mode", "open"]]) {
@@ -218,6 +253,7 @@ test("Installed Core permits maintenance only between Runs", async (t) => {
   const ended = await end("--stop");
   assert.equal(ended.ended, true);
   assert.equal(ended.running, false);
+  await staysStopped();
   assert.equal(docker("inspect", "-f", "{{.State.Running}}", config.container), "false");
   assert.equal(cli("plugin", "list")[0].running, false);
   const archive = join(config.data, "archives", desk.run);
@@ -275,6 +311,9 @@ test("Installed Core permits maintenance only between Runs", async (t) => {
   assert.equal(open.keyed, false);
   assert.notEqual(open.id, pluginId);
   const local = await client({ kind: "interface", name: "Local", deviceId: "local" });
+  const localGateway = await client({ kind: "gateway", name: "North" });
+  await crash(local, localGateway, open.id);
+  localGateway.close();
   assert.notEqual(local.run, desk.run);
   assert.deepEqual(local.picture().tasks, []);
   assert.deepEqual(local.picture().jobs ?? [], []);

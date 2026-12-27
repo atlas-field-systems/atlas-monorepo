@@ -16,6 +16,8 @@ Record the original event time as well as the time Core learned about it. For ex
 
 ## Restarting Core
 
+If Core crashes, Docker restarts it and Core resumes the same Run. Stop and End Run and stop both leave Core stopped.
+
 On restart, Core rebuilds the active Run from its log. The Run keeps its original start time. Assets, Gateways and Plugins keep their IDs. Tasks, queues, trails and shared map edits come back as they were. Systems show out of contact until they reconnect. The log records each start, so history shows the gap. Restoring work does not issue it again. The Gateway reconciles the [current queue and cancellations](../../gateway/docs/gateway.md#when-a-rover-returns) with the Asset.
 
 For example, Core restarts while a rover is driving. The rover keeps going. When its Gateway reconnects, the rover has the same ID and the same running Task, and the operator can still cancel it. Positions measured during the gap fill in the trail.
