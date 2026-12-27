@@ -4,7 +4,7 @@
   "type": "module",
   "exports": "./dist/index.js",
   "scripts": {
-    "build": "tsc"
+    "build": "tsc && node package-cli.js"
   },
   "dependencies": {
     "@atlas-field-systems/api": "*",

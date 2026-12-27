@@ -15,7 +15,8 @@
     "test": "npm run build && node --test --test-timeout=15000 core/test/*.test.js",
     "exercise": "npm run build && ATLAS_EVIDENCE=core/dist/exercise node --test --test-timeout=15000 core/test/rover.test.js",
     "test:browser": "npm run build && node --test --test-timeout=30000 core/test/browser/*.test.js",
-    "test:docker": "npm run build && node --test --test-timeout=90000 core/test/docker/*.test.js"
+    "test:docker": "npm run build && node --test --test-timeout=90000 core/test/docker/*.test.js",
+    "test:installer": "npm run build && node --test --test-timeout=90000 core/test/installer/*.test.js"
   },
   "devDependencies": {
     "@types/node": "^24",

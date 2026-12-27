@@ -17,6 +17,10 @@ Start with the [principles](docs/principles.md) and [build plan](docs/build.md).
 
 The [Gateway](../gateway/README.md), [Interface](../interface/README.md) and [Simulator](../simulator/README.md) each have their own blueprint.
 
+## Install and recover Core
+
+[Build the CLI and image, set up a local Core, export trust, recover Admin access and enable startup](docs/installation.md).
+
 ## First open Run
 
 Use Node 24 or newer, npm and OpenSSL. Run from the repository root on Linux.
@@ -259,9 +263,9 @@ See the [connection checks](test/plugins.test.js), [sandboxed browser](test/brow
 
 ## Manage local Plugin installations
 
-From the repository root, run `npm run build` and use `node core/dist/cli/index.js` with local Docker access. The CLI controls a provisioned Core container. It opens no operator session. The [Docker exercise](test/docker/install.test.js) provisions an isolated example.
+After [setup](docs/installation.md), use `atlas-core` or the equivalent `node core/dist/cli/index.js` from the repository root with local Docker access. It opens no operator session. The [Docker exercise](test/docker/install.test.js) provisions an isolated example.
 
-Set `ATLAS_HOME` (default `~/.atlas`) to the CLI directory. Keep it outside Core's data folder. Its `core.json` describes the existing container, user-defined Docker network, Run mode, internal HTTPS port and absolute path to the public CA file.
+Set `ATLAS_HOME` (default `~/.atlas`) to the CLI directory. Keep it outside Core's data folder. For a separately provisioned container, a minimal `core.json` describes the existing container, user-defined Docker network, Run mode, internal HTTPS port and absolute path to the public CA file.
 
 ```json
 {"container":"atlas-core","network":"atlas","mode":"normal","port":8443,"ca":"/opt/atlas/ca.pem"}

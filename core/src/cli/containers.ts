@@ -10,6 +10,9 @@ export type Core = {
   mode: "open" | "normal";
   port: number;
   ca: string;
+  tls?: string;
+  address?: string;
+  data?: string;
 };
 export const containerName = (plugin: Installation) => "atlas-plugin-" + plugin.id;
 export function running(container: string) {

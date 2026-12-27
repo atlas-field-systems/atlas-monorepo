@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, readFileSync, writeFileSync, statSync } from "node:fs";
+import { existsSync, createReadStream, readFileSync, writeFileSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { build } from "esbuild";
@@ -9,7 +9,8 @@ import { build } from "esbuild";
 // Serve a private, pull-only OCI repository from the local Node image and a test worker.
 export async function registry(t, folder, env) {
   const file = (name) => join(folder, name);
-  execFileSync("sh", ["-ec", "docker save node:26-slim > node.tar"], { cwd: folder, env });
+  if (!existsSync(file("node.tar")))
+    execFileSync("sh", ["-ec", "docker save node:26-slim > node.tar"], { cwd: folder, env });
   execFileSync("tar", ["xf", "node.tar"], { cwd: folder });
   const read = (name) => JSON.parse(readFileSync(file(name)));
   const [{ Config, Layers }] = read("manifest.json");

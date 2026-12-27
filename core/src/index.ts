@@ -226,6 +226,7 @@ function view(
 
 type Options = {
   localInterface?: string;
+  interfaces?: string[];
   mode?: Api["RunMode"];
   initialAdmin?: Api["Login"];
   data: string;
@@ -243,7 +244,8 @@ export async function startCore(options: Options) {
     return (
       origin === undefined ||
       origin === url ||
-      (origin.startsWith("https://") && origin === options.localInterface) ||
+      (origin.startsWith("https://") &&
+        (origin === options.localInterface || options.interfaces?.includes(origin) === true)) ||
       (mode === "normal" && origin === "https://atlasinterface.com")
     );
   }
@@ -860,6 +862,15 @@ export async function startCore(options: Options) {
   const url = "https://127.0.0.1:" + address.port;
   return {
     url,
+    reloadCertificate(tls: Pick<Options, "cert" | "key">) {
+      server.setSecureContext(tls);
+    },
+    recover(request: Api["CreateAccountRequest"] | Api["ResetPasswordRequest"]) {
+      if (!state.auth) throw Error("Expected normal mode");
+      const reason = state.auth.change({}, request);
+      closeRevoked();
+      return reason;
+    },
     inspectRun() {
       if (closing) throw Error("Core has no active Run connection");
       return state.inspectRun();

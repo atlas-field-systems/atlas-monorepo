@@ -132,7 +132,7 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
       sessions.set("Bearer " + token, { username, role: current.role, id });
       return { token };
     },
-    change(actor: Api["InterfaceSession"], request: Api["AccountRequest"]) {
+    change(actor: Pick<Api["InterfaceSession"], "username">, request: Api["AccountRequest"]) {
       const username =
         request.type === "changePassword" ? actor.username! : request.username.toLowerCase();
       const exists = lookup.get(username);
