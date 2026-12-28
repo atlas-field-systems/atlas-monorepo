@@ -1,14 +1,17 @@
-import { Crosshair, LocateFixed, X } from "lucide-react";
+import { ChevronLeft, Crosshair, LocateFixed } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { desk, report, useAsset, useEvents, useMotion, useNow, usePicture, useTrails, type Asset, type Task } from "../core";
 import { describe } from "../describe";
 import { age, clock, degrees, distance, meters, place, speed } from "../format";
-import { metres } from "../geo";
+import { lengthOf, metres, middleOf } from "../geo";
 import { fixAt, type MapView } from "../map";
 import { assetSymbol, sightingSymbol, symbolUrl } from "../map/symbols";
 import { battery, doing, taskName, typeName } from "../state";
-import { useUi } from "../ui";
+import { idOf, useTracks } from "../tracks";
+import { panelNames, useUi, type Selected } from "../ui";
 import { appliedPause, ask, assetOf, jobsOf, timeOf, type Job } from "../work";
+import { FeatureMark, shapeName, sizeOf } from "./features";
+import { ObservationTab } from "./observations";
 
 
 function useOnline() { return usePicture(p => p.status === "live"); }
@@ -211,17 +214,13 @@ function AssetDetails({ asset, view }: { asset: Asset; view: MapView }) {
   const lost = asset.contact.status === "no" && fix ? " for " + age(now - fix.time) : "";
   return (
     <>
-      <header className="detail-head">
-        <img src={symbolUrl(assetSymbol(asset).sidc)} alt="" />
-        <div>
-          <h2>{asset.name}</h2>
-          <p><span data-tone={state.tone}>{state.text + lost}</span><span>{typeName[asset.description.type]} {asset.id}</span></p>
-        </div>
-        <button className="icon-button" title="Center on map" onClick={() => fix && view.look(fix)}><Crosshair /></button>
-        <button className="icon-button" title="Follow" aria-pressed={following}
-          onClick={() => { useUi.setState({ follow: following ? undefined : asset.id }); if (!following && fix) view.look(fix); }}><LocateFixed /></button>
-        <button className="icon-button" title="Close" onClick={() => useUi.getState().select()}><X /></button>
-      </header>
+      <Head mark={<img src={symbolUrl(assetSymbol(asset).sidc)} alt="" />} name={asset.name}
+        state={<span data-tone={state.tone}>{state.text + lost}</span>} kind={typeName[asset.description.type] + " " + asset.id}
+        tools={<>
+          <button className="icon-button" title="Center on map" onClick={() => fix && view.look(fix)}><Crosshair /></button>
+          <button className="icon-button" title="Follow" aria-pressed={following}
+            onClick={() => useUi.setState({ follow: following ? undefined : asset.id })}><LocateFixed /></button>
+        </>} />
       <Commands asset={asset} />
       <div className="scroll">
         <Readings asset={asset} view={view} />
@@ -233,7 +232,7 @@ function AssetDetails({ asset, view }: { asset: Asset; view: MapView }) {
 }
 
 function SightingDetails({ id, view }: { id: string; view: MapView }) {
-  const sighting = usePicture(p => p.sightings.find(s => s.measurement.sourceId + "." + s.measurement.thread === id));
+  const sighting = usePicture(p => p.sightings.find(s => idOf(s) === id));
   const source = useAsset(sighting?.measurement.sourceId);
   const now = useNow();
   const [count, setCount] = useState<{ count: number; first: number }>();
@@ -246,7 +245,7 @@ function SightingDetails({ id, view }: { id: string; view: MapView }) {
   const { classification, location, confidence, sensor, velocity, note } = sighting.measurement;
   const spot = location.form === "point" ? location.position : undefined;
   const rows: [string, ReactNode][] = [
-    ["Seen by", source && <button className="text-button" onClick={() => useUi.getState().select({ type: "asset", id: source.id })}>{source.name}</button>],
+    ["Seen by", source && <button className="text-button" onClick={() => useUi.getState().select({ type: "asset", id: source.id }, true)}>{source.name}</button>],
     ["Sensor", <span className="cap">{sensor}</span>],
     ["Confidence", confidence !== undefined && Math.round(confidence * 100) + "%"],
     ["Position", spot && place(spot)],
@@ -259,32 +258,91 @@ function SightingDetails({ id, view }: { id: string; view: MapView }) {
   ];
   return (
     <>
-      <header className="detail-head">
-        <img src={symbolUrl(sightingSymbol(sighting).sidc)} alt="" />
-        <div>
-          <h2 className="cap">{classification.kind}</h2>
-          <p><span className="cap">{classification.affiliation ?? "unknown"}</span><span>Sighting {id}</span></p>
-        </div>
-        {spot && <button className="icon-button" title="Center on map" onClick={() => view.look(spot)}><Crosshair /></button>}
-        <button className="icon-button" title="Close" onClick={() => useUi.getState().select()}><X /></button>
-      </header>
+      <Head mark={<img src={symbolUrl(sightingSymbol(sighting).sidc)} alt="" />} name={classification.kind}
+        state={<span className="cap">{classification.affiliation ?? "unknown"}</span>} kind={"Observation " + id}
+        tools={spot && <button className="icon-button" title="Center on map" onClick={() => view.look(spot)}><Crosshair /></button>} />
+      <div className="scroll"><Facts rows={rows} /></div>
+    </>
+  );
+}
+
+function TrackDetails({ id, view }: { id: string; view: MapView }) {
+  const track = useTracks().find(t => t.id === id);
+  const now = useNow();
+  if (!track) return null;
+  return (
+    <>
+      <Head mark={<img src={symbolUrl(sightingSymbol(track.from[0]).sidc)} alt="" />} name={track.kind}
+        state={<span className="cap">{track.from[0].measurement.classification.affiliation ?? "unknown"}</span>} kind={track.name}
+        tools={<button className="icon-button" title="Center on map" onClick={() => view.look(track.position)}><Crosshair /></button>} />
       <div className="scroll">
-        <table className="readings"><tbody>
-          {rows.filter(([, value]) => value).map(([key, value]) => <tr key={key}><th scope="row">{key}</th><td colSpan={2}>{value}</td></tr>)}
-        </tbody></table>
+        <Facts rows={[
+          ["Position", place(track.position)],
+          ["Accuracy", `± ${track.accuracy} m`],
+          ["Speed", track.speed !== undefined && speed(track.speed)],
+          ["Estimated", clock(track.time) + ", " + age(now - track.time) + " ago"],
+        ]} />
+        <h3>Built from</h3>
+        {track.from.map(sighting => <ObservationTab key={idOf(sighting)} sighting={sighting} view={view} />)}
       </div>
     </>
   );
 }
 
-export function Details({ view }: { view: MapView }) {
-  const selected = useUi(u => u.selected);
-  const asset = useAsset(selected?.id);
-  if (!selected) return null;
+function FeatureDetails({ id, view }: { id: string; view: MapView }) {
+  const feature = usePicture(p => p.features.find(f => f.id === id));
+  if (!feature) return null;
+  const { geometry, label, note, attribution } = feature;
+  const middle = middleOf(geometry);
   return (
-    <aside className="details" key={selected.id} aria-label="Selection">
-      {asset ? <AssetDetails asset={asset} view={view} /> : <SightingDetails id={selected.id} view={view} />}
-    </aside>
+    <>
+      <Head mark={<FeatureMark feature={feature} />} name={label} state={sizeOf(feature)} kind={shapeName[geometry.type] + " " + id}
+        tools={<button className="icon-button" title="Center on map" onClick={() => view.look(middle)}><Crosshair /></button>} />
+      <div className="scroll">
+        <Facts rows={[
+          ["Note", note],
+          ["Outline", geometry.type === "Polygon" && distance(lengthOf(geometry.coordinates[0]))],
+          ["Middle", geometry.type !== "Point" && place(middle)],
+          ["Added", clock(Date.parse(attribution.createdAt))],
+        ]} />
+      </div>
+    </>
   );
 }
 
+function Facts({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <table className="readings"><tbody>
+      {rows.filter(([, value]) => value).map(([key, value]) => <tr key={key}><th scope="row">{key}</th><td colSpan={2}>{value}</td></tr>)}
+    </tbody></table>
+  );
+}
+
+function Head({ mark, name, state, kind, tools }: { mark: ReactNode; name: string; state: ReactNode; kind: string; tools?: ReactNode }) {
+  const panel = useUi(u => u.panel);
+  return (
+    <>
+      <header className="panel-head">
+        <button className="back" onClick={() => useUi.setState({ open: false })}><ChevronLeft />{panel && panelNames[panel]}</button>
+        {tools}
+      </header>
+      <div className="detail-head">
+        {mark}
+        <div>
+          <h2 className="cap">{name}</h2>
+          <p>{typeof state === "string" ? <span>{state}</span> : state}<span>{kind}</span></p>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** What the sidebar shows once something slides over its menu. */
+export function Details({ item: { type, id }, view }: { item: Selected; view: MapView }) {
+  const asset = useAsset(type === "asset" ? id : undefined);
+  if (asset) return <AssetDetails asset={asset} view={view} />;
+  if (type === "sighting") return <SightingDetails id={id} view={view} />;
+  if (type === "track") return <TrackDetails id={id} view={view} />;
+  if (type === "feature") return <FeatureDetails id={id} view={view} />;
+  return null;
+}

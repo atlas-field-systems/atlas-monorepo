@@ -45,6 +45,8 @@ function run(label, ...args) {
 }
 run("Gateway", cli, "start", "--fieldlink", "ip", "--core", core.url, "--ca", cert, "--name", "North", "--trust", trust);
 run("Field", join(here, "field.js"), field, data);
+const plan = () => spawn(process.execPath, [join(here, "features.js"), core.url], { env: { ...env, NODE_EXTRA_CA_CERTS: cert }, stdio: "inherit" });
+plan();
 let drover = run("Drover", join(here, "field.js"), field, data, "Drover");
 
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".json": "application/json" };
@@ -89,6 +91,7 @@ setInterval(async () => {
   if (viewers.size || Date.now() - started < 3 * 3600_000) return;
   started = Date.now();
   await core.endRun(core.inspectRun().run);
+  plan();
   drover.kill();
   drover = run("Drover", join(here, "field.js"), field, data, "Drover");
 }, 60_000);

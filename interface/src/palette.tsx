@@ -3,7 +3,7 @@ import { useMotion, usePicture } from "./core";
 import type { MapView } from "./map";
 import { assetSymbol, symbolUrl } from "./map/symbols";
 import { doing } from "./state";
-import { layerNames, useUi, type Layer } from "./ui";
+import { layerNames, panelNames, useUi, type Layer, type Panel } from "./ui";
 
 type Entry = { text: string; note?: string; image?: string; run(): void };
 
@@ -20,14 +20,15 @@ export function Palette({ view }: { view: MapView }) {
   const entries: Entry[] = assets.map(asset => ({
     text: asset.name, note: doing(asset, tasks, motion[asset.id]?.last).text, image: symbolUrl(assetSymbol(asset).sidc),
     run() {
-      useUi.getState().select({ type: "asset", id: asset.id });
+      useUi.setState({ panel: "assets" });
+      useUi.getState().select({ type: "asset", id: asset.id }, true);
       const fix = motion[asset.id]?.last;
       if (fix) view.look(fix, 800, Math.max(view.map.getZoom(), 14));
     },
   }));
   entries.push({ text: "Show all Assets", run: view.frameAll });
-  for (const [panel, name] of [["assets", "Assets"], ["activity", "Activity"], ["gateways", "Gateways"], ["layers", "Map layers"]] as const)
-    entries.push({ text: "Open " + name, run: () => useUi.setState({ panel }) });
+  for (const [panel, name] of Object.entries(panelNames) as [Panel, string][])
+    entries.push({ text: "Open " + name, run: () => { if (useUi.getState().panel !== panel) useUi.getState().toggle(panel); } });
   for (const layer of Object.keys(layerNames) as Layer[])
     entries.push({ text: (layers[layer] ? "Hide " : "Show ") + layerNames[layer].toLowerCase(), run: () => useUi.setState({ layers: { ...layers, [layer]: !layers[layer] } }) });
   const found = /^\s*(-?\d{1,2}(?:\.\d+)?)[\s,]+(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(query);

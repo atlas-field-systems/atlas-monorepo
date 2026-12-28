@@ -19,9 +19,10 @@ function graphOf(trail: Fix[], x: (time: number) => number, from: number, width:
     columns.set(column, Math.max(columns.get(column) ?? 0, f.speed));
   }
   const base = graph.top + graph.height;
-  const points = [...columns].filter(([c]) => c <= width).map(([c, value]) => `${c},${(base - (value / top) * graph.height).toFixed(1)}`);
+  const shown = [...columns].filter(([c]) => c <= width);
+  const points = shown.map(([c, value]) => `${c},${(base - (value / top) * graph.height).toFixed(1)}`);
   if (points.length < 2) return;
-  const [first] = [...columns.keys()], last = [...columns.keys()].at(-1);
+  const [first] = shown[0], [last] = shown.at(-1)!;
   return { top: top / 1.1, line: "M" + points.join("L"), area: `M${first},${base}L${points.join("L")}L${last},${base}Z` };
 }
 
@@ -30,6 +31,7 @@ export function Timeline({ asset }: { asset: Asset }) {
   const events = useEvents();
   const now = useNow();
   const at = useUi(u => u.at);
+  const following = useUi(u => u.follow === asset.id);
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
   const [range, setRange] = useState<keyof typeof ranges>("Run");
@@ -64,6 +66,7 @@ export function Timeline({ asset }: { asset: Asset }) {
         {at === undefined
           ? <b>{asset.name} since {clock(start)}</b>
           : <><b>{clock(at)}</b><span>{span(now - at)} ago</span><button className="text-button" onClick={() => useUi.setState({ at: undefined })}>Back to live</button></>}
+        {following && <button className="text-button" onClick={() => useUi.setState({ follow: undefined })}>Stop following</button>}
         <div className="ranges" role="group" aria-label="Time range">
           {(Object.keys(ranges) as (keyof typeof ranges)[]).map(r => <button key={r} aria-pressed={r === range} onClick={() => setRange(r)}>{r}</button>)}
         </div>

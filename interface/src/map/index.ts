@@ -1,4 +1,4 @@
-import { setWorkerUrl, type GeoJSONSource } from "maplibre-gl";
+import { setWorkerUrl, type DataDrivenPropertyValueSpecification, type ExpressionSpecification, type GeoJSONSource, type SymbolLayerSpecification } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { createViewport, type MapFeature } from "ridgeline-map";
@@ -7,14 +7,15 @@ import "ridgeline-map/style.css";
 import { desk, openTrail, report, useMotion, usePicture, useTrails, type Asset, type Fix } from "../core";
 import { clock, speed } from "../format";
 import { between, metres, type Point } from "../geo";
+import { idOf, tracksOf } from "../tracks";
 import { useUi } from "../ui";
 import { basemap, nameLayers, roadLayers } from "./basemap";
-import { assetSymbol, colors, draw, headingIcon, sightingSymbol, stopIcon, targetIcon, type Variant, everySymbol } from "./symbols";
+import { assetSymbol, colors, draw, everySymbol, featureColors, headingIcon, sightingSymbol, stopIcon, targetIcon, type Variant } from "./symbols";
 import { sampler } from "./tiles";
 
 setWorkerUrl(workerUrl);
 type Properties = { name: string; icon: string; color?: string; rotation?: number; label?: string };
-type Line = { type: "Feature"; properties: Record<string, unknown>; geometry: { type: "LineString"; coordinates: [number, number][] } | { type: "Polygon"; coordinates: number[][][] } };
+type Line = { type: "Feature"; properties: Record<string, unknown>; geometry: { type: "Point"; coordinates: number[] } | { type: "LineString"; coordinates: [number, number][] } | { type: "Polygon"; coordinates: number[][][] } };
 const at = ({ latitude, longitude }: Point): [number, number] => [longitude, latitude];
 const lineOf = (points: Point[]): Line => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: points.map(at) } });
 const label = { font: ["Archivo"], size: 12.5, color: "#f2f5f5", haloColor: "#0b0d0e", haloWidth: 1.6, anchor: "left", offset: [1.55, 0] } as const;
@@ -23,7 +24,7 @@ const quiet = { enabled: false };
 /** The space the side panels and timeline leave free, in pixels. */
 function free() {
   const { panel, selected } = useUi.getState();
-  return { left: 40 + (panel ? 280 : 0), right: selected ? 332 : 0, bottom: selected?.type === "asset" ? 116 : 0 };
+  return { left: 40 + (panel ? 280 : 0), bottom: selected?.type === "asset" ? 116 : 0 };
 }
 
 export async function openMap(container: HTMLElement) {
@@ -61,6 +62,7 @@ export async function openMap(container: HTMLElement) {
   icon("heading", headingIcon);
   icon("target", targetIcon);
   await viewport.ready;
+  if (saved) map.jumpTo(JSON.parse(saved));
 
   const styled = (extra = {}) => ({ properties }: MapFeature<Properties>) => ({
     icon: properties.icon, circleVisible: false, pickRadius: 18, selected: quiet, hover: quiet,
@@ -75,12 +77,23 @@ export async function openMap(container: HTMLElement) {
 
   // Lines that belong to the Interface sit under every symbol.
   const under = map.getStyle().layers.find(l => l.id.startsWith("rl:") && l.type !== "hillshade")?.id;
-  const sources = ["regions", "trail", "tail", "plan", "draft"] as const;
+  const sources = ["features", "regions", "trail", "tail", "plan", "draft"] as const;
   for (const id of sources)
     map.addSource(id, { type: "geojson", lineMetrics: id === "trail", tolerance: 0.2, data: { type: "FeatureCollection", features: [] } });
   const put = (id: typeof sources[number], ...features: Line[]) =>
     (map.getSource(id) as GeoJSONSource).setData({ type: "FeatureCollection", features } as GeoJSON.FeatureCollection);
   const round = { "line-cap": "round", "line-join": "round" } as const;
+  const shape = (type: string): ExpressionSpecification => ["==", ["geometry-type"], type];
+  const wide = (idle: number): DataDrivenPropertyValueSpecification<number> => ["case", ["get", "selected"], idle * 2, idle];
+  map.addLayer({ id: "feature-fill", type: "fill", source: "features", filter: shape("Polygon"), paint: { "fill-color": ["get", "color"], "fill-opacity": ["case", ["get", "selected"], 0.2, 0.09] } }, under);
+  map.addLayer({ id: "feature-line", type: "line", source: "features", layout: round, paint: { "line-color": ["get", "color"], "line-width": wide(1.5) } }, under);
+  map.addLayer({ id: "feature-reach", type: "line", source: "features", paint: { "line-width": 16, "line-opacity": 0 } }, under);
+  map.addLayer({ id: "feature-point", type: "circle", source: "features", filter: shape("Point"), paint: { "circle-color": ["get", "color"], "circle-radius": ["case", ["get", "selected"], 7, 5], "circle-stroke-color": ["case", ["get", "selected"], "#ffffff", "#0b0d0e"], "circle-stroke-width": 1.5 } }, under);
+  const named: SymbolLayerSpecification["paint"] = { "text-color": ["get", "color"], "text-halo-color": "#0b0d0e", "text-halo-width": 1.4 };
+  const name: SymbolLayerSpecification["layout"] = { "text-field": ["get", "label"], "text-font": ["Archivo"], "text-size": 12, "text-allow-overlap": true };
+  map.addLayer({ id: "feature-name", type: "symbol", source: "features", filter: shape("Polygon"), layout: name, paint: named }, under);
+  map.addLayer({ id: "feature-point-name", type: "symbol", source: "features", filter: shape("Point"), layout: { ...name, "text-anchor": "left", "text-offset": [0.9, 0] }, paint: named }, under);
+  map.addLayer({ id: "feature-line-name", type: "symbol", source: "features", filter: shape("LineString"), layout: { ...name, "symbol-placement": "line-center", "text-rotation-alignment": "viewport", "text-max-angle": 180, "text-anchor": "right", "text-offset": [-0.8, 0] }, paint: named }, under);
   map.addLayer({ id: "region-fill", type: "fill", source: "regions", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.1 } }, under);
   map.addLayer({ id: "region-line", type: "line", source: "regions", paint: { "line-color": ["get", "color"], "line-opacity": 0.7, "line-width": 1 } }, under);
   map.addLayer({ id: "trail-case", type: "line", source: "trail", layout: round, paint: { "line-color": "#07090a", "line-width": 5.5, "line-opacity": 0.55 } }, under);
@@ -154,7 +167,7 @@ export async function openMap(container: HTMLElement) {
         if (trail?.length) put("tail", lineOf([trail.at(-2) ?? position, position]));
         route(asset, position);
       }
-      if (follow === asset.id && !map.isZooming() && !map.isRotating()) look(position, 0);
+      if (follow === asset.id && !map.isZooming() && !map.isRotating()) gliding = chase(position) || gliding;
     }
     assets.set(features);
     headings.set(ticks);
@@ -203,32 +216,55 @@ export async function openMap(container: HTMLElement) {
     map.getCanvas().style.cursor = picking ? "crosshair" : "";
 
     const visible = useUi.getState().layers.sightings ? seen : [];
+    const marked = selected?.type === "track" ? tracksOf(seen).find(t => t.id === selected.id)?.from.map(idOf) ?? [] : [selected?.id];
     sightings.set(visible.map(sighting => {
-      const { sourceId, thread, location } = sighting.measurement;
-      const id = sourceId + "." + thread;
+      const { location } = sighting.measurement;
+      const id = idOf(sighting);
       const ring = sighting.region.outline.coordinates[0] as [number, number][];
       const middle = location.form === "point" ? at(location.position)
         : ring.reduce(([x, y], [lng, lat]) => [x + lng / ring.length, y + lat / ring.length] as [number, number], [0, 0] as [number, number]);
       return {
         type: "Feature", id, geometry: { type: "Point", coordinates: middle },
-        properties: { name: id, icon: symbol(sightingSymbol(sighting).sidc, selected?.id === id ? "selected" : "plain", 17) },
+        properties: { name: id, icon: symbol(sightingSymbol(sighting).sidc, marked.includes(id) ? "selected" : "plain", 17) },
       };
     }));
+    put("features", ...(useUi.getState().layers.features ? usePicture.getState().features : []).map((f): Line => ({
+      type: "Feature", properties: { id: f.id, label: f.label, color: featureColors[f.colour], selected: selected?.type === "feature" && selected.id === f.id },
+      geometry: f.geometry as Line["geometry"],
+    })));
     put("regions", ...visible.map((s): Line => ({ type: "Feature", properties: { color: colors[sightingSymbol(s).affiliation] }, geometry: s.region.outline as Extract<Line["geometry"], { type: "Polygon" }> })));
     frame ||= requestAnimationFrame(paint);
   }
 
+  // The map's middle is the middle of what the sidebar and timeline leave free, so zooming and tilting turn around what you see.
   function look(position: Point, duration = 600, zoom = map.getZoom()) {
-    const { left, right, bottom } = free();
-    map.easeTo({ center: at(position), zoom, offset: [(left - right) / 2, -bottom / 2], duration, essential: true });
+    map.easeTo({ center: at(position), zoom, padding: free(), duration, essential: true });
+  }
+  /** Moves part of the way to a followed Asset. Says whether there is still a way to go. */
+  function chase(position: Point) {
+    const center = map.getCenter(), padding = map.getPadding(), wanted = free();
+    const { x, y } = map.project(at(position)), middle = map.project(center);
+    const step = (from: number, to: number) => from + (to - from) * 0.3;
+    map.jumpTo({
+      center: [step(center.lng, position.longitude), step(center.lat, position.latitude)],
+      padding: { left: step(padding.left ?? 0, wanted.left), bottom: step(padding.bottom ?? 0, wanted.bottom) },
+    });
+    return Math.hypot(x - middle.x, y - middle.y) > 1;
+  }
+  function zoom(by: number) {
+    const { left, bottom } = free(), { clientWidth, clientHeight } = container;
+    const around = useUi.getState().follow ? undefined : map.unproject([(left + clientWidth) / 2, (clientHeight - bottom) / 2]);
+    map.easeTo({ zoom: Math.round(map.getZoom()) + by, around, duration: 300 });
   }
   function frameAll() {
     const points = Object.values(useMotion.getState()).map(m => m.last);
     if (!points.length) return;
     const lng = points.map(p => p.longitude), lat = points.map(p => p.latitude);
-    const { left, right, bottom } = free();
+    const { left, bottom } = free();
+    const { clientWidth, clientHeight } = container;
+    map.jumpTo({ center: map.unproject([clientWidth / 2, clientHeight / 2]), padding: { top: 0, right: 0, left: 0, bottom: 0 } });
     const camera = map.cameraForBounds([[Math.min(...lng), Math.min(...lat)], [Math.max(...lng), Math.max(...lat)]],
-      { padding: { left: left + 90, right: right + 110, top: 130, bottom: bottom + 110 }, maxZoom: 15, bearing: 0 });
+      { padding: { left: left + 90, right: 110, top: 130, bottom: bottom + 110 }, maxZoom: 15, bearing: 0 });
     if (camera) map.easeTo({ ...camera, pitch: 0, bearing: 0, duration: saved ? 700 : 0 });
   }
 
@@ -250,15 +286,21 @@ export async function openMap(container: HTMLElement) {
   useTrails.subscribe(selection);
   usePicture.subscribe((now, old) => {
     if (now.run !== old.run) shown.clear();
-    if (now.assets !== old.assets || now.tasks !== old.tasks || now.sightings !== old.sightings) selection();
+    if (now.assets !== old.assets || now.tasks !== old.tasks || now.sightings !== old.sightings || now.features !== old.features) selection();
   });
   useUi.subscribe((now, old) => {
     if (now.layers !== old.layers) show();
+    if (now.follow !== old.follow) {
+      // While following, the wheel zooms on the Asset. Zooming on the pointer would drag the map off it and snap back.
+      map.scrollZoom.disable();
+      map.scrollZoom.enable(now.follow ? { around: "center" } : undefined);
+      moved();
+    }
     if (now.selected !== old.selected || now.at !== old.at || now.draft !== old.draft || now.picking !== old.picking || now.layers !== old.layers) selection();
   });
   map.on("moveend", () => {
     const { lng, lat } = map.getCenter();
-    localStorage.setItem("atlas-camera", JSON.stringify({ center: [lng, lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() }));
+    localStorage.setItem("atlas-camera", JSON.stringify({ center: [lng, lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), padding: map.getPadding() }));
   });
   map.on("dragstart", () => useUi.setState({ follow: undefined }));
 
@@ -290,7 +332,9 @@ export async function openMap(container: HTMLElement) {
     const [hit] = features;
     if (hit) return select({ type: viewport.getGroupName(hit.id) === "sightings" ? "sighting" : "asset", id: hit.id });
     const fix = onTrail({ point, lngLat });
-    if (fix) useUi.setState({ at: fix.time });
+    if (fix) return useUi.setState({ at: fix.time });
+    const [shape] = map.queryRenderedFeatures([point.x, point.y], { layers: ["feature-point", "feature-name", "feature-point-name", "feature-line-name", "feature-reach"] });
+    select(shape && { type: "feature", id: shape.properties.id });
   });
   viewport.on("doubleclick", ({ features: [hit] }) => {
     const position = hit && where(hit.id, performance.now());
@@ -301,7 +345,7 @@ export async function openMap(container: HTMLElement) {
     useUi.setState({ menu: { x: originalEvent.clientX, y: originalEvent.clientY, latitude: lngLat.lat, longitude: lngLat.lng } });
   });
 
-  return { map, look, frameAll };
+  return { map, look, zoom, frameAll };
 }
 export type MapView = Awaited<ReturnType<typeof openMap>>;
 

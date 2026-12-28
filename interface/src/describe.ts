@@ -23,6 +23,7 @@ export function describe(event: Event, name: (id?: string) => string): { text: s
     case "connected": return { text: event.actor.name + " connected" };
     case "disconnected": return { text: event.session.name + " disconnected", tone: event.session.kind === "gateway" ? "bad" : undefined };
     case "health": return event.health === "healthy" ? undefined : { text: name(event.source) + " is " + event.health, tone: "warn" };
+    case "featureCreated": return "actor" in event ? { text: `${event.feature.label} drawn by ${event.actor.name}` } : undefined;
     case "fileUploaded": return { text: event.object.name + " uploaded" };
   }
 }

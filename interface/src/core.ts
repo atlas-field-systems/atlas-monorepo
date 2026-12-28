@@ -8,6 +8,7 @@ export type Asset = Api["AssetRecord"];
 export type Task = Api["TaskRecord"];
 export type Gateway = Api["GatewayRecord"];
 export type Sighting = Api["Sighting"];
+export type Feature = Extract<Api["FeatureRecord"], { attribution: unknown; geometry: unknown }>;
 export type Event = Api["ActivityEvent"];
 
 function device() {
@@ -30,11 +31,11 @@ export const desk = await join();
 
 type Picture = {
   run: string; status: Status; staleSince?: number;
-  assets: Asset[]; tasks: Task[]; gateways: Gateway[]; sightings: Sighting[];
+  assets: Asset[]; tasks: Task[]; gateways: Gateway[]; sightings: Sighting[]; features: Feature[];
 };
 function read(): Picture {
-  const { assets, tasks = [], gateways, observations = [] } = desk.picture();
-  return { run: desk.run, status: desk.status(), assets, tasks, gateways, sightings: observations };
+  const { assets, tasks = [], gateways, observations = [], features = [] } = desk.picture();
+  return { run: desk.run, status: desk.status(), assets, tasks, gateways, sightings: observations, features: features.filter((f): f is Feature => "geometry" in f && "attribution" in f) };
 }
 export const usePicture = create<Picture>(read);
 export const useAsset = (id?: string) => usePicture(p => p.assets.find(a => a.id === id));
@@ -137,7 +138,7 @@ setInterval(() => {
     opened.clear();
     reopen.forEach(openTrail);
   }
-  for (const key of ["assets", "tasks", "gateways", "sightings"] as const)
+  for (const key of ["assets", "tasks", "gateways", "sightings", "features"] as const)
     if (same<unknown>(old[key], next[key])) (next[key] as unknown[]) = old[key];
   next.staleSince = next.status === "live" ? undefined : old.staleSince ?? Date.now();
   if (next.assets !== old.assets) track(next.assets);

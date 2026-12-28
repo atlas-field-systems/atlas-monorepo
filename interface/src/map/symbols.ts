@@ -7,6 +7,9 @@ export const colors: Record<Affiliation, string> = {
   friendly: "#80e0ff", hostile: "#ff8080", neutral: "#aaffaa", unknown: "#ffff80", suspect: "#ffbc01",
 };
 
+/** The six colours Core allows on a Geo feature, tuned for the dark map. */
+export const featureColors = { red: "#ff8274", orange: "#f59a52", yellow: "#e9d264", green: "#7fd29a", blue: "#7ea9ff", purple: "#bf9bff" } as const;
+
 // Symbol set and entity from MIL-STD-2525D.
 const assetEntity: Record<Asset["description"]["type"], [string, string]> = {
   rover: ["10", "121900"], quadcopter: ["01", "110400"], "fixed-wing": ["01", "110300"], sensor: ["15", "220100"],

@@ -7,21 +7,15 @@ import { useUi } from "./ui";
 export function MapMenu({ view }: { view: MapView }) {
   const menu = useUi(u => u.menu)!;
   const selected = useAsset(useUi(u => u.selected?.id));
-  const assets = usePicture(p => p.assets);
   const live = usePicture(p => p.status === "live");
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => box.current!.querySelector("button")?.focus(), [menu]);
   const { latitude, longitude } = menu;
   const close = () => useUi.setState({ menu: undefined });
-  const send = (assetId: string) => {
-    useUi.getState().select({ type: "asset", id: assetId });
-    useUi.setState({ draft: { assetId, latitude, longitude } });
-  };
-  const movable = (a: typeof assets[number]) => (a.description.commands as string[]).includes("move-to");
-  const others = assets.filter(a => a.id !== selected?.id && movable(a) && a.contact.status === "yes");
+  const send = (assetId: string) => useUi.setState({ draft: { assetId, latitude, longitude } });
+  // Actions belong to the selection. Without one, only the general map tools show.
   const items: [string, () => void, boolean?][] = [];
-  if (selected && movable(selected)) items.push([`Move ${selected.name} here`, () => send(selected.id), !live]);
-  else for (const asset of others) items.push([`Move ${asset.name} here`, () => send(asset.id), !live]);
+  if (selected && (selected.description.commands as string[]).includes("move-to")) items.push([`Move ${selected.name} here`, () => send(selected.id), !live]);
   return (
     <div className="menu" role="menu" ref={box}
       style={{ left: Math.min(menu.x, innerWidth - 220), top: Math.min(menu.y, innerHeight - 40 - 30 * (items.length + 3)) }}

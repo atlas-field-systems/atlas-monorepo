@@ -199,18 +199,23 @@ const overlook = [35.903831, -81.904757];
 const tableRock = [35.89096, -81.882886];
 const trailhead = roads.tableRock.at(-1);
 const rover = { type: "rover", reports: ["position", "battery", "setting"], commands: ["move-to", "return-home"], settings: ["pause"], limits: {} };
-const sightVehicle = route(roads.tableRock, false);
-let seen = roads.tableRock[0];
+const sightVehicle = route(roads.tableRock, false, 70);
+let seen = roads.tableRock[70];
 
 const fleet = {
   Scout: { description: rover, own: route(roads.rim, false, 40), home: roads.rim[40], speed: 7, charge: 91, drain: 1 / 160 },
   Mule: { description: rover, home: trailhead, speed: 5, charge: 100, drain: 1 / 400 },
   Pilot: {
     description: {
-      type: "quadcopter", reports: ["position", "battery", "camera", "setting"], commands: ["move-to", "takeoff", "return-home", "land"],
+      type: "quadcopter", reports: ["position", "battery", "camera", "setting", "observation"], commands: ["move-to", "takeoff", "return-home", "land"],
       settings: ["pause"], limits: { maxAltitude: 1900 },
     },
     own: route(circle(tableRock, 520), true), home: trailhead, speed: 11, altitude: 1390, charge: 68, drain: 1 / 45,
+    // Sees the same pickup as Lookout whenever it is within reach, a little off to one side.
+    sight: ({ position, due }) => metres(position, seen) < 2500 && due("vehicle", 5000) ? [{
+      thread: 1, sensor: "camera", classification: { kind: "vehicle", affiliation: "unknown" }, confidence: 0.71,
+      location: { form: "point", position: { latitude: seen[0] + 1e-4, longitude: seen[1] - 1e-4 }, uncertainty: { latitudeError: 22, longitudeError: 22 } },
+    }] : [],
     camera: ({ position }) => ({ orientation: { bearing: round(bearing(position, tableRock), 1) % 360, elevation: -24 }, horizontalFov: 62, verticalFov: 40 }),
   },
   Osprey: {

@@ -5,14 +5,14 @@ Watch the field, direct Assets and explore on one continuous map. With Core runn
 ## Joining a Run in progress
 
 1. Open Atlas and sign in. A rover is already partway around its course. The map shows its latest Position and the rest of the field.
-2. Select the rover on the map or in **Assets**. The sidebar opens its details. The map highlights the rover and draws its trail from the start of the Run, including the stretch you missed.
+2. Select the rover in **Assets**. Its details slide over the list, in the same space. The map highlights the rover and draws its trail from the start of the Run, including the stretch you missed.
 3. Pick a point on the trail. Inspect the rover's state and the Task it was running at that instant. The whole map stays live, including the rover.
 4. Pull the rover panel out and select a drone. The sidebar now follows the drone while the rover panel keeps updating. Selecting either Asset leaves the map where you put it. Choose **Follow** to keep a moving Asset centered.
-5. Right-click a destination, choose **Move here**, review the height and confirm. The new Task appears as pending in the wanted queue. Another operator can open the activity entry to see who sent it and where the drone is going.
+5. With the drone selected, right-click a destination, choose **Move here**, review the height and confirm. The new Task appears as pending in the wanted queue. Another operator can open the activity entry to see who sent it and where the drone is going.
 
 ## The workspace
 
-A narrow icon strip opens one sidebar beside the map. Use [Anduril Lattice](https://www.anduril.com/news/anduril-s-lattice-showcased-in-u-s-central-command-s-desert-guardian-1-0) as a visual reference for compact dark panels, dense information and restrained color.
+A narrow icon strip opens one sidebar on the left of the map. It has a menu for Assets, Observations, Tracks, Geo features, Activity, Gateways and the map itself. Opening something in a menu slides it over the list. Selecting on the map highlights it and follows along in the sidebar only when its menu or another item is open. Use [Anduril Lattice](https://www.anduril.com/news/anduril-s-lattice-showcased-in-u-s-central-command-s-desert-guardian-1-0) as a visual reference for compact dark panels, dense information and restrained color.
 
 The workspace owns one active selection. Every sidebar panel can be pulled out, moved, resized, floated or docked to a screen edge. Each feature decides whether multiple copies make sense. Two Assets lists can have different filters. Settings needs one panel.
 
@@ -41,7 +41,7 @@ Local presentation preferences change how values appear while preserving [Protoc
 
 Press **Ctrl+K** or **Cmd+K** to find Assets or locations, open panels and run actions. Each built-in feature supplies its panels, map content and responses to selection. It defines each action once. Menus, shortcuts and the command palette use the same availability rules and behavior.
 
-Right-click always offers general map tools, even with an Asset selected. Selection adds relevant actions. The exact menu items are still open.
+Right-click always offers general map tools, even with an Asset selected. Selection adds relevant actions. With nothing selected, only the general tools show. The exact menu items are still open.
 
 | Selection | Map actions |
 | --- | --- |

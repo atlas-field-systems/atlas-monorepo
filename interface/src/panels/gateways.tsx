@@ -26,7 +26,7 @@ export function Gateways() {
                 {link && Object.values(link.diagnostics).map(d => <div key={d.description}><dt>{d.description}</dt><dd>{String(d.value)} {d.unit}</dd></div>)}
               </dl>
               {own.map(asset => (
-                <button className="row link-row" key={asset.id} onClick={() => useUi.getState().select({ type: "asset", id: asset.id })}>
+                <button className="row link-row" key={asset.id} onClick={() => useUi.getState().select({ type: "asset", id: asset.id }, true)}>
                   <img src={symbolUrl(assetSymbol(asset).sidc)} alt="" />
                   <b>{asset.name}</b>
                   <span className="end" data-tone={asset.contact.status === "no" ? "bad" : undefined}>{asset.contact.status === "no" ? "No contact" : "In contact"}</span>
