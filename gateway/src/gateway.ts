@@ -243,5 +243,6 @@ export async function start(url: string, name: string, link: Fieldlink, dir: str
     },
   };
   await link.start(gateway);
+  admin.started();
   await stopped;
 }

@@ -49,14 +49,13 @@ export function management(
     await send({ type: "managementResult", requestId: randomUUID(), managementId, outcome });
   }
 
-  const restarts = pending ?? [];
-  let waiting = [...restarts];
+  let waiting = pending ? [pending] : [];
   async function confirm() {
     if (!healthy || client.status() !== "live") return;
     for (const id of waiting.splice(0)) {
       await result(id, { status: "succeeded" });
-      if (restarts.includes(id)) {
-        restarts.splice(restarts.indexOf(id), 1);
+      if (pending === id) {
+        pending = undefined;
         control.persist();
       }
     }
@@ -96,17 +95,15 @@ export function management(
     await result(managementId, { status: "succeeded", value });
   }
 
-  // The first Gateway restart takes the connection down. Save every ID
-  // received before that happens so the returning instance can answer them all.
-  let serial = Promise.resolve();
-  let stopping = false;
+  // Core can relay requests as soon as it sees the connection.
+  let started!: () => void;
+  let serial = new Promise<void>(resolve => { started = resolve; });
   client.watchManagement(message => {
     const { action, managementId } = message;
     if (action.type === "restart" && action.target === "gateway") {
-      restarts.push(managementId);
+      if (pending) return; // One outcome closes all outstanding Gateway restarts.
+      pending = managementId;
       control.persist();
-      if (stopping) return;
-      stopping = true;
     }
     const run = client.run;
     serial = serial.then(async () => {
@@ -118,12 +115,12 @@ export function management(
 
   schedule();
   return {
-    pending: () => restarts.length ? restarts : undefined,
+    started,
+    pending: () => pending,
     async online(newRun: boolean) {
       if (newRun) {
-        restarts.length = 0;
+        pending = undefined;
         waiting = [];
-        stopping = false;
       }
       await publish();
       await confirm();

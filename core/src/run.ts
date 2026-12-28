@@ -1129,7 +1129,15 @@ export function openRun(
             return refuse("Expected a confirmed value matching the setting");
         } else if ("value" in outcome) return refuse("Restart has no setting value");
       }
-      append({ ...pending, outcome, source: actor.id, decidedAt: now() });
+      // Core may have accepted another restart just before the old connection closed.
+      const restart = pending.action.type === "restart" && pending.action.target === "gateway";
+      const decidedAt = now();
+      const answered = restart
+        ? [...pendingManagement.values()].filter(
+            (r) => r.gatewayId === actor.id && r.action.type === "restart" && r.action.target === "gateway",
+          )
+        : [pending];
+      for (const request of answered) append({ ...request, outcome, source: actor.id, decidedAt });
       publish({ gateways: "value" in outcome ? [gateway] : [], assets: [] });
       return { type: "accepted", requestId };
     }

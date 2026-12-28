@@ -336,6 +336,33 @@ for (const mode of ["open", "normal"]) {
   });
 }
 
+test("One Gateway restart answers all its pending restarts and no other requests", async (t) => {
+  const f = fixture(t);
+  const { url } = await f.start();
+  const admin = await connect(url, desk);
+  const gateway = await connect(url, north);
+  const south = await connect(url, { kind: "gateway", name: "South" });
+  for (const client of [admin, gateway, south]) t.after(client.close);
+  const other = await admin.request({ ...manage(restartGateway), gatewayId: "G2" });
+  const link = await relay(admin, gateway, { type: "restart", target: "fieldlink" });
+  for (const outcome of [{ status: "succeeded" }, { status: "failed", reason: "Startup failed" }]) {
+    const first = await relay(admin, gateway, restartGateway);
+    const second = await relay(admin, gateway, restartGateway);
+    assert.equal((await gateway.request(result(first, outcome))).type, "accepted");
+    assert.equal((await gateway.request(result(second, outcome))).type, "refused");
+    const events = await admin.activity();
+    for (const id of [first, second]) {
+      assert.deepEqual(
+        events.filter((e) => e.managementId === id).map((e) => e.outcome),
+        [{ status: "relayed" }, outcome],
+      );
+    }
+  }
+  assert.equal((await gateway.request(result(link, { status: "succeeded" }))).type, "accepted");
+  const answer = result(other.managementId, { status: "succeeded" });
+  assert.equal((await south.request(answer)).type, "accepted");
+});
+
 test("Disconnect closes edits and Fieldlink restarts and Core refuses new offline requests", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const frames = capture(t);
