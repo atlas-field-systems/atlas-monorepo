@@ -35,7 +35,7 @@ export function launchFrom(t, address, ...args) {
       const { value, done } = await output.next();
       if (done) break;
       const record = JSON.parse(value);
-      if (events.includes(record.event)) return record;
+      if (events.some(e => typeof e === "function" ? e(record) : e === record.event)) return record;
     }
     throw Error(`Exited before ${events}`);
   }
@@ -84,4 +84,17 @@ export async function field(t, { start = true } = {}) {
   }
   const gateway = start ? await startGateway() : undefined;
   return { data, gateway, desk, dir, file, trust, startGateway };
+}
+
+export function untilAsset(client, id, matches) {
+  const current = client.asset(id);
+  if (current && matches(current)) return Promise.resolve(current);
+  return new Promise(resolve => {
+    const stop = client.watchAsset(id, asset => {
+      if (matches(asset)) {
+        stop();
+        resolve(asset);
+      }
+    });
+  });
 }

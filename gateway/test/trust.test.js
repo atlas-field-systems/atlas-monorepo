@@ -62,7 +62,7 @@ test("A second name and address cannot take over a live local ID", async t => {
   const other = () => launchFrom(t, "127.0.0.2", "dist/rover/index.js", "--file", file, "--name", "Robin");
   const copy = other();
   await refused(copy, /already connected/);
-  assert.match((await gateway.wait("refused")).reason, /already connected/);
+  await gateway.wait(row => row.reason?.includes("already connected"));
   first.child.stdin.write("step");
   await gateway.wait("forwarded");
   assert.deepEqual(east.picture().assets.map(a => a.name), ["Scout"]);
@@ -99,7 +99,7 @@ test("A rejected declaration reaches its rover and leaves Scout driving", async 
   issue(trust, visitor, "guest");
   const bad = launch(t, "test/visitor.js", visitor, "unknown");
   await refused(bad, /depth/);
-  assert.equal((await gateway.wait("refused")).reason, bad.log.at(-1).reason);
+  await gateway.wait(row => row.reason === bad.log.at(-1).reason);
   scout.child.stdin.write("step");
   await gateway.wait("forwarded");
   assert.equal((await east.trail("A1")).points.length, 2);
@@ -110,7 +110,7 @@ test("A rover dropping before its declaration frees its connection for a new att
   const { file, gateway } = await field(t);
   const dropped = launch(t, "test/visitor.js", file, "drop");
   assert.equal((await dropped.closed)[0], 0);
-  assert.match((await gateway.wait("refused")).reason, /before.*declaration/);
+  await gateway.wait(row => /before.*declaration/.test(row.reason));
   const rover = launch(t, "dist/rover/index.js", "--file", file);
   assert.equal((await rover.wait("assigned")).assetId, "A1");
 });

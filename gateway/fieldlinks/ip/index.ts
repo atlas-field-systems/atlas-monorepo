@@ -24,7 +24,15 @@ async function serve(socket: TLSSocket, localId: string, gateway: Gateway) {
   const assignment = await gateway.register(localId, asset);
   await gateway.contact(localId, "yes");
   socket.write(JSON.stringify(assignment) + "\n");
-  for await (const line of lines) await gateway.report(localId, JSON.parse(line));
+  try {
+    for await (const line of lines) {
+      const message = JSON.parse(line);
+      if ("availableCommands" in message) await gateway.availability(localId, message.availableCommands);
+      else await gateway.report(localId, message);
+    }
+  } finally {
+    await gateway.contact(localId, "no");
+  }
 }
 
 const ip: FieldlinkFactory = ({ trust }) => {

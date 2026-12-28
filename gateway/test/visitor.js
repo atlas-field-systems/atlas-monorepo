@@ -1,6 +1,12 @@
 import { join } from "@atlas-field-systems/gateway/ip/asset";
 
 const [, , file, action] = process.argv;
+const description = { type: "rover", reports: ["position"], commands: [], settings: [], limits: {} };
+if (action === "submarine") description.type = action;
+else if (action === "dive") description.commands.push(action);
+else if (action === "zoom") description.settings.push(action);
+else if (action === "maxDepth") description.limits.maxDepth = 10;
+else description.reports.push("depth");
 try {
   await join(file, {
     get name() {
@@ -8,7 +14,7 @@ try {
       if (action === "drop") process.exit(0);
       return "Visitor";
     },
-    description: { type: "rover", reports: ["position", "depth"], commands: [], settings: [], limits: {} },
+    description,
     availableCommands: [],
   });
 } catch (error) {

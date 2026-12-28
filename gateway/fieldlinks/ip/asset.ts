@@ -38,8 +38,19 @@ export async function join(file: string | undefined, asset: Declaration): Promis
   if (reply.refused) throw Error(reply.refused);
   return {
     assignment: reply,
+    availability(availableCommands) {
+      socket.write(JSON.stringify({ availableCommands }) + "\n");
+    },
     report(report) {
       socket.write(JSON.stringify(report) + "\n");
     },
+  };
+}
+
+// The base elevation is in metres above the Protocol height reference.
+export function fromLocalFix(fix: { latE7: number; lonE7: number; upCm: number; timeMs: number }, base: number) {
+  return {
+    report: "position" as const, measuredAt: new Date(fix.timeMs).toISOString(),
+    position: { latitude: fix.latE7 / 1e7, longitude: fix.lonE7 / 1e7, altitude: base + fix.upCm / 100 },
   };
 }

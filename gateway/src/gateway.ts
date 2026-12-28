@@ -14,7 +14,14 @@ export async function start(url: string, name: string, link: Fieldlink) {
       if (reply.type === "refused") throw Error(reply.reason);
       if (!("assetId" in reply)) throw Error("Missing Asset ID");
       assets.set(localId, reply.assetId);
+      if (assetId) await this.availability(localId, asset.availableCommands);
       return { run: client.run, assetId: reply.assetId, lastThread: reply.lastThread };
+    },
+    async availability(localId, availableCommands) {
+      const reply = await client.request({
+        type: "availability", requestId: randomUUID(), assetId: assets.get(localId)!, availableCommands,
+      });
+      if (reply.type === "refused") throw Error(reply.reason);
     },
     async contact(localId, status) {
       const reply = await client.request({

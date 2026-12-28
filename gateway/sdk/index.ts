@@ -9,6 +9,7 @@ export type Report = {
 
 export interface Gateway {
   register(localId: string, asset: Declaration): Promise<Assignment>;
+  availability(localId: string, availableCommands: Availability): Promise<void>;
   contact(localId: string, status: Exclude<Contact["status"], "unknown">): Promise<void>;
   report(localId: string, report: Report): Promise<void>;
 }
@@ -21,5 +22,6 @@ export interface Fieldlink {
 
 export interface AssetEnd {
   assignment: Assignment;
+  availability(availableCommands: Availability): void;
   report(report: Report): void;
 }
