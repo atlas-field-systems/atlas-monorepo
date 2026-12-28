@@ -44,7 +44,7 @@ async function run(config: Settings, dir?: string, ready?: (reason?: string) => 
 }
 
 async function command() {
-  await loadFieldlinks();
+  if (["setup", "start", "serve"].includes(process.argv[2])) await loadFieldlinks();
   const optionFlags = Object.fromEntries(Array.from(links.values()).flatMap(link =>
     link.options.map(({ name }) => [name, { type: "string" as const }])
   ));

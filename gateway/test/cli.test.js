@@ -473,3 +473,34 @@ test("An installed Cable runs beside IP, takes remote actions and survives a CLI
   await run(["stop", "North"]);
   await run(["stop", "South"]);
 });
+
+test("A bad Fieldlink cannot replace Cable or stop IP from running", { timeout: 30000 }, async t => {
+  const { root, home, run } = install(t);
+  const f = await saved(t);
+  const pack = folder => execFileSync("npm", ["pack", folder, "--silent", "--pack-destination", root],
+    { encoding: "utf8" }).trim();
+  const flags = ["--open", "--core", f.url, "--ca", join(f.data, "cert")];
+  await run(["setup", "--name", "North", ...flags, "--fieldlink", "ip", "--trust", f.trust]);
+  await run(["start", "North"]);
+  const installPackage = file => run(["fieldlink", "install", file]);
+  await assert.rejects(installPackage(pack("./dist/package")), error => /not a usable Fieldlink/i.test(error.stderr));
+  await installPackage(pack("../examples/fieldlink-cable"));
+  await run(["setup", "--name", "Cable", ...flags, "--fieldlink", "cable", "--cable", root]);
+  const bad = join(root, "bad");
+  cpSync("../examples/fieldlink-cable", bad, { recursive: true });
+  const source = join(bad, "index.js");
+  const broken = 'throw Error("wrong Node version");';
+  writeFileSync(source, broken);
+  await assert.rejects(installPackage(pack(bad)), error => /not a usable Fieldlink.*wrong Node version/i.test(error.stderr));
+  writeFileSync(source, "export const type = 'cable';");
+  await assert.rejects(installPackage(pack(bad)), error => /not a usable Fieldlink/i.test(error.stderr));
+  await run(["start", "Cable"]);
+  await run(["stop", "Cable"]);
+  writeFileSync(join(home, "fieldlinks/node_modules/fieldlink-cable/index.js"), broken);
+  assert.match((await run(["help"])).stdout, /setup/);
+  assert.match((await run(["logs", "North"])).stdout, /listening/);
+  await run(["stop", "North"]);
+  await run(["start", "North"]);
+  assert.equal((await f.scout().wait("assigned")).assetId, "A1");
+  await assert.rejects(run(["start", "Cable"]), error => /cable.*wrong Node version/i.test(error.stderr));
+});
