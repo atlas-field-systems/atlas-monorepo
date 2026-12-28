@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import test from "node:test";
 import { field, issue, launch } from "./fixture.js";
@@ -40,3 +41,12 @@ test("A Gateway can start before its first rover file is made", async t => {
   const rover = launch(t, "dist/rover/index.js", "--file", first);
   assert.equal((await rover.wait("assigned")).assetId, "A1");
 });
+
+for (const scenario of ["without a router", "off the default route", "on a second network added after startup"]) {
+  test("Scout discovers North " + scenario, () => {
+    execFileSync("unshare", ["-rn", process.execPath, "test/multicast.js", scenario], {
+      env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+      stdio: "inherit",
+    });
+  });
+}

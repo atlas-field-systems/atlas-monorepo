@@ -41,7 +41,9 @@ The Fieldlink recognizes returning Assets and gives each one a stable ID unique 
 
 For a rover to use North and South, give each Gateway a private copy of the same trust file. The rover uses its one file and stays with its current Gateway until contact is lost.
 
-The rover checks the file, then asks for a Gateway by multicast once a second on its local network. It tries the replies until it verifies its own Gateway. Each end must then prove it has the same key in a TLS handshake before either sends Asset data. The rover checks a fingerprint of the ID and key for copy errors. During the handshake the Gateway uses this fingerprint to look up the key in its current trust file. The IP Fieldlink keeps addresses and keys out of Core.
+Gateways listen on every local IPv4 network. After checking its file, the rover asks on each network by multicast once a second. Both ends pick up network changes automatically and skip loopback unless a test selects it with `ATLAS_IP_INTERFACE`.
+
+The rover tries replies one at a time on the network where each arrived. It stops looking when both ends prove they have the same key in a TLS handshake, before either sends Asset data. The rover checks a fingerprint of the ID and key for copy errors. During the handshake the Gateway uses this fingerprint to look up the key in its current trust file. The IP Fieldlink keeps addresses and keys out of Core.
 
 A replacement file for the same ID takes effect on the next connection. It leaves the current connection alone. One live rover can use each local ID. The file keeps that ID across changes of address or display name. Only the Gateway maps it to Core's Asset ID.
 
