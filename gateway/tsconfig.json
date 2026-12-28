@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "types": ["node"],
+    "module": "NodeNext",
+    "target": "ES2023",
+    "rootDir": ".",
+    "outDir": "dist",
+    "declaration": true,
+    "noEmitOnError": true
+  },
+  "include": ["cli", "src", "sdk", "fieldlinks", "rover"]
+}

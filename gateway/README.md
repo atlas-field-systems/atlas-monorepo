@@ -28,3 +28,15 @@ Start with the [Atlas blueprint](../core/docs/systems.md) for how the systems wo
 | `fieldlinks/` | [Keep both ends of each Atlas-maintained Fieldlink together](docs/fieldlinks.md#one-project-per-fieldlink) |
 
 The Gateway uses the same [Atlas API](../core/docs/api.md) as other clients. Core owns shared state and the [Core side of the connection](../core/docs/gateway.md). The Gateway owns discovery and transport on its subnetwork through its Fieldlink. It relays the Asset's [Protocol capabilities](../protocol/README.md) as declared. The Asset implements them.
+
+## Repeat the first route
+
+From the repository root, run `npm ci` once with Node 24.5 or newer and OpenSSL, then run
+
+```sh
+npm --prefix gateway run exercise
+```
+
+The exercise starts Core in an open Run, a foreground Gateway and a separate Scout process. It advances Scout's one-second drive interval between checks so the second desk always joins at the second point. All connections are real. It compares both desks and the full trail with Scout's measurements before stopping the programs.
+
+Open `gateway/dist/exercise/` for the rover, Gateway and Core logs, `live.json`, the late desk's `first-picture.json`, the final `trail.json` and a single report across all three logs in `trace.json`.

@@ -1,0 +1,23 @@
+import type { Asset, AssetId, AssetReport, Availability, Contact } from "@atlas-field-systems/protocol";
+
+export type Declaration = Pick<Asset, "name" | "description"> & { availableCommands: Availability };
+export type Assignment = { run: string; assetId: AssetId; lastThread: number };
+export type Report = {
+  reportId: string;
+  measurement: Extract<AssetReport, { report: "position" }>;
+};
+
+export interface Gateway {
+  register(localId: string, asset: Declaration): Promise<Assignment>;
+  contact(localId: string, status: Exclude<Contact["status"], "unknown">): Promise<void>;
+  report(localId: string, report: Report): Promise<void>;
+}
+
+export interface Fieldlink {
+  start(gateway: Gateway): Promise<void>;
+}
+
+export interface AssetEnd {
+  assignment: Assignment;
+  report(report: Report): void;
+}
