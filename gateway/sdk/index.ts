@@ -1,4 +1,4 @@
-import type { Asset, AssetId, AssetReport, Availability, ConfirmedQueue, Contact, Task, TaskUpdate } from "@atlas-field-systems/protocol";
+import type { Asset, AssetId, Report as Measurement, Availability, ConfirmedQueue, Contact, Task, TaskUpdate } from "@atlas-field-systems/protocol";
 
 export type Declaration = Pick<Asset, "name" | "description"> & { availableCommands: Availability };
 export type Assignment = { run: string; assetId: AssetId; lastThread: number };
@@ -8,7 +8,8 @@ export type Work = {
   requestedSettings: Asset["requestedSettings"];
 };
 export type Report = { reportId: string } & (
-  | { measurement: AssetReport }
+  | { measurement: Measurement }
+  | { upload: { name: string; note?: string; bytes: Uint8Array } }
   | { queue: ConfirmedQueue }
   | { update: TaskUpdate }
 );
@@ -31,6 +32,7 @@ export interface Fieldlink {
 }
 
 export interface AssetEnd {
+  nextThread(): number;
   assignment: Assignment;
   work: AsyncIterable<Work>;
   availability(availableCommands: Availability): void;

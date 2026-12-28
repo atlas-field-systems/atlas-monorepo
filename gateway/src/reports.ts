@@ -36,6 +36,7 @@ export function storage(client: Client, dir: string) {
       unlinkSync(file);
       continue;
     }
+    if (report.upload) report.upload.bytes = Buffer.from(report.upload.bytes, "base64");
     if (!recovered.has(assetId)) recovered.set(assetId, new Set());
     recovered.get(assetId)!.add({ ...report, file, receivedAt });
   }
@@ -44,36 +45,61 @@ export function storage(client: Client, dir: string) {
 }
 
 function reports(client: Client, assetId: string, waiting: Set<Saved>, nextFile: () => string) {
+  const run = client.run;
+  let lastThread = 0;
+  function countThread(report: Report) {
+    if ("measurement" in report && report.measurement.report === "observation")
+      lastThread = Math.max(lastThread, report.measurement.thread);
+  }
+  for (const report of waiting) countThread(report);
   let fieldlinkPending = false;
+  let gatewayPending = false;
+  let uploads = Promise.resolve();
   let sending = Promise.resolve();
 
-  function schedule(send: () => Promise<void>) {
+  function schedule(send: () => Promise<void>, upload = false) {
     if (client.status() !== "live") return;
-    sending = sending.then(send).catch(error => {
+    const next = (upload ? uploads : sending).then(send).catch(error => {
       if (!(error instanceof TransportError)) throw error;
+      // HTTPS can break while the live connection stays up.
+      if (upload && client.status() === "live") setTimeout(() => schedule(send, true), 1000);
     });
-    return sending;
+    if (upload) uploads = next;
+    else sending = next;
+    return next;
   }
 
-  async function backlog(gatewayPending: boolean) {
+  async function backlog(pending: boolean) {
+    gatewayPending = pending;
     const flags = { assetId, gatewayPending, fieldlinkPending };
     const reply = await client.request({ type: "backlog", requestId: randomUUID(), ...flags });
     if (reply.type === "refused") throw Error(reply.reason);
     console.log(JSON.stringify({ event: "backlog", at: new Date().toISOString(), ...flags }));
   }
 
-  async function forward(report: Saved) {
-    const { reportId, receivedAt } = report;
-    const forwardedAt = new Date().toISOString();
-    const base = { requestId: randomUUID(), assetId, reportId };
-    const reply = await client.request("queue" in report
+  function send(report: Saved) {
+    const requestId = randomUUID();
+    if ("upload" in report) {
+      const { bytes, ...metadata } = report.upload;
+      return client.upload({ ...metadata, assetId, requestId }, bytes);
+    }
+    const base = { requestId, assetId, reportId: report.reportId };
+    return client.request("queue" in report
       ? { ...base, type: "queue", queue: report.queue }
       : "update" in report
         ? { ...base, type: "task", update: report.update }
-        : { ...base, type: "report", measurement: report.measurement }).catch(error => {
-          if (error instanceof ValidationError) return { type: "invalid" as const, reason: error.message };
-          throw error;
-        });
+        : { ...base, type: "report", measurement: report.measurement });
+  }
+
+  async function forward(report: Saved) {
+    if (run !== client.run || !waiting.has(report)) return;
+    const { reportId, receivedAt } = report;
+    const forwardedAt = new Date().toISOString();
+    const reply = await send(report).catch(error => {
+      if (error instanceof ValidationError) return { type: "invalid" as const, reason: error.message };
+      throw error;
+    });
+    if (client.run !== run) return;
     unlinkSync(report.file);
     waiting.delete(report);
     const trace = { receivedAt, forwardedAt, assetId, reportId };
@@ -81,19 +107,26 @@ function reports(client: Client, assetId: string, waiting: Set<Saved>, nextFile:
       const source = reply.type === "invalid" ? "client" : "core";
       console.log(JSON.stringify({ event: "skipped", ...trace, source, reason: reply.reason }));
     } else {
-      console.log(JSON.stringify({ event: "measurement" in report ? "forwarded" : "confirmed", ...trace }));
+      const event = "upload" in report ? "uploaded" : "measurement" in report ? "forwarded" : "confirmed";
+      console.log(JSON.stringify({ event, ...trace }));
     }
+    if (gatewayPending && !waiting.size) await backlog(false);
   }
 
   return {
+    get lastThread() { return lastThread; },
     receive(report: Report) {
       const file = nextFile();
       const receivedAt = new Date().toISOString();
       const entry = { run: client.run, gatewayId: client.session.id, assetId, receivedAt, report };
-      save(file, entry);
+      if ("upload" in report) {
+        const bytes = Buffer.from(report.upload.bytes).toString("base64");
+        save(file, { ...entry, report: { ...report, upload: { ...report.upload, bytes } } });
+      } else save(file, entry);
       const saved = { ...report, file, receivedAt };
       waiting.add(saved);
-      schedule(() => forward(saved));
+      countThread(report);
+      schedule(() => forward(saved), "upload" in saved);
     },
     async fieldlink(pending: boolean) {
       if (fieldlinkPending === pending) return;
@@ -102,11 +135,8 @@ function reports(client: Client, assetId: string, waiting: Set<Saved>, nextFile:
     },
     resume() {
       const batch = replay(waiting);
-      return schedule(async () => {
-        await backlog(batch.length > 0);
-        for (const report of batch) await forward(report);
-        if (batch.length) await backlog(false);
-      });
+      schedule(() => backlog(batch.length > 0));
+      for (const report of batch) schedule(() => forward(report), "upload" in report);
     },
   };
 }

@@ -13,6 +13,7 @@ function refuse(reason: string, socket?: TLSSocket) {
 
 async function serve(socket: TLSSocket, localId: string, gateway: Gateway) {
   const { messages, send, close } = channel(socket);
+  const uploads = new Map<number, { chunks: Buffer[]; offset: number }>();
   const first = await messages.next();
   if (first.done) return refuse("Rover disconnected before its declaration");
   const { fieldlinkPending, previous, ...asset } = first.value;
@@ -26,8 +27,19 @@ async function serve(socket: TLSSocket, localId: string, gateway: Gateway) {
       if (socket.destroyed) break;
       if ("availableCommands" in message) await gateway.availability(localId, message.availableCommands);
       else if ("fieldlinkPending" in message) await gateway.backlog(localId, message.fieldlinkPending);
-      else {
+      else if ("chunk" in message) {
+        const file = uploads.get(message.sequence) ?? { chunks: [], offset: 0 };
+        const chunk = Buffer.from(message.chunk, "base64");
+        file.chunks.push(chunk);
+        file.offset += chunk.length;
+        uploads.set(message.sequence, file);
+        send({ more: message.sequence, offset: file.offset });
+      } else {
         const { sequence, ...report } = message;
+        if ("upload" in report) {
+          report.upload.bytes = Buffer.concat(uploads.get(sequence)?.chunks ?? []);
+          uploads.delete(sequence);
+        }
         await gateway.report(localId, report);
         send({ received: sequence });
       }

@@ -13,7 +13,7 @@ TLSSocket.prototype.emit = function (event, ...args) {
       streams.set(this, stream);
       if (!this.server) {
         const control = data => {
-          switch (data.toString()) {
+          switch (data.toString().trim()) {
             case "clear commands": this.write(JSON.stringify({ availableCommands: [] }) + "\n"); break;
             case "disconnect": this.end(); break;
             case "hold receipts":
@@ -41,6 +41,7 @@ TLSSocket.prototype.emit = function (event, ...args) {
     for (const line of lines) {
       const to = this.server ? "gateway" : "rover";
       const frame = JSON.parse(line);
+      if (frame.chunk) frame.chunk = frame.chunk.length;
       if (holdReceipts && frame.received) stream.held ??= [];
       console.log(JSON.stringify({ event: "wire", at: new Date().toISOString(), to, frame }));
     }

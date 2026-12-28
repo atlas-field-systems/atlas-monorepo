@@ -51,6 +51,8 @@ In `restart.json`, compare the two assignments for Scout. North stops, a desk qu
 
 In `switch.json`, Scout moves from North to South and back. Each switch starts a fresh queue and leaves unfinished work with the old registration. Restarting North alone keeps the current queue.
 
+Surveyor sends all five Observation location forms in `sightings.json`. In `file.json`, compare the matching file hashes, the Asset credit and the Positions recorded during the transfer.
+
 ## Prepare a rover
 
 After building, run this command from the repository root. Omit the flags to answer prompts.

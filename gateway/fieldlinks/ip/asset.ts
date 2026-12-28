@@ -32,13 +32,26 @@ async function authenticate(identity: string, psk: Buffer) {
   throw Error("Discovery stopped");
 }
 
+type Frame = Report & { sequence: number };
+
+// One chunk per round trip leaves room for measurements and heartbeats.
+function transmit(send: (message: unknown) => void, frame: Frame, offset = 0) {
+  if (!("upload" in frame)) return send(frame);
+  const { bytes, ...upload } = frame.upload;
+  const { sequence, reportId } = frame;
+  if (offset === bytes.length) return send({ sequence, reportId, upload });
+  const chunk = Buffer.from(bytes.subarray(offset, offset + 65536));
+  send({ chunk: chunk.toString("base64"), sequence });
+}
+
 export async function join(
   file: string | undefined, asset: Declaration, reassigned?: (next: Assignment) => void,
 ): Promise<AssetEnd> {
   if (!file) throw Error("Rover file required");
   const { identity, psk } = credential(readFileSync(file, "utf8"));
   let sequence = 0;
-  const pending = new Map<number, Report & { sequence: number }>();
+  let highest = 0;
+  const pending = new Map<number, Frame>();
   async function open(previous?: Assignment) {
     while (true) {
       const connection = channel(await authenticate(identity, psk));
@@ -46,9 +59,14 @@ export async function join(
       connection.send({ ...asset, fieldlinkPending, previous });
       const { value: reply } = await connection.messages.next();
       if (reply && !reply.refused) {
+        highest = Math.max(previous?.run === reply.run ? highest : 0, reply.lastThread);
         if (previous && (previous.run !== reply.run || previous.assetId !== reply.assetId)) {
           for (const [id, report] of pending) {
-            if (previous.run === reply.run && "measurement" in report) continue;
+            if (previous.run === reply.run && "upload" in report) continue;
+            if (previous.run === reply.run && "measurement" in report) {
+              if (report.measurement.report === "observation") report.measurement.sourceId = reply.assetId;
+              continue;
+            }
             pending.delete(id);
             console.log(JSON.stringify({ event: "dropped", reportId: report.reportId, reason: "Previous Asset registration" }));
           }
@@ -56,7 +74,7 @@ export async function join(
         }
         const catchingUp = new Set(pending.keys());
         if (fieldlinkPending !== (catchingUp.size > 0)) connection.send({ fieldlinkPending: catchingUp.size > 0 });
-        for (const report of replay(pending.values())) connection.send(report);
+        for (const report of replay(pending.values())) transmit(connection.send, report);
         return { ...connection, catchingUp, assignment: reply };
       }
       connection.close();
@@ -66,12 +84,15 @@ export async function join(
   }
   let session = await open();
   return {
+    nextThread() { return ++highest; },
     get assignment() { return session.assignment; },
     work: (async function* () {
       while (true) {
         const { catchingUp } = session;
         for await (const message of session.messages) {
-          if ("received" in message) {
+          if ("more" in message) {
+            transmit(session.send, pending.get(message.more)!, message.offset);
+          } else if ("received" in message) {
             pending.delete(message.received);
             if (catchingUp.delete(message.received) && !catchingUp.size)
               session.send({ fieldlinkPending: false });
@@ -85,9 +106,11 @@ export async function join(
       session.send({ availableCommands });
     },
     report(report) {
+      if ("measurement" in report && report.measurement.report === "observation")
+        highest = Math.max(highest, report.measurement.thread);
       const frame = { ...report, sequence: ++sequence };
       pending.set(sequence, frame);
-      session.send(frame);
+      transmit(session.send, frame);
     },
   };
 }

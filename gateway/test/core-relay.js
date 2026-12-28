@@ -10,8 +10,15 @@ export async function relay(t, url) {
   let intercept;
   let interrupt;
   let current;
+  let hold;
   const server = createServer(gateway => {
     if (offline) return gateway.destroy();
+    if (hold) {
+      sockets.add(gateway);
+      hold.resolve(() => gateway.destroy());
+      hold = undefined;
+      return;
+    }
     const core = connect({ host, port: Number(new URL(url).port) });
     current = gateway;
     sockets.add(gateway);
@@ -48,6 +55,10 @@ export async function relay(t, url) {
   return {
     url: "https://" + host + ":" + server.address().port,
     stop,
+    holdNextConnection() {
+      hold = Promise.withResolvers();
+      return hold.promise;
+    },
     interrupt(first) { interrupt(first); },
     loseNextReply() {
       intercept = Promise.withResolvers();

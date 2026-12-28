@@ -57,6 +57,22 @@ The Asset end holds each report in memory until the Gateway acknowledges its seq
 
 A package exports a function that takes its own options and returns a [Fieldlink](../sdk/index.ts). Its `start` method receives the Gateway's registration, contact, availability and report callbacks. Registration returns the Run, Asset ID and last Observation thread number. If Core is unavailable, the Gateway can reuse a returning rover’s assignment. For a new rover it returns no assignment yet, so the IP Fieldlink tries again. A rejected declaration still stops the rover and gives a reason. The Asset end exposes that assignment and a stream of work. The Fieldlink tells the Gateway when an Asset has a backlog and when it clears. The Gateway’s report callback finishes once the report is safely on disk. It accepts availability changes, measurements, confirmed queues and Task updates. The Gateway calls `send` with the complete queue, cancellations and requested settings on each change and each connection. On return, the Gateway sends the new available Commands to Core and keeps the original description.
 
+On a new connection the rover includes its previous assignment if it has one. When a Run changes, the Gateway calls `reset()` so the Fieldlink gets fresh declarations and discards pending deliveries from the closed Run.
+
+### Sightings and files
+
+Declare `observation` in the rover’s reports. Use `link.nextThread()` for a new sighting thread and keep its number for later sightings of the same thing. The rover counts above its own highest number and the registration reply, which includes sightings still waiting at the Gateway. Thread numbers start fresh each Run.
+
+```ts
+const thread = link.nextThread();
+link.report({ reportId, measurement: { ...sighting, sourceId: link.assignment.assetId, thread } });
+link.report({ reportId: fileId, upload: { name: "flight.bin", note: "Survey flight", bytes } });
+```
+
+Supply file content as a `Uint8Array`. The IP link sends one 64 KiB chunk per round trip so Positions and heartbeats can pass between chunks. A broken transfer starts over. The rover keeps the file until the Gateway has saved it on disk. The Gateway uploads it for that Asset separately from live reports.
+
+### Local measurements
+
 The IP Asset end can convert a local fix with `fromLocalFix`. Supply the base elevation in metres above sea level (EGM96). A reading 250 cm above a 120 m base becomes 122.5 m in Core. The rover needs no Atlas version.
 
 The full TypeScript SDK tests both ends of a Fieldlink and defines the information the Gateway and Fieldlink exchange for [registration, work and reports](gateway.md#how-a-rover-appears-in-atlas). The Gateway adds its own ID for Core. Local addresses stay on the link and in the Gateway.

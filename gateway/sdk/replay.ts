@@ -3,13 +3,17 @@ import type { Report } from "./index.js";
 function kind(report: Report) {
   if ("queue" in report) return "queue";
   if ("update" in report) return report.update.taskId;
+  if ("upload" in report) return "file";
   const { measurement } = report;
+  if (measurement.report === "observation") return "thread-" + measurement.thread;
   return measurement.report === "setting" ? measurement.setting : measurement.report;
 }
 
 function time(report: Report) {
   if ("queue" in report) return report.queue.effectiveAt;
   if ("update" in report) return report.update.eventTime;
+  if ("upload" in report) return "";
+  if (report.measurement.report === "observation") return report.measurement.observedAt;
   return report.measurement.measuredAt;
 }
 

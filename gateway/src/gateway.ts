@@ -167,12 +167,15 @@ export async function start(url: string, name: string, link: Fieldlink, instance
           if (!(error instanceof TransportError)) throw error;
         });
       if (!reply) {
-        if (known) known.availableCommands = asset.availableCommands;
-        return known?.assignment;
+        if (!known) return;
+        known.availableCommands = asset.availableCommands;
+        const lastThread = Math.max(known.assignment.lastThread, known.buffer.lastThread);
+        return { ...known.assignment, lastThread };
       }
       if (reply.type === "refused") throw Error(reply.reason);
       if (!("assetId" in reply)) throw Error("Missing Asset ID");
-      const assignment = { run: client.run, assetId: reply.assetId, lastThread: reply.lastThread };
+      const assignment = { run: client.run, assetId: reply.assetId,
+        lastThread: Math.max(reply.lastThread, known?.buffer.lastThread ?? 0) };
       if (known) {
         known.assignment = assignment;
         await this.availability(localId, asset.availableCommands);
