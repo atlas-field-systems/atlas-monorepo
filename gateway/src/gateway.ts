@@ -158,8 +158,9 @@ export async function start(url: string, name: string, link: Fieldlink, instance
   persist();
 
   await link.start({
-    async register(localId, asset) {
-      const known = assets.get(localId);
+    async register(localId, asset, last) {
+      const saved = assets.get(localId);
+      const known = last && (last.run !== run || last.assetId !== saved?.assignment.assetId) ? undefined : saved;
       const reply = await client.request(known
         ? { type: "resumeAsset", requestId: randomUUID(), assetId: known.assignment.assetId }
         : { type: "register", requestId: randomUUID(), asset }).catch(error => {
@@ -176,6 +177,7 @@ export async function start(url: string, name: string, link: Fieldlink, instance
         known.assignment = assignment;
         await this.availability(localId, asset.availableCommands);
       } else {
+        saved?.unwatch();
         remember(localId, assignment, asset.availableCommands);
         persist();
       }

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { saved } from "./saved.js";
+import { connect } from "@atlas-field-systems/client";
+import { move } from "./work.js";
 import { relay } from "./core-relay.js";
 import { issue } from "./fixture.js";
 
@@ -182,5 +184,78 @@ test("Two saved Gateways keep their own mappings across simultaneous restarts", 
     const assigned = await rovers[index].wait("assigned");
     assert.equal(assigned.assetId, "A" + (index + 1));
     assert.deepEqual(desk.gateway(state.gatewayId).assetIds, [assigned.assetId]);
+  }
+});
+
+test("Scout moves North to South and back without taking old work along", async t => {
+  const { url, dir, start, scout, trust, asset, command, desk } = await saved(t);
+  const south = { name: "South", trust: join(dir, "south.trust"), folder: join(dir, "south") };
+  copyFileSync(trust, south.trust);
+  const north = await start();
+  const rover = scout();
+  await rover.wait("assigned");
+  await north.wait("forwarded");
+  const other = await start(south);
+  const first = await command();
+  await asset(a => a.queue?.taskIds.includes(first));
+  rover.child.stdin.write("step");
+  await asset(a => a.running?.reason);
+
+  async function switchTo(from, assetId) {
+    from.child.kill("SIGKILL");
+    await from.closed;
+    const returned = await rover.wait(r => r.frame?.assetId);
+    assert.equal(returned.frame.assetId, assetId);
+    const order = await rover.wait(r => r.frame?.tasks);
+    assert.deepEqual(order.frame, { tasks: [], cancellations: [], requestedSettings: {} });
+    await asset(a => a.queue?.taskIds.length === 0, assetId);
+    const count = rover.log.filter(r => r.measurement).length;
+    rover.child.stdin.write("step");
+    const id = await command(assetId);
+    await asset(a => a.queue?.taskIds.includes(id), assetId);
+    assert.equal(rover.log.filter(r => r.measurement).length, count);
+    return id;
+  }
+
+  const second = await switchTo(north, "A2");
+  const back = await start();
+  await desk.request({ type: "setting", assetId: "A2", requestId: "pause", setting: { setting: "pause", value: true } });
+  await rover.wait("setting");
+  rover.child.stdin.write("step");
+  await rover.wait("held");
+  const third = await switchTo(other, "A3");
+  assert.equal(desk.task(first).execution.state, "running");
+  assert.equal(desk.task(second).execution.state, "queued");
+  back.child.kill("SIGKILL");
+  await back.closed;
+  await rover.wait("looking");
+  const restored = await start();
+  rover.child.stdin.write("step");
+  assert.equal((await rover.wait(r => r.frame?.assetId)).frame.assetId, "A3");
+  assert.deepEqual((await rover.wait(r => r.frame?.tasks)).frame.tasks, [{ id: third, action: move }]);
+  await asset(a => a.running?.taskId === third, "A3");
+  assert.equal(desk.picture().assets.length, 3);
+  assert.deepEqual(desk.gateway("G1").assetIds, ["A1", "A3"]);
+  assert.deepEqual(desk.gateway("G2").assetIds, ["A2"]);
+  if (process.env.ATLAS_EVIDENCE) {
+    mkdirSync(process.env.ATLAS_EVIDENCE, { recursive: true });
+    writeFileSync(join(process.env.ATLAS_EVIDENCE, "switch.json"),
+      JSON.stringify({ rover: rover.log, picture: desk.picture() }, null, 2));
+    console.log("Scout moved North to South and back as A1, A2 and A3. See switch.json");
+  }
+
+  restored.child.kill();
+  await restored.closed;
+  for (const [gatewayId, name, mine] of [["G1", "North", "A3"], ["G2", "South", "A2"]]) {
+    const view = await connect(url, { kind: "gateway", name, gatewayId, previousRun: desk.run });
+    t.after(() => view.close());
+    assert.deepEqual(view.picture().tasks.map(t => t.id), [first, second, third]);
+    assert.doesNotMatch(JSON.stringify(view.picture().tasks), /east|createdBy|attribution/);
+    const theirs = mine === "A3" ? "A2" : "A3";
+    assert.ok(view.delivery(mine));
+    assert.equal(view.delivery(theirs), undefined);
+    const reply = await view.request({ type: "report", assetId: theirs, requestId: "not-mine", reportId: "fix",
+      measurement: rover.log.find(r => r.measurement).measurement });
+    assert.equal(reply.type, "refused");
   }
 });

@@ -43,7 +43,7 @@ export async function join(
     while (true) {
       const connection = channel(await authenticate(identity, psk));
       const fieldlinkPending = pending.size > 0;
-      connection.send({ ...asset, fieldlinkPending });
+      connection.send({ ...asset, fieldlinkPending, previous });
       const { value: reply } = await connection.messages.next();
       if (reply && !reply.refused) {
         if (previous && (previous.run !== reply.run || previous.assetId !== reply.assetId)) {

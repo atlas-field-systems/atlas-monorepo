@@ -15,8 +15,8 @@ async function serve(socket: TLSSocket, localId: string, gateway: Gateway) {
   const { messages, send, close } = channel(socket);
   const first = await messages.next();
   if (first.done) return refuse("Rover disconnected before its declaration");
-  const { fieldlinkPending, ...asset } = first.value;
-  const assignment = await gateway.register(localId, asset);
+  const { fieldlinkPending, previous, ...asset } = first.value;
+  const assignment = await gateway.register(localId, asset, previous);
   if (!assignment) return close();
   await gateway.backlog(localId, fieldlinkPending);
   send(assignment);

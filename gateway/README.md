@@ -49,6 +49,8 @@ In `outage.json`, Scout drives through five seconds of silence. Compare the one-
 
 In `restart.json`, compare the two assignments for Scout. North stops, a desk queues work while it is away, and Scout returns as A1 and confirms the waiting Task.
 
+In `switch.json`, Scout moves from North to South and back. Each switch starts a fresh queue and leaves unfinished work with the old registration. Restarting North alone keeps the current queue.
+
 ## Prepare a rover
 
 After building, run this command from the repository root. Omit the flags to answer prompts.

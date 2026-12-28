@@ -39,6 +39,8 @@ The Fieldlink recognizes returning Assets and gives each one a stable ID unique 
 
 [Make one file](../README.md#prepare-a-rover) for each local ID, such as `rover-1` through `rover-20`. You can do this while the Gateway runs. The IP Fieldlink creates a random key, writes it with the ID to the rover file and adds the pair to the Gateway's private trust file. Copy only the rover file to that rover, keeping both files readable only by their owner.
 
+For a rover to use North and South, give each Gateway a private copy of the same trust file. The rover uses its one file and stays with its current Gateway until contact is lost.
+
 The rover checks the file, then asks for a Gateway by multicast once a second on its local network. It tries the replies until it verifies its own Gateway. Each end must then prove it has the same key in a TLS handshake before either sends Asset data. The rover checks a fingerprint of the ID and key for copy errors. During the handshake the Gateway uses this fingerprint to look up the key in its current trust file. The IP Fieldlink keeps addresses and keys out of Core.
 
 A replacement file for the same ID takes effect on the next connection. It leaves the current connection alone. One live rover can use each local ID. The file keeps that ID across changes of address or display name. Only the Gateway maps it to Core's Asset ID.
