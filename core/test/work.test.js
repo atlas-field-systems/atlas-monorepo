@@ -1492,6 +1492,69 @@ for (const start of [13, 13.001]) {
   });
 }
 
+async function reportWork(t, count, reports) {
+  const context = await setup(t);
+  const { desk, north, advance } = context;
+  for (let i = 0; i < count; i++) await desk.request(command({ command: "land" }));
+  advance(20000);
+  for (const report of reports) {
+    const seen = changed(desk);
+    assert.equal((await north.request(report)).type, "accepted");
+    await seen;
+  }
+  return context;
+}
+
+for (const ids of [[], ["T2", "T3"]]) {
+  const wanted = ["T1", ...ids];
+  const running = execution("T1", "running", 10);
+  for (const second of [10, 14]) {
+    const queue = confirm(ids, second);
+    for (const order of permutations([running, queue])) {
+      test(`T1 running at :10 and queue [${ids}] at :${second}, ${order[0].type} first`, async (t) => {
+        const { desk, north, open, restart } = await reportWork(t, wanted.length, order);
+        function check(client) {
+          const asset = client.asset("A1");
+          assert.deepEqual(asset.running, second === 10 ? running.update : undefined);
+          assert.deepEqual(asset.queue, second === 10 ? confirm(wanted).queue : queue.queue);
+          assert.deepEqual(asset.wantedQueue, wanted);
+          assert.equal(client.task("T1").execution.state, "running");
+        }
+        check(desk);
+        check(north);
+        assert.deepEqual(
+          north.delivery("A1").tasks.map((task) => task.id),
+          wanted,
+        );
+        await checkViews(desk, await open({ ...deskId, deviceId: "fresh" }), atSecond(14));
+        check(await restart());
+        const owner = await open({ ...northId, gatewayId: "G1" });
+        await owner.request(execution("T1", "done", 13));
+        assert.equal(owner.task("T1").execution.state, "done");
+        assert.deepEqual(owner.asset("A1").wantedQueue, ids);
+        assert.deepEqual(owner.asset("A1").queue, queue.queue);
+      });
+    }
+  }
+}
+
+for (const [action, request, wanted] of [
+  ["Cancel T3", cancel("T3"), ["T1", "T3"]],
+  ["Do it now", replace({ command: "land" }), ["T1", "T3", "T4"]],
+]) {
+  test(`${action} keeps T1 wanted after T2 finishes`, async (t) => {
+    const { desk, open, restart } = await reportWork(t, 3, [
+      execution("T1", "running", 10),
+      execution("T2", "done", 13),
+    ]);
+    assert.deepEqual(desk.asset("A1").wantedQueue, ["T1", "T3"]);
+    assert.equal((await desk.request(request)).type, "accepted");
+    assert.deepEqual(desk.asset("A1").wantedQueue, wanted);
+    await checkViews(desk, await open(deskId), desk.task("T3").cancellation.requestedAt);
+    assert.deepEqual((await restart()).asset("A1").wantedQueue, wanted);
+  });
+}
+
 test("Newest-first catch-up keeps the confirmed queue while T1 awaits its outcome", async (t) => {
   const reports = [
     confirm(["T3"], 14),

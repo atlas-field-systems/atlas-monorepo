@@ -89,7 +89,7 @@ Record when cancellation was requested and who confirmed it in the Run log. Pend
 
 ## Contact and waiting
 
-When contact drops, Core marks the queue and every unfinished Task for that Asset stale, including Tasks outside both queues. A Task last reported running can still await an outcome after another Task took its place. Keep its last report in history and leave it out of the current queue until the Asset reports the outcome.
+When contact drops, Core marks the queue and every unfinished Task for that Asset stale, including Tasks outside both queues. A Task last reported running can still await an outcome after another Task takes its place or a later confirmed queue leaves it out. Keep its last report in history and leave it out of the current queue until the Asset reports the outcome.
 
 Contact returning clears the stale flags. The Interface shows **Awaiting Asset** while requested and confirmed queues or settings differ, or while cancellation awaits an Asset response. An offline Interface cannot submit work, even for an online Asset.
 

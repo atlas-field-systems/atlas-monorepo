@@ -70,7 +70,7 @@ function applyCancellation(
     tasks.set(taskId, updated);
     return updated;
   });
-  asset.wantedQueue = ordered(asset, tasks, asset.wantedQueue);
+  asset.wantedQueue = asset.wantedQueue.filter((id) => unfinished(tasks.get(id)!));
   return changed;
 }
 
@@ -145,6 +145,9 @@ function confirmUnsent(asset: Asset, tasks: Map<string, Task>, entry: Api["Confi
 
 function applyQueue(asset: Asset, tasks: Map<string, Task>, queue: Api["QueueReceived"]["queue"]) {
   const changed: Task[] = [];
+  const { running } = asset;
+  if (running && running.eventTime < queue.effectiveAt && !queue.taskIds.includes(running.taskId))
+    delete asset.running;
   asset.queue = { ...queue, taskIds: ordered(asset, tasks, queue.taskIds) };
   for (const id of queue.taskIds) {
     const task = tasks.get(id)!;
