@@ -1,4 +1,5 @@
 import { createSocket } from "node:dgram";
+import { setTimeout as delay } from "node:timers/promises";
 import { on, once } from "node:events";
 
 export const network = process.env.ATLAS_IP_INTERFACE ?? "0.0.0.0";
@@ -6,7 +7,7 @@ const group = "239.255.42.31";
 const port = 42310;
 const query = "Atlas IP Fieldlink";
 
-export async function advertise(listenPort: number) {
+export async function advertise(listenPort: number, waiting: () => Promise<void>) {
   const udp = createSocket({ type: "udp4", reuseAddr: true });
   udp.on("message", (message, peer) => {
     if (message.toString() === query)
@@ -14,7 +15,18 @@ export async function advertise(listenPort: number) {
   });
   udp.bind(port);
   await once(udp, "listening");
-  udp.addMembership(group, network);
+  let announced = false;
+  while (true) {
+    try {
+      udp.addMembership(group, network);
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENODEV") throw error;
+      if (!announced) await waiting();
+      announced = true;
+      await delay(1000);
+    }
+  }
 }
 
 export async function* discover() {

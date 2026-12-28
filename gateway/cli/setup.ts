@@ -1,5 +1,5 @@
 import { isProgramKey } from "@atlas-field-systems/api";
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { once } from "node:events";
 import { isIP } from "node:net";
 import { homedir } from "node:os";
@@ -11,9 +11,12 @@ import { service } from "./service.js";
 import { save } from "../src/instance.js";
 import * as ip from "@atlas-field-systems/gateway/ip";
 
-export function directory(name: string) {
+export function directory(name: string, creating = false) {
   if (!name || [".", ".."].includes(name) || name.includes("/")) throw Error("Expected a Gateway name");
-  return resolve(process.env.ATLAS_HOME ?? join(homedir(), ".atlas"), "gateways", name);
+  const dir = resolve(process.env.ATLAS_HOME ?? join(homedir(), ".atlas"), "gateways", name);
+  if (creating && existsSync(dir)) throw Error(`Gateway ${name} is already set up.`);
+  if (!creating && !existsSync(join(dir, "settings.json"))) throw Error(`Gateway ${name} is not set up.`);
+  return dir;
 }
 
 const links = new Map([["ip", ip]]);
@@ -93,7 +96,7 @@ export async function setup(flags: Record<string, string | boolean | undefined>)
   const { ask } = input;
   try {
     const name = String(flags.name ?? await ask("Gateway name"));
-    const dir = directory(name);
+    const dir = directory(name, true);
     const core = String(flags.core ?? await ask("Core HTTPS address"));
     let ca = flags.ca ? readFileSync(String(flags.ca), "utf8") : undefined;
     let valid = await trusted(core, ca);

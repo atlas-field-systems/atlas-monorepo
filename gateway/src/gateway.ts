@@ -170,6 +170,7 @@ export async function start(url: string, name: string, link: Fieldlink, instance
   persist();
 
   await link.start({
+    async waiting(reason) { await startup?.(reason); },
     async register(localId, asset, last) {
       const saved = assets.get(localId);
       const known = last && (last.run !== run || last.assetId !== saved?.assignment.assetId) ? undefined : saved;

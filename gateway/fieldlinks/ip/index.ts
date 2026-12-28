@@ -85,7 +85,7 @@ const ip: FieldlinkFactory = ({ trust }) => {
       server.on("tlsClientError", () => refuse("Could not verify rover file"));
       server.listen(0, network);
       await once(server, "listening");
-      await advertise((server.address() as AddressInfo).port);
+      await advertise((server.address() as AddressInfo).port, () => gateway.waiting("Waiting for a network."));
     },
   };
 };

@@ -315,3 +315,58 @@ test("Reading a foreground key from a terminal never echoes it", async t => {
   assert.ok(!output.includes(f.key));
   assert.match(output, /listening/);
 });
+
+test("A startup failure after connecting to Core exits foreground and service processes", async t => {
+  const { run, bin, env, home } = install(t);
+  const f = await saved(t);
+  const flags = ["--name", "Broken", "--open", "--core", f.url, "--ca", join(f.data, "cert"),
+    "--fieldlink", "ip", "--trust", f.trust];
+  await run(["setup", ...flags]);
+  for (const args of [["start", ...flags], ["serve", join(home, "gateways", "Broken")]]) {
+    const child = spawn(bin, args, { env: { ...env, ATLAS_IP_INTERFACE: "192.0.2.254" } });
+    const timer = setTimeout(() => child.kill(), 3000);
+    const [code, signal] = await once(child, "close");
+    clearTimeout(timer);
+    assert.equal(signal, null);
+    assert.equal(code, args[0] === "serve" ? 78 : 1);
+  }
+});
+
+test("A saved Gateway returns after seven quick crashes", { timeout: 40000 }, async t => {
+  const { run } = install(t);
+  const f = await saved(t);
+  const { unit } = JSON.parse((await run(["setup", "--name", "Crash", "--open", "--core", f.url,
+    "--ca", join(f.data, "cert"), "--fieldlink", "ip", "--trust", f.trust, "--json"])).stdout);
+  await run(["start", "Crash"]);
+  for (let i = 0; i < 7; i++) {
+    system("kill", "--kill-whom=main", "--signal=KILL", unit);
+    const state = await eventually(() => system("show", unit, "-p", "ActiveState", "--value"),
+      value => value === "failed" || value === "active" && Number(system("show", unit, "-p", "NRestarts", "--value")) > i);
+    assert.equal(state, "active");
+  }
+  await run(["stop", "Crash"]);
+});
+
+test("Help lists commands and ordinary mistakes name the Gateway", async t => {
+  const { run } = install(t);
+  for (const args of [[], ["help"], ["--help"]]) {
+    const { stdout } = await run(args);
+    for (const command of ["setup", "start", "stop", "boot", "logs", "rover-file", "update"])
+      assert.ok(stdout.includes(command));
+  }
+  for (const args of [["start"], ["stop"], ["logs"], ["rover-file"], ["boot", "enable"], ["boot", "disable"]]) {
+    await assert.rejects(run([...args, "Missing", "--json"]), error => {
+      assert.match(JSON.parse(error.stderr).error, /Gateway Missing.*not.*set up/);
+      return true;
+    });
+  }
+});
+
+test("A duplicate setup names the existing Gateway", async t => {
+  const { run } = install(t);
+  const f = await saved(t);
+  const flags = ["setup", "--name", "North", "--open", "--core", f.url, "--ca", join(f.data, "cert"),
+    "--fieldlink", "ip", "--trust", f.trust];
+  await run(flags);
+  await assert.rejects(run(flags), /Gateway North.*already.*set up/);
+});

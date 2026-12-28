@@ -21,6 +21,7 @@ export function service(dir: string) {
     writeFileSync(log, "", { mode: 0o600 });
     writeFileSync(path, `[Unit]
 Description=Atlas Gateway
+StartLimitIntervalSec=0
 
 [Service]
 Type=notify

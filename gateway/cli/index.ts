@@ -39,6 +39,7 @@ async function command() {
   const { positionals: [action, name, target], values } = parseArgs({
     allowPositionals: true,
     options: {
+      help: { type: "boolean" },
       instance: { type: "string" },
       "key-file": { type: "string" },
       fieldlink: { type: "string" },
@@ -52,6 +53,10 @@ async function command() {
       ca: { type: "string" },
     },
   });
+  if (!action || action === "help" || values.help) {
+    const commands = ["setup", "rover-file NAME", "start NAME", "stop NAME", "logs NAME", "boot enable|disable NAME", "update FILE.tgz"];
+    return output(commands.map(command => "atlas-gateway " + command).join("\n"), { commands });
+  }
   const flags: Record<string, string | boolean | undefined> = values;
   if (action === "setup") {
     const saved = await setup(values);
@@ -115,5 +120,5 @@ try {
   const message = error instanceof Error ? error.message : String(error);
   if (process.argv[2] === "serve") console.log(JSON.stringify({ at: new Date().toISOString(), event: "error", error: message }));
   else console.error(json ? JSON.stringify({ error: message }) : message);
-  process.exitCode = process.argv[2] === "serve" ? 78 : 1;
+  process.exit(process.argv[2] === "serve" ? 78 : 1);
 }

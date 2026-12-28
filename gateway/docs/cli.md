@@ -20,7 +20,7 @@ Transfer the resulting tarball and follow [Install and set up](../README.md#inst
 
 Install and set up each Gateway locally. Give it a name and Core address. A saved instance stays bound to the Fieldlink you choose during setup. Each instance uses its own Gateway API key in a normal Run. For a local Core, supply its public CA file. A [local open Run](../../core/docs/api.md#run) needs no key.
 
-The CLI asks for common settings, then the options the Fieldlink declares. IP asks for the path to its private trust file (`--trust`). Use a different file for each Gateway. A radio might need a serial port and frequency. All settings are also available as flags for automation.
+The CLI asks for common settings, then the options the Fieldlink declares. IP asks for the path to its private trust file (`--trust`). Use separate trust files for different fleets, or private copies of the same file for Gateways serving the same rovers. A radio might need a serial port and frequency. All settings are also available as flags for automation.
 
 All settings governing the connection to Core stay local, including the address, API key and trusted certificates. Admins can change other exposed settings [through Core](gateway.md#remote-management) while the Gateway is online.
 
@@ -33,7 +33,7 @@ Setup checks certificate trust before asking for a key. Use `--ca FILE` for a lo
 | Saved | Use `atlas-gateway setup` to save an instance named `field`. Run `atlas-gateway start field` to start it in the background. Each instance can start at boot. | The Gateway saves changes locally across restarts and Runs. |
 | Temporary | Run `atlas-gateway start --fieldlink ip ...` with the remaining settings as flags. It stays in the foreground so a test can stop the process directly. | Settings last until the process stops. |
 
-Run `atlas-gateway stop field` to stop the systemd user service. Setup leaves the service stopped. Start another instance with its own name and trust file to run both at once. Foreground tests can supply `--instance DIR` to reuse a private folder for the Run, Gateway ID, rover assignments and pending reports.
+Run `atlas-gateway --help` to list commands. Run `atlas-gateway stop field` to stop the systemd user service. Setup leaves the service stopped. Start another instance with its own name and trust file to run both at once. Foreground tests can supply `--instance DIR` to reuse a private folder for the Run, Gateway ID, rover assignments and pending reports.
 
 The CLI starts and stops individual Gateways. Both modes run the same software and can share a computer. The [Simulator's run manager](../../simulator/docs/simulator.md#starting-a-run) runs it in an isolated container and supplies Core's address, public CA file and Gateway key.
 
