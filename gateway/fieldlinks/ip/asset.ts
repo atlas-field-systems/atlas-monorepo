@@ -1,8 +1,10 @@
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
-import { createInterface } from "node:readline";
+import { setTimeout as delay } from "node:timers/promises";
+import { channel } from "./channel.js";
 import { connect } from "node:tls";
-import type { AssetEnd, Declaration } from "@atlas-field-systems/gateway/sdk";
+import type { AssetEnd, Declaration, Report } from "@atlas-field-systems/gateway/sdk";
+import { replay } from "../../sdk/replay.js";
 import { discover } from "./discovery.js";
 import { credential, tls } from "./trust.js";
 
@@ -16,7 +18,9 @@ async function authenticate(identity: string, psk: Buffer) {
       checkServerIdentity: () => undefined,
     });
     try {
+      socket.setTimeout(5000, () => socket.destroy(Error("Gateway handshake timed out")));
       await once(socket, "secureConnect");
+      socket.setTimeout(0);
       return socket;
     } catch {
       console.log(JSON.stringify({
@@ -31,29 +35,49 @@ async function authenticate(identity: string, psk: Buffer) {
 export async function join(file: string | undefined, asset: Declaration): Promise<AssetEnd> {
   if (!file) throw Error("Rover file required");
   const { identity, psk } = credential(readFileSync(file, "utf8"));
-  async function open() {
-    const socket = await authenticate(identity, psk);
-    const lines = createInterface({ input: socket })[Symbol.asyncIterator]();
-    socket.write(JSON.stringify(asset) + "\n");
-    const reply = JSON.parse((await lines.next()).value!);
-    if (reply.refused) throw Error(reply.refused);
-    return { socket, lines, assignment: reply };
+  let sequence = 0;
+  const pending = new Map<number, Report & { sequence: number }>();
+  async function open(returning = false) {
+    while (true) {
+      const connection = channel(await authenticate(identity, psk));
+      const fieldlinkPending = pending.size > 0;
+      connection.send({ ...asset, fieldlinkPending });
+      const { value: reply } = await connection.messages.next();
+      if (reply && !reply.refused) {
+        const catchingUp = new Set(pending.keys());
+        if (catchingUp.size && !fieldlinkPending) connection.send({ fieldlinkPending: true });
+        for (const report of replay(pending.values())) connection.send(report);
+        return { ...connection, catchingUp, assignment: reply };
+      }
+      connection.close();
+      if (reply && (!returning || reply.refused !== "Local ID already connected")) throw Error(reply.refused);
+      await delay(1000);
+    }
   }
   let session = await open();
   return {
     get assignment() { return session.assignment; },
     work: (async function* () {
       while (true) {
-        for await (const line of session.lines) yield JSON.parse(line);
-        session = await open();
+        const { catchingUp } = session;
+        for await (const message of session.messages) {
+          if ("received" in message) {
+            pending.delete(message.received);
+            if (catchingUp.delete(message.received) && !catchingUp.size)
+              session.send({ fieldlinkPending: false });
+          } else yield message;
+        }
+        session = await open(true);
       }
     })(),
     availability(availableCommands) {
       asset.availableCommands = availableCommands;
-      session.socket.write(JSON.stringify({ availableCommands }) + "\n");
+      session.send({ availableCommands });
     },
     report(report) {
-      session.socket.write(JSON.stringify(report) + "\n");
+      const frame = { ...report, sequence: ++sequence };
+      pending.set(sequence, frame);
+      session.send(frame);
     },
   };
 }

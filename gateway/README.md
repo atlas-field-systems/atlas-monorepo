@@ -45,6 +45,8 @@ The same exercise also runs separate drives with operator requests. In `drive.js
 
 Each work example saves both directions of the IP Fieldlink as received, Core’s picture and work history, and the rover’s own log. Compare `requested.json` with `after-handoff.json` to see when a requested cancellation becomes final. See `replace.json` and `refused.json` for accepted and refused replacements.
 
+In `outage.json`, Scout drives through five seconds of silence. Compare the one-point trail before contact returns with the full three-point trail afterwards. The live Position jumps straight to the destination while the halfway point fills the gap in history.
+
 ## Prepare a rover
 
 After building, run this command from the repository root. Omit the flags to answer prompts.

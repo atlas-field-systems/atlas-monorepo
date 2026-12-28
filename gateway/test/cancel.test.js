@@ -119,7 +119,7 @@ test("A refused replacement leaves both queues untouched and sends nothing", asy
   // A later reorder passes over the same ordered connection and bounds the wire check.
   await send("reorder", { wantedQueue: [second, first] });
   await asset(a => a.queue.taskIds[0] === second);
-  assert.deepEqual(wire("rover").slice(prior.length), [{
+  assert.deepEqual(wire("rover").slice(prior.length).filter(r => r.tasks), [{
     tasks: [{ id: second, action: home }, { id: first, action: move }],
     cancellations: [], requestedSettings: {},
   }]);

@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
-import { createInterface } from "node:readline";
+import { channel } from "./channel.js";
 import { createServer, type TLSSocket } from "node:tls";
 import type { FieldlinkFactory, Gateway } from "@atlas-field-systems/gateway/sdk";
 import { advertise, network } from "./discovery.js";
@@ -12,23 +12,23 @@ function refuse(reason: string, socket?: TLSSocket) {
 }
 
 async function serve(socket: TLSSocket, localId: string, gateway: Gateway) {
-  const input = createInterface({ input: socket });
-  input.on("error", error => {
-    refuse(error.message);
-    input.close();
-  });
-  const lines = input[Symbol.asyncIterator]();
-  const first = await lines.next();
+  const { messages, send } = channel(socket);
+  const first = await messages.next();
   if (first.done) return refuse("Rover disconnected before its declaration");
-  const asset = JSON.parse(first.value);
+  const { fieldlinkPending, ...asset } = first.value;
   const assignment = await gateway.register(localId, asset);
-  socket.write(JSON.stringify(assignment) + "\n");
+  await gateway.backlog(localId, fieldlinkPending);
+  send(assignment);
   await gateway.contact(localId, "yes");
   try {
-    for await (const line of lines) {
-      const message = JSON.parse(line);
+    for await (const message of messages) {
       if ("availableCommands" in message) await gateway.availability(localId, message.availableCommands);
-      else await gateway.report(localId, message);
+      else if ("fieldlinkPending" in message) await gateway.backlog(localId, message.fieldlinkPending);
+      else {
+        const { sequence, ...report } = message;
+        await gateway.report(localId, report);
+        send({ received: sequence });
+      }
     }
   } finally {
     await gateway.contact(localId, "no");
@@ -40,7 +40,8 @@ const ip: FieldlinkFactory = ({ trust }) => {
   const identities = new WeakMap<TLSSocket, string>();
   return {
     send(localId, work) {
-      active.get(localId)!.socket.write(JSON.stringify(work) + "\n");
+      const { socket } = active.get(localId)!;
+      if (socket.writable) socket.write(JSON.stringify(work) + "\n");
     },
     async start(gateway) {
       const server = createServer({

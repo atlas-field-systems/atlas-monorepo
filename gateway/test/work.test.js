@@ -80,7 +80,7 @@ test("Two offline Tasks become queued together for a live and a new desk", async
   const both = { ids, states: ["queued", "queued"] };
   assert.deepEqual(changes.filter(c => c.ids.length || c.states.includes("queued")), [both]);
   assert.deepEqual(view(await desk("west")), both);
-  assert.deepEqual(wire("rover").at(-1), {
+  assert.deepEqual(wire("rover").filter(r => r.tasks).at(-1), {
     tasks: [{ id: first, action: move }, { id: second, action: home }],
     cancellations: [], requestedSettings: { pause: true },
   });

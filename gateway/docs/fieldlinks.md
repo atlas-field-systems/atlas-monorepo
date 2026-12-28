@@ -45,6 +45,12 @@ A replacement file for the same ID takes effect on the next connection. It leave
 
 If a rover drops during registration or its declaration is refused, the IP Fieldlink logs why and closes only that connection. A connected rover receives the reason too.
 
+## When a rover goes out of range
+
+Both ends of the IP Fieldlink send a heartbeat every second. Five seconds of silence in either direction means contact is lost. A returning rover keeps trying while the Gateway waits for its old connection to expire. Other rovers keep working.
+
+The Asset end holds each report in memory until the Gateway acknowledges its sequence number. On return it sends the latest measurement of each kind, applied setting, queue and state of each Task before filling the gaps. It tells the Gateway when the last outstanding receipt arrives. Losing a receipt can cause a report to arrive twice. Restarting the rover program clears its buffer.
+
 ## Fieldlink SDK
 
 A package exports a function that takes its own options and returns a [Fieldlink](../sdk/index.ts). Its `start` method receives the Gateway's registration, contact, availability and report callbacks. Registration returns the Run, Asset ID and last Observation thread number. The Asset end exposes that assignment and a stream of work. It accepts availability changes, measurements, confirmed queues and Task updates. The Gateway calls `send` with the complete queue, cancellations and requested settings on each change and each connection. On return, the Gateway sends the new available Commands to Core and keeps the original description.

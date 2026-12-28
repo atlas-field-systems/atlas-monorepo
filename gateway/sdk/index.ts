@@ -17,6 +17,7 @@ export interface Gateway {
   register(localId: string, asset: Declaration): Promise<Assignment>;
   availability(localId: string, availableCommands: Availability): Promise<void>;
   contact(localId: string, status: Exclude<Contact["status"], "unknown">): Promise<void>;
+  backlog(localId: string, fieldlinkPending: boolean): Promise<void>;
   report(localId: string, report: Report): Promise<void>;
 }
 

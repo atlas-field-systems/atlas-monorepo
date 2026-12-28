@@ -1,0 +1,30 @@
+import { createInterface } from "node:readline";
+import type { TLSSocket } from "node:tls";
+
+// Both peers expect traffic even when Scout has stopped moving.
+export function channel(socket: TLSSocket) {
+  const input = createInterface({ input: socket });
+  const send = (frame: unknown) => {
+    if (socket.writable) socket.write(JSON.stringify(frame) + "\n");
+  };
+  const silence = setTimeout(() => socket.destroy(), 5000);
+  function beat() {
+    send({ heartbeat: true });
+    pulse = setTimeout(beat, 1000);
+  }
+  let pulse = setTimeout(beat, 1000);
+  socket.on("data", () => silence.refresh());
+  input.on("error", () => socket.destroy());
+  socket.on("close", () => {
+    clearTimeout(pulse);
+    clearTimeout(silence);
+    input.close();
+  });
+  async function* messages() {
+    for await (const line of input) {
+      const message = JSON.parse(line);
+      if (!message.heartbeat) yield message;
+    }
+  }
+  return { send, messages: messages(), close: () => socket.destroy() };
+}

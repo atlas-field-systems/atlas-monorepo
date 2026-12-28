@@ -80,6 +80,14 @@ export async function start(url: string, name: string, link: Fieldlink) {
         deliver(localId);
       }
     },
+    async backlog(localId, fieldlinkPending) {
+      const assetId = assets.get(localId)!;
+      if (client.asset(assetId)?.catchingUp === fieldlinkPending) return;
+      const reply = await client.request({
+        type: "backlog", requestId: randomUUID(), assetId, gatewayPending: false, fieldlinkPending,
+      });
+      if (reply.type === "refused") throw Error(reply.reason);
+    },
     async report(localId, report) {
       const { reportId } = report;
       const receivedAt = new Date().toISOString();
