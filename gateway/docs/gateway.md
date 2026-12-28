@@ -31,11 +31,13 @@ Core accepts Tasks for an offline rover. Pending work has no timeout. It remains
 
 For each Asset it registered, the Gateway uses the Task IDs in Core's wanted queue to look up Tasks in the client's cache. It gives the Fieldlink the complete ordered queue with each Task's ID, Command and inputs. It sends the whole queue whenever the order or contents change and relays cancellation and setting requests as they arrive.
 
+Scout applies cancellations first. A reorder that crosses a start report changes only the waiting order. Scout keeps the running Task first until it finishes, fails or is cancelled.
+
 The rover owns its actual queue. Only it can confirm that work was queued or started. The Gateway relays the rover's queue, Task updates, available Commands, applied settings, reports, Observations and files to Core. Preserve the rover's event times on Task and queue reports through catch-up. Core uses them to [place late reports in history](../../core/docs/core.md#late-task-reports).
 
 ### Cancelling a Task
 
-A pending Task may already be on its way. The Gateway tracks what it hands to the Fieldlink. The last known handoff determines who can confirm cancellation.
+A pending Task may already be on its way. The Gateway records each handoff with Core before giving the Task to the Fieldlink. It remembers those IDs for the life of the temporary Gateway. The last known handoff determines who can confirm cancellation.
 
 | Where the Task reached | Who confirms |
 | --- | --- |

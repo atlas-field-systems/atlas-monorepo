@@ -41,15 +41,18 @@ export async function work(t) {
       });
     });
   }
-  function wire(to) {
+  function frames(to) {
     const logs = to === "gateway" ? gateway.log : rovers.flatMap(r => r.log);
-    return logs.filter(row => row.event === "wire" && row.to === to).map(row => row.frame);
+    return logs.filter(row => row.event === "wire" && row.to === to);
   }
-  function evidence(name) {
+  const wire = to => frames(to).map(row => row.frame);
+  const received = to => frames(to).map(({ at, frame }) => ({ at, frame }));
+  async function evidence(name) {
+    const history = await east.workHistory("A1");
     const dir = process.env.ATLAS_EVIDENCE ?? "dist/checks/work";
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, name + ".json"), JSON.stringify({
-      toRover: wire("rover"), toGateway: wire("gateway"), core: east.picture(),
+      toRover: received("rover"), toGateway: received("gateway"), core: east.picture(), history,
       rovers: rovers.map(r => r.log.filter(row => row.event !== "wire")),
     }, null, 2) + "\n");
   }

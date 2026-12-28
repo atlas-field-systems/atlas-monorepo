@@ -5,22 +5,49 @@ import type { Fieldlink, Work } from "@atlas-field-systems/gateway/sdk";
 export async function start(url: string, name: string, link: Fieldlink) {
   const client = await connect(url, { kind: "gateway", name });
   const assets = new Map<string, string>();
-  const online = new Set<string>();
-  const sent = new Map<string, string>();
+  const connections = new Map<string, { sent?: string }>();
+  const handed = new Set<string>();
+  const pending = new Map<string, Promise<void>>();
 
   function deliver(localId: string) {
-    if (!online.has(localId)) return;
-    const delivery = client.delivery(assets.get(localId)!);
+    const assetId = assets.get(localId)!;
+    const delivery = client.delivery(assetId);
     if (!delivery) return;
-    const work: Work = {
-      tasks: delivery.tasks.map(({ id, action }) => ({ id, action })),
-      cancellations: delivery.cancellations ?? [],
-      requestedSettings: delivery.requestedSettings,
-    };
-    const current = JSON.stringify(work);
-    if (current === sent.get(localId)) return;
-    link.send(localId, work);
-    sent.set(localId, current);
+    // Capture every order as it arrives, even while a previous handoff awaits Core.
+    const connection = connections.get(localId);
+    const previous = pending.get(localId) ?? Promise.resolve();
+    pending.set(localId, previous.then(async () => {
+      const current = client.delivery(assetId);
+      if (!current) return;
+      for (const taskId of current.cancellations ?? []) {
+        if (handed.has(taskId)) continue;
+        const reply = await client.request({ type: "confirmUnsent", assetId, taskId, requestId: randomUUID() });
+        if (reply.type === "refused") throw Error(reply.reason);
+      }
+      if (!connection || connections.get(localId) !== connection) return;
+      const tasks: Work["tasks"] = [];
+      for (const { id, action } of delivery.tasks) {
+        if (!handed.has(id)) {
+          const task = client.task(id)!;
+          if (task.execution.cancelRequested || task.execution.state === "cancelled") continue;
+          const reply = await client.request({ type: "handoff", assetId, taskId: id, requestId: randomUUID() });
+          if (reply.type === "refused") throw Error(reply.reason);
+          handed.add(id);
+        }
+        tasks.push({ id, action });
+      }
+      if (connections.get(localId) !== connection) return;
+      const work: Work = {
+        tasks, requestedSettings: delivery.requestedSettings,
+        cancellations: client.delivery(assetId)?.cancellations?.filter(id => handed.has(id)) ?? [],
+      };
+      const encoded = JSON.stringify(work);
+      if (encoded === connection.sent) return;
+      link.send(localId, work);
+      connection.sent = encoded;
+    }).catch(error => {
+      console.log(JSON.stringify({ event: "refused", reason: error.message }));
+    }));
   }
 
   await link.start({
@@ -43,14 +70,13 @@ export async function start(url: string, name: string, link: Fieldlink) {
       if (reply.type === "refused") throw Error(reply.reason);
     },
     async contact(localId, status) {
-      online.delete(localId);
-      sent.delete(localId);
+      connections.delete(localId);
       const reply = await client.request({
         type: "contact", requestId: randomUUID(), assetId: assets.get(localId)!, status,
       });
       if (reply.type === "refused") throw Error(reply.reason);
       if (status === "yes") {
-        online.add(localId);
+        connections.set(localId, {});
         deliver(localId);
       }
     },

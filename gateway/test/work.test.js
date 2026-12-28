@@ -14,7 +14,7 @@ test("Scout confirms the ordered queue with its own effective time", async t => 
     .map(tasks => ({ tasks, cancellations: [], requestedSettings: {} })));
   assert.deepEqual(wire("gateway").filter(f => f.queue).at(-1).queue, confirmed.queue);
   assert.equal(east.queueDiffers("A1"), false);
-  evidence("order");
+  await evidence("order");
 });
 
 test("Move, pause in place, resume, finish and return home", async t => {
@@ -54,7 +54,9 @@ test("Move, pause in place, resume, finish and return home", async t => {
   assert.deepEqual((await east.workHistory("A1")).filter(r => r.update).map(r => r.update), updates);
   assert.deepEqual(wire("gateway").filter(r => r.measurement?.report === "setting").map(r => r.measurement.value),
     [true, false]);
-  evidence("drive");
+  await evidence("drive");
+  if (process.env.ATLAS_EVIDENCE)
+    console.log(`Scout received ${id}, paused halfway, resumed, finished and returned home. See drive.json`);
 });
 
 test("Two offline Tasks become queued together for a live and a new desk", async t => {
@@ -82,7 +84,7 @@ test("Two offline Tasks become queued together for a live and a new desk", async
     tasks: [{ id: first, action: move }, { id: second, action: home }],
     cancellations: [], requestedSettings: { pause: true },
   });
-  evidence("offline");
+  await evidence("offline");
 });
 
 test("A waiting Task starts once across two Fieldlink reconnects", async t => {
@@ -104,7 +106,7 @@ test("A waiting Task starts once across two Fieldlink reconnects", async t => {
   await state(id, "done");
   assert.equal(rover.log.filter(r => r.update?.taskId === id &&
     r.update.state === "running" && !r.update.reason).length, 1);
-  evidence("once");
+  await evidence("once");
 });
 
 test("A ground rover reports why it cannot reach a commanded altitude", async t => {
@@ -117,5 +119,32 @@ test("A ground rover reports why it cannot reach a commanded altitude", async t 
   const { update } = wire("gateway").find(r => r.update?.state === "failed");
   assert.equal(update.eventTime, failed.execution.eventTime);
   assert.equal(update.reason, failed.execution.reason);
-  evidence("failed");
+  await evidence("failed");
+});
+
+test("A reorder crossing a start keeps the running Task first and on course", async t => {
+  const { command, send, asset, state, rover, east, evidence } = await work(t);
+  const first = await command(move);
+  const second = await command(home);
+  await asset(a => a.queue.taskIds.length === 2);
+  rover.child.stdin.write("hold");
+  await rover.wait("holding");
+  await send("reorder", { wantedQueue: [second, first] });
+  await rover.wait(r => r.frame?.tasks?.[0]?.id === second);
+  assert.equal(east.asset("A1").running, undefined);
+  rover.child.stdin.write("step");
+  await asset(a => a.running?.taskId === first && a.running.reason);
+  rover.child.stdin.write("release");
+  const confirmation = await rover.wait("queue");
+  assert.deepEqual(confirmation.queue.taskIds, [first, second]);
+  rover.child.stdin.write("step");
+  await state(first, "done");
+  assert.deepEqual(east.asset("A1").reports.find(r => r.report === "position").position, move.position);
+  rover.child.stdin.write("step");
+  await asset(a => a.running?.taskId === second && a.running.reason);
+  rover.child.stdin.write("step");
+  await state(second, "done");
+  const starts = rover.log.filter(r => r.update?.state === "running" && !r.update.reason);
+  assert.deepEqual(starts.map(r => r.update.taskId), [first, second]);
+  await evidence("reorder-crossing");
 });

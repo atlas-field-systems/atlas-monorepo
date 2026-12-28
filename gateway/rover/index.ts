@@ -26,7 +26,7 @@ const route = [
 let position: Position = route[0];
 let next = 1;
 let tasks: Work["tasks"] = [];
-let running: string | undefined;
+let running: Work["tasks"][number] | undefined;
 let paused: boolean | undefined;
 const finished = new Set<string>();
 
@@ -50,9 +50,8 @@ function update(update: TaskUpdate) {
   record("task", { reportId: randomUUID(), update });
   if (update.state !== "running") {
     finished.add(update.taskId);
-    running = undefined;
-    tasks.shift();
-    confirm();
+    if (running?.id === update.taskId) running = undefined;
+    tasks = tasks.filter(task => task.id !== update.taskId);
   }
 }
 
@@ -71,6 +70,7 @@ function drive() {
   const { id: taskId, action } = tasks[0];
   if (action.command === "move-to" && action.position.altitude !== undefined) {
     update({ taskId, state: "failed", reason: "Ground rover cannot set altitude", eventTime: new Date().toISOString() });
+    confirm();
     return;
   }
   const target = action.command === "move-to" ? action.position : route[0];
@@ -78,8 +78,9 @@ function drive() {
     position = target;
     measure();
     update({ taskId, state: "done", eventTime: new Date().toISOString() });
+    confirm();
   } else {
-    running = taskId;
+    running = tasks[0];
     update({ taskId, state: "running", eventTime: new Date().toISOString() });
     position = {
       latitude: (position.latitude + target.latitude) / 2,
@@ -92,7 +93,12 @@ function drive() {
 
 let timer;
 for await (const work of link.work) {
-  tasks = work.tasks.filter(task => !finished.has(task.id));
+  for (const taskId of work.cancellations) {
+    if (!finished.has(taskId)) update({ taskId, state: "cancelled", eventTime: new Date().toISOString() });
+  }
+  // A reorder can cross our start report. Only the waiting order changes.
+  tasks = work.tasks.filter(task => task.id !== running?.id && !finished.has(task.id));
+  if (running) tasks.unshift(running);
   if (tasks.length) next = route.length;
   confirm();
   const value = work.requestedSettings.pause;
