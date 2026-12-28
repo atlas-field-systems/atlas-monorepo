@@ -118,7 +118,7 @@ Start with [index.js](../../examples/fieldlink-cable/index.js). Keep the exports
 
 1. Export a unique `type` and an `options` array. Each option has a flag name and prompt label. Mark paths with `path: true` so setup saves an absolute path.
 2. The default function takes those options and returns the [Gateway end](../sdk/index.ts). Start the connection in `start`, report health changes, and close connections on `reset` so Assets register again. Release the listener and timers on `stop`. Only put remotely editable values in `settings`. Validate edits before changing the value.
-3. Connect the Asset end with a declaration. Pass the local ID and previous assignment on registration. Retry when no assignment is ready. Deliver the entire work order to the Asset. Keep each report until the Gateway has saved it, replay the latest values first, and clear catch-up once the receipts arrive.
+3. Connect the Asset end with a declaration. Pass the local ID and previous assignment on registration. Retry when no assignment is ready. Deliver the entire work order to the Asset. Keep each report until the Gateway has saved it, replay the latest values first, keep ties in source order, and clear catch-up once the receipts arrive.
 4. In [check.js](../../examples/fieldlink-cable/check.js), supply your module, local options and a function that joins the Asset. Use its abort signal to end retries when the check finishes. For each setting, give a valid change and an invalid value. The author knows the allowed range.
 
 To drive the example, use an open Core with its address in `CORE_URL` and local CA in `CA_FILE`. Give this instance its own private directory.

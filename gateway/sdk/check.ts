@@ -19,6 +19,7 @@ function reports(thread: number): Report[] {
     { reportId: "old", measurement: { report: "position", position, measuredAt: first } },
     { reportId: "battery", measurement: { report: "battery", percentage: 41, measuredAt: last } },
     { reportId: "new", measurement: { report: "position", position: { ...position, latitude: 36 }, measuredAt: last } },
+    { reportId: "correction", measurement: { report: "position", position: { ...position, latitude: 37 }, measuredAt: last } },
     { reportId: "camera", measurement: { report: "camera", measuredAt: last,
       orientation: { bearing: 87, elevation: 12 }, horizontalFov: 60, verticalFov: 40 } },
     { reportId: "pause", measurement: { report: "setting", measuredAt: last, setting: "pause", value: true } },
@@ -28,6 +29,7 @@ function reports(thread: number): Report[] {
     { reportId: "waiting", queue: { taskIds: ["T1", "T2"], effectiveAt: first } },
     { reportId: "running", update: { taskId: "T1", state: "running", eventTime: first } },
     { reportId: "queue", queue: { taskIds: ["T2"], effectiveAt: last } },
+    { reportId: "progress", update: { taskId: "T1", state: "running", reason: "Halfway", eventTime: last } },
     { reportId: "cancel", update: { taskId: "T1", state: "cancelled", eventTime: last } },
     { reportId: "file", upload: { name: "survey.bin", note: "Sample", bytes: new Uint8Array([0, 255, 128]) } },
   ];
@@ -183,6 +185,8 @@ export async function checkFieldlink(
       assert.deepEqual(actual, expected);
     }
     const ids = received.map(report => report.reportId);
+    for (const [before, after] of [["new", "correction"], ["progress", "cancel"]])
+      assert.ok(ids.indexOf(before) < ids.indexOf(after), "Reversed equal-time reports " + before + " and " + after);
     for (const [latest, earlier] of [["new", "old"], ["queue", "waiting"], ["cancel", "running"]])
       assert.ok(ids.indexOf(latest) < ids.indexOf(earlier), "Expected " + latest + " before " + earlier);
 

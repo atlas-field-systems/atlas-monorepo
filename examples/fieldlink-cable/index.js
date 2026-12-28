@@ -109,17 +109,21 @@ export default function cable({ cable }) {
 
 // Each measurement kind, setting, thread, queue and Task has its own latest value.
 function newestFirst(pending) {
+  const times = new Map();
   const latest = new Map();
   const older = [];
   for (const entry of pending) {
     const { measurement: m, update, queue, reportId } = entry[1];
     const key = m?.setting ?? m?.thread ?? m?.report ?? update?.taskId ?? (queue ? "queue" : reportId);
     const time = m?.measuredAt ?? m?.observedAt ?? update?.eventTime ?? queue?.effectiveAt;
-    const prior = latest.get(key);
-    if (prior && prior.time > time) older.push(entry);
-    else {
-      if (prior) older.push(prior.entry);
-      latest.set(key, { entry, time });
+    latest.set(entry[0], { entry, key, time });
+    if (!times.has(key) || time > times.get(key)) times.set(key, time);
+  }
+  // Move only strictly older reports out of the first batch, in source order.
+  for (const [sequence, { entry, key, time }] of latest) {
+    if (time < times.get(key)) {
+      older.push(entry);
+      latest.delete(sequence);
     }
   }
   return [...latest.values()].map(x => x.entry).concat(older);

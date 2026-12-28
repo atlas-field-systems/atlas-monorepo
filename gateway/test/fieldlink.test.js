@@ -66,3 +66,20 @@ test("The shared check rejects confirmation before the report is saved", async t
     },
   })), /confirmed before/);
 });
+
+test("The shared check catches a Task update replayed after its equal-time cancellation", async t => {
+  let held;
+  await assert.rejects(check(t, link => ({
+    ...link,
+    start(gateway) {
+      return link.start({ ...gateway, async report(id, report) {
+        if (report.update?.reason === "Halfway") {
+          held = report;
+          return;
+        }
+        await gateway.report(id, report);
+        if (report.update?.state === "cancelled") await gateway.report(id, held);
+      } });
+    },
+  })), /Reversed equal-time reports progress and cancel/);
+});
