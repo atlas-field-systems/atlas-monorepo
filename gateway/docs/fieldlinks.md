@@ -53,6 +53,8 @@ Both ends of the IP Fieldlink send a heartbeat every second. Five seconds of sil
 
 The Asset end holds each report in memory until the Gateway acknowledges its sequence number. On return it sends the latest measurement of each kind, applied setting, queue and state of each Task before filling the gaps. It tells the Gateway when the last outstanding receipt arrives. Losing a receipt can cause a report to arrive twice. Restarting the rover program clears its buffer.
 
+The IP Asset end keeps its last assignment in a private file beside the rover file, with `.assignment` added to the name. It sends that assignment at startup so a reboot preserves work on the same Gateway but a switch starts with an empty queue.
+
 ## Fieldlink SDK
 
 A package exports a function that takes its own options and returns a [Fieldlink](../sdk/index.ts). Its `start` method receives the Gateway's registration, contact, availability and report callbacks. Registration returns the Run, Asset ID and last Observation thread number. If Core is unavailable, the Gateway can reuse a returning rover’s assignment. For a new rover it returns no assignment yet, so the IP Fieldlink tries again. A rejected declaration still stops the rover and gives a reason. The Asset end exposes that assignment and a stream of work. The Fieldlink tells the Gateway when an Asset has a backlog and when it clears. The Gateway’s report callback finishes once the report is safely on disk. It accepts availability changes, measurements, confirmed queues and Task updates. The Gateway calls `send` with the complete queue, cancellations and requested settings on each change and each connection. On return, the Gateway sends the new available Commands to Core and keeps the original description.

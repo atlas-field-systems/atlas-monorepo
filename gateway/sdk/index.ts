@@ -33,6 +33,7 @@ export interface Fieldlink {
 }
 
 export interface AssetEnd {
+  switched: boolean;
   nextThread(): number;
   assignment: Assignment;
   work: AsyncIterable<Work>;

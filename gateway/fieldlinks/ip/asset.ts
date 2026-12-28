@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { channel } from "./channel.js";
 import { connect } from "node:tls";
@@ -49,18 +49,22 @@ export async function join(
 ): Promise<AssetEnd> {
   if (!file) throw Error("Rover file required");
   const { identity, psk } = credential(readFileSync(file, "utf8"));
+  const path = file + ".assignment";
+  const saved: Assignment | undefined = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
   let sequence = 0;
   let highest = 0;
   const pending = new Map<number, Frame>();
-  async function open(previous?: Assignment) {
+  async function open(previous?: Assignment, starting = false) {
     while (true) {
       const connection = channel(await authenticate(identity, psk));
       const fieldlinkPending = pending.size > 0;
       connection.send({ ...asset, fieldlinkPending, previous });
       const { value: reply } = await connection.messages.next();
       if (reply && !reply.refused) {
+        writeFileSync(path + ".tmp", JSON.stringify(reply), { mode: 0o600, flush: true });
+        renameSync(path + ".tmp", path);
         highest = Math.max(previous?.run === reply.run ? highest : 0, reply.lastThread);
-        if (previous && (previous.run !== reply.run || previous.assetId !== reply.assetId)) {
+        if (!starting && previous && (previous.run !== reply.run || previous.assetId !== reply.assetId)) {
           for (const [id, report] of pending) {
             if (previous.run === reply.run && "upload" in report) continue;
             if (previous.run === reply.run && "measurement" in report) {
@@ -78,12 +82,13 @@ export async function join(
         return { ...connection, catchingUp, assignment: reply };
       }
       connection.close();
-      if (reply && (!previous || reply.refused !== "Local ID already connected")) throw Error(reply.refused);
+      if (reply && (starting || reply.refused !== "Local ID already connected")) throw Error(reply.refused);
       await delay(1000);
     }
   }
-  let session = await open();
+  let session = await open(saved, true);
   return {
+    switched: saved?.run === session.assignment.run && saved?.assetId !== session.assignment.assetId,
     nextThread() { return ++highest; },
     get assignment() { return session.assignment; },
     work: (async function* () {

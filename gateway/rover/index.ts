@@ -31,7 +31,7 @@ const route = [
   { latitude: 35.00002, longitude: -80.99999 },
 ];
 let position: Position = route[0];
-let next = 1;
+let next = link.switched ? route.length : 1;
 let tasks: Work["tasks"] = [];
 let running: Work["tasks"][number] | undefined;
 let paused: boolean | undefined;

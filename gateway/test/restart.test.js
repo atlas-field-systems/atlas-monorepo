@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { saved } from "./saved.js";
@@ -112,4 +113,54 @@ test("Scout starts the unfinished Task from home twice, then restarts while Nort
   assert.deepEqual(history.filter(e => e.update).map(e => e.update), [...updates, final.update]);
   assert.notEqual(final.update.eventTime, lost.update.eventTime);
   assert.equal(desk.task(id).execution.eventTime, final.update.eventTime);
+});
+
+test("A reboot on South cannot bring back North's unfinished moves", async t => {
+  const f = await saved(t);
+  const north = await f.start();
+  const rover = f.scout();
+  await rover.wait("assigned");
+  await f.command();
+  await f.command();
+  await f.asset(a => a.queue?.taskIds.length === 2);
+  const south = await f.start({ name: "South", folder: f.instance + "-south" });
+  north.child.kill();
+  await north.closed;
+  assert.equal((await rover.wait(r => r.frame?.assetId)).frame.assetId, "A2");
+  await f.asset(a => a.queue, "A2");
+  rover.child.kill("SIGKILL");
+  await rover.closed;
+  south.child.kill();
+  await south.closed;
+  await f.start();
+  const back = f.scout();
+  assert.equal((await back.wait("assigned")).assetId, "A3");
+  assert.deepEqual((await back.wait("queue")).queue.taskIds, []);
+  await back.wait("measured");
+  back.child.stdin.write("step");
+  await f.command("A3");
+  await back.wait(r => r.queue?.taskIds.length);
+  assert.equal(back.log.filter(r => r.measurement).length, 1);
+  assert.equal(back.log.some(r => r.update), false);
+  assert.equal(statSync(f.file + ".assignment").mode & 0o777, 0o600);
+});
+
+test("A reboot into a fresh Run gets the new Run and no old work", async t => {
+  const f = await saved(t);
+  const gateway = await f.start();
+  const rover = f.scout();
+  const { run } = await rover.wait("assigned");
+  await f.command();
+  await f.asset(a => a.queue?.taskIds.length);
+  rover.child.kill();
+  await rover.closed;
+  gateway.child.kill();
+  await gateway.closed;
+  await f.desk.request({ type: "endRun", requestId: "end", run });
+  f.desk.close();
+  const fresh = await f.openDesk("west");
+  await f.start();
+  const next = f.scout();
+  assert.equal((await next.wait("assigned")).run, fresh.run);
+  assert.deepEqual((await next.wait("queue")).queue.taskIds, []);
 });
