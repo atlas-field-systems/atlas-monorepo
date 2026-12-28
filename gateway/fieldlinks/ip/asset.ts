@@ -31,18 +31,29 @@ async function authenticate(identity: string, psk: Buffer) {
 export async function join(file: string | undefined, asset: Declaration): Promise<AssetEnd> {
   if (!file) throw Error("Rover file required");
   const { identity, psk } = credential(readFileSync(file, "utf8"));
-  const socket = await authenticate(identity, psk);
-  const lines = createInterface({ input: socket })[Symbol.asyncIterator]();
-  socket.write(JSON.stringify(asset) + "\n");
-  const reply = JSON.parse((await lines.next()).value!);
-  if (reply.refused) throw Error(reply.refused);
+  async function open() {
+    const socket = await authenticate(identity, psk);
+    const lines = createInterface({ input: socket })[Symbol.asyncIterator]();
+    socket.write(JSON.stringify(asset) + "\n");
+    const reply = JSON.parse((await lines.next()).value!);
+    if (reply.refused) throw Error(reply.refused);
+    return { socket, lines, assignment: reply };
+  }
+  let session = await open();
   return {
-    assignment: reply,
+    get assignment() { return session.assignment; },
+    work: (async function* () {
+      while (true) {
+        for await (const line of session.lines) yield JSON.parse(line);
+        session = await open();
+      }
+    })(),
     availability(availableCommands) {
-      socket.write(JSON.stringify({ availableCommands }) + "\n");
+      asset.availableCommands = availableCommands;
+      session.socket.write(JSON.stringify({ availableCommands }) + "\n");
     },
     report(report) {
-      socket.write(JSON.stringify(report) + "\n");
+      session.socket.write(JSON.stringify(report) + "\n");
     },
   };
 }

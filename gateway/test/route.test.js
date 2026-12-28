@@ -17,13 +17,13 @@ test("A discovered rover registers, establishes contact and moves in an open Run
   const assigned = await rover.wait("assigned");
   assert.deepEqual([assigned.run, assigned.assetId, assigned.lastThread], [early.run, "A1", 0]);
   const scout = await moved;
-  assert.deepEqual(contact, ["unknown", "yes", "yes"]);
+  assert.deepEqual(contact, ["unknown", "yes", "yes", "yes"]);
   assert.deepEqual(early.gateway("G1").assetIds, ["A1"]);
   assert.equal(scout.name, "Scout");
   assert.deepEqual(scout.description, {
-    type: "rover", reports: ["position"], settings: [], commands: [], limits: {},
+    type: "rover", reports: ["position", "setting"], settings: ["pause"], commands: ["move-to", "return-home"], limits: {},
   });
-  assert.deepEqual(scout.availability, []);
+  assert.deepEqual(scout.availability, ["move-to", "return-home"]);
   assert.deepEqual(scout.reports[0].position, { latitude: 35, longitude: -81 });
 
   const live = [scout.reports[0]];

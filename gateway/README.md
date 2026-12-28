@@ -4,9 +4,9 @@ A Gateway uses the shared Atlas client library to connect to one Core over IP. E
 
 Every Gateway sees the full live operation across the field. Only the Gateway that registered a rover can relay work to it or report on its behalf. Core keeps operator identities and administrative data private.
 
-## First build
+## Software rover
 
-The first milestone is watching a software rover follow a preset route. The Gateway registers it automatically and forwards its Positions. An operator who joins late sees the rover's current location and can trace its whole route from Core's Run history.
+Scout follows a preset route until an operator sends work. The Gateway registers it automatically and forwards its Positions. An operator who joins late sees the rover's current location and can trace its whole route from Core's Run history.
 
 The Gateway runs on Debian and Ubuntu. It ships with both ends of the TypeScript IP Fieldlink for private networks and can load other installed Fieldlinks. LoRa and FRLC come later.
 
@@ -62,4 +62,10 @@ node gateway/dist/rover/index.js --name Scout --file "$HOME/scout.rover"
 
 Scout logs `looking` and keeps asking until it finds a Gateway that verifies its file. You can start either program first. If another Gateway answers, Scout logs why it skipped that Gateway and keeps looking. A missing or damaged file stops Scout immediately.
 
-Once connected, Scout reports four Positions one second apart. Both programs stay in the foreground until stopped. The exercise confines discovery to loopback with `ATLAS_IP_INTERFACE=127.0.0.1`.
+Once connected, Scout reports four Positions one second apart unless given work. Both programs stay in the foreground until stopped. The exercise confines discovery to loopback with `ATLAS_IP_INTERFACE=127.0.0.1`.
+
+## Give Scout work
+
+Use an Interface client to [queue Commands and request pause](../packages/atlas-client/README.md#queue-work-and-request-pause). Scout confirms the order and drives to each destination in two one-second steps. It reports the halfway point and the outcome. Home is its starting point. As a ground rover it reports a failure if asked to set altitude.
+
+Pause holds the current Position and queue. Resume continues from there. A link reconnect keeps Scout running and refreshes its work. Restarting the rover program starts it at home with an empty memory, then loads the current queue and requested settings from its Gateway.

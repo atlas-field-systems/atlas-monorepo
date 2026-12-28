@@ -22,8 +22,8 @@ async function serve(socket: TLSSocket, localId: string, gateway: Gateway) {
   if (first.done) return refuse("Rover disconnected before its declaration");
   const asset = JSON.parse(first.value);
   const assignment = await gateway.register(localId, asset);
-  await gateway.contact(localId, "yes");
   socket.write(JSON.stringify(assignment) + "\n");
+  await gateway.contact(localId, "yes");
   try {
     for await (const line of lines) {
       const message = JSON.parse(line);
@@ -36,9 +36,12 @@ async function serve(socket: TLSSocket, localId: string, gateway: Gateway) {
 }
 
 const ip: FieldlinkFactory = ({ trust }) => {
-  const active = new Set<string>();
+  const active = new Map<string, { socket: TLSSocket; done: Promise<void> }>();
   const identities = new WeakMap<TLSSocket, string>();
   return {
+    send(localId, work) {
+      active.get(localId)!.socket.write(JSON.stringify(work) + "\n");
+    },
     async start(gateway) {
       const server = createServer({
         ...tls,
@@ -50,17 +53,16 @@ const ip: FieldlinkFactory = ({ trust }) => {
         },
       }, async socket => {
         const localId = identities.get(socket)!;
+        // Let the previous socket finish forwarding its last reports and contact verdict.
+        const previous = active.get(localId);
+        if (previous && !previous.socket.readable) await previous.done;
         if (active.has(localId)) {
           return refuse("Local ID already connected", socket);
         }
-        active.add(localId);
-        try {
-          await serve(socket, localId, gateway);
-        } catch (error) {
-          refuse(error instanceof Error ? error.message : String(error), socket);
-        } finally {
-          active.delete(localId);
-        }
+        const done = serve(socket, localId, gateway)
+          .catch(error => refuse(error instanceof Error ? error.message : String(error), socket))
+          .finally(() => active.delete(localId));
+        active.set(localId, { socket, done });
       });
       server.on("tlsClientError", () => refuse("Could not verify rover file"));
       server.listen(0, network);

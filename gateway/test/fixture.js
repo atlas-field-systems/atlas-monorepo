@@ -9,6 +9,8 @@ import { setDefaultCACertificates } from "node:tls";
 import { connect } from "@atlas-field-systems/client";
 import { startCore } from "@atlas-field-systems/core";
 
+const programs = new WeakMap();
+
 export function launch(t, ...args) {
   return launchFrom(t, "127.0.0.1", ...args);
 }
@@ -24,7 +26,7 @@ export function launchFrom(t, address, ...args) {
   const lines = createInterface({ input: child.stdout });
   lines.on("line", line => log.push(JSON.parse(line)));
   const closed = once(child, "close");
-  t.after(async () => {
+  programs.get(t).push(async () => {
     child.kill();
     await closed;
     assert.equal(errors, "", args[0] + " wrote to stderr: " + errors);
@@ -37,7 +39,7 @@ export function launchFrom(t, address, ...args) {
       const record = JSON.parse(value);
       if (events.some(e => typeof e === "function" ? e(record) : e === record.event)) return record;
     }
-    throw Error(`Exited before ${events}`);
+    throw Error(`Exited before ${events} ${errors}`);
   }
   return { child, wait, log, closed };
 }
@@ -52,10 +54,14 @@ export async function field(t, { start = true } = {}) {
   const data = join(dir, "core");
   const desks = [];
   let core;
+  const children = [];
+  programs.set(t, children);
   t.after(async () => {
+    const stopped = await Promise.allSettled(children.map(stop => stop()));
     for (const client of desks) client.close();
     await core?.close();
     rmSync(dir, { recursive: true });
+    for (const result of stopped) if (result.status === "rejected") throw result.reason;
   });
   const trust = join(dir, "north");
   const file = join(dir, "rover");
@@ -77,7 +83,7 @@ export async function field(t, { start = true } = {}) {
     return client;
   }
   async function startGateway(name = "North", registry = trust) {
-    const gateway = launch(t, "dist/cli/index.js", "start", "--fieldlink", "ip",
+    const gateway = launch(t, "--import", "./test/wire.js", "dist/cli/index.js", "start", "--fieldlink", "ip",
       "--core", core.url, "--ca", ca, "--name", name, "--trust", registry);
     await gateway.wait("listening");
     return gateway;

@@ -19,11 +19,19 @@ test("A native rover converts height above its base and refreshes availability",
   await untilAsset(east, assetId, a => !a.availability.length);
   native.child.kill();
   await native.closed;
-  const returned = launch(t, "test/native.js", file, "changed");
+  await untilAsset(east, assetId, a => a.contact.status === "no");
+  const reply = await east.request({
+    type: "command", requestId: "away", assetId,
+    action: { command: "move-to", position: { latitude: 35, longitude: -81 } },
+  });
+  assert.equal(reply.type, "accepted");
+  const returned = launch(t, "--import", "./test/wire.js", "test/native.js", file, "changed");
   assert.equal((await returned.wait("assigned")).assetId, assetId);
   const resumed = await untilAsset(east, assetId, a => a.availability.length);
   assert.deepEqual(resumed.description, scout.description);
   assert.deepEqual(resumed.availability, ["move-to"]);
+  const { frame } = await returned.wait(row => row.frame?.tasks);
+  assert.equal(frame.tasks[0].id, reply.taskId);
 
   const other = join(dir, "basic");
   issue(trust, other, "basic");
@@ -49,7 +57,7 @@ test("Twenty independent trails survive a drop, a refused declaration and a kill
   });
   const rovers = await Promise.all(files.map(async (file, i) => {
     const name = "Scout " + i;
-    const rover = launch(t, "--import", "./test/drive.js", "dist/rover/index.js", "--file", file, "--name", name);
+    const rover = launch(t, "--import", "./test/wire.js", "--import", "./test/drive.js", "dist/rover/index.js", "--file", file, "--name", name);
     const { assetId } = await rover.wait("assigned");
     const asset = await untilAsset(east, assetId, a => a.reports.length);
     assert.equal(asset.name, name);
@@ -66,6 +74,9 @@ test("Twenty independent trails survive a drop, a refused declaration and a kill
     assert.match(bad.log.at(-1).reason, new RegExp(key));
     assert.equal(east.picture().assets.length, 20);
   }
+  rovers[1].child.stdin.write("disconnect");
+  await untilAsset(east, rovers[1].assetId, a => a.contact.status === "no");
+  await untilAsset(east, rovers[1].assetId, a => a.contact.status === "yes");
   rovers[0].child.kill("SIGKILL");
   await untilAsset(east, rovers[0].assetId, a => a.contact.status === "no");
   await Promise.all(rovers.map(async (rover, i) => {

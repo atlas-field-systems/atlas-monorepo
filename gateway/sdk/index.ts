@@ -1,11 +1,17 @@
-import type { Asset, AssetId, AssetReport, Availability, Contact } from "@atlas-field-systems/protocol";
+import type { Asset, AssetId, AssetReport, Availability, ConfirmedQueue, Contact, Task, TaskUpdate } from "@atlas-field-systems/protocol";
 
 export type Declaration = Pick<Asset, "name" | "description"> & { availableCommands: Availability };
 export type Assignment = { run: string; assetId: AssetId; lastThread: number };
-export type Report = {
-  reportId: string;
-  measurement: Extract<AssetReport, { report: "position" }>;
+export type Work = {
+  tasks: Pick<Task, "id" | "action">[];
+  cancellations: Task["id"][];
+  requestedSettings: Asset["requestedSettings"];
 };
+export type Report = { reportId: string } & (
+  | { measurement: AssetReport }
+  | { queue: ConfirmedQueue }
+  | { update: TaskUpdate }
+);
 
 export interface Gateway {
   register(localId: string, asset: Declaration): Promise<Assignment>;
@@ -17,11 +23,13 @@ export interface Gateway {
 export type FieldlinkFactory = (options: Record<string, string>) => Fieldlink;
 
 export interface Fieldlink {
+  send(localId: string, work: Work): void;
   start(gateway: Gateway): Promise<void>;
 }
 
 export interface AssetEnd {
   assignment: Assignment;
+  work: AsyncIterable<Work>;
   availability(availableCommands: Availability): void;
   report(report: Report): void;
 }

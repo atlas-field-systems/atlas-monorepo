@@ -47,7 +47,7 @@ If a rover drops during registration or its declaration is refused, the IP Field
 
 ## Fieldlink SDK
 
-A package exports a function that takes its own options and returns a [Fieldlink](../sdk/index.ts). Its `start` method receives the Gateway's registration, contact, availability and Position callbacks. Registration returns the Run, Asset ID and last Observation thread number. The Asset end exposes that assignment and accepts Position reports and availability changes. On return, the Gateway sends the new available Commands to Core and keeps the original description.
+A package exports a function that takes its own options and returns a [Fieldlink](../sdk/index.ts). Its `start` method receives the Gateway's registration, contact, availability and report callbacks. Registration returns the Run, Asset ID and last Observation thread number. The Asset end exposes that assignment and a stream of work. It accepts availability changes, measurements, confirmed queues and Task updates. The Gateway calls `send` with the complete queue, cancellations and requested settings on each change and each connection. On return, the Gateway sends the new available Commands to Core and keeps the original description.
 
 The IP Asset end can convert a local fix with `fromLocalFix`. Supply the base elevation in metres above sea level (EGM96). A reading 250 cm above a 120 m base becomes 122.5 m in Core. The rover needs no Atlas version.
 
