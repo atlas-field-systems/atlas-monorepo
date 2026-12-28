@@ -2,32 +2,20 @@ import { isProgramKey } from "@atlas-field-systems/api";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { once } from "node:events";
 import { isIP } from "node:net";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import { connect } from "node:tls";
 import { service } from "./service.js";
 import { save } from "../src/instance.js";
-import * as ip from "@atlas-field-systems/gateway/ip";
+import { fieldlink, links, home } from "./fieldlinks.js";
 
 export function directory(name: string, creating = false) {
   if (!name || [".", ".."].includes(name) || name.includes("/")) throw Error("Expected a Gateway name");
-  const dir = resolve(process.env.ATLAS_HOME ?? join(homedir(), ".atlas"), "gateways", name);
+  const dir = resolve(home, "gateways", name);
   if (creating && existsSync(dir)) throw Error(`Gateway ${name} is already set up.`);
   if (!creating && !existsSync(join(dir, "settings.json"))) throw Error(`Gateway ${name} is not set up.`);
   return dir;
-}
-
-const links = new Map([["ip", ip]]);
-export const optionFlags = Object.fromEntries(Array.from(links.values()).flatMap(link =>
-  link.options.map(({ name }) => [name, { type: "string" as const }])
-));
-
-export function fieldlink(name: string) {
-  const link = links.get(name);
-  if (!link) throw Error("Unknown Fieldlink");
-  return link;
 }
 
 export async function trusted(core: string, ca?: string) {

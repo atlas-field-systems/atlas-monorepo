@@ -1,7 +1,7 @@
 import { edit, request, result, untilGateway } from "./management.js";
 import assert from "node:assert/strict";
 import { execFileSync, execFile, spawnSync, spawn } from "node:child_process";
-import { cpSync, globSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, renameSync, globSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
@@ -408,4 +408,68 @@ test("An Admin restarts the saved service and both settings follow it into the n
   check(await untilGateway(fresh, g => g.health === "healthy", "G2"));
   await run(["stop", "North"]);
   assert.equal(pid(), "0");
+});
+
+test("An installed Cable runs beside IP, takes remote actions and survives a CLI update", { timeout: 60000 }, async t => {
+  const { root, home, run } = install(t);
+  const f = await saved(t);
+  const { desk } = f;
+  const json = async (...args) => JSON.parse((await run([...args, "--json"])).stdout);
+  const pack = folder => execFileSync("npm", ["pack", folder, "--silent", "--pack-destination", root],
+    { encoding: "utf8" }).trim();
+  const file = pack("../examples/fieldlink-cable");
+  assert.deepEqual(await json("fieldlink", "install", file), { installed: ["cable"] });
+  rmSync(join(root, file));
+  const example = join(home, "fieldlinks/node_modules/fieldlink-cable");
+  execFileSync(process.execPath, [join(example, "check.js"), join(process.cwd(), "dist/sdk/check.js")]);
+  const cable = join(root, "cable");
+  mkdirSync(cable, { mode: 0o700 });
+  const ca = join(f.data, "cert");
+  const { stderr } = await run(["setup"], ["North", f.url, ca, "", "cable", "cable", ""].join("\n"));
+  assert.match(stderr, /Fieldlink \(ip, cable\).*Private cable directory/s);
+  const setup = (name, ...args) => json("setup", "--name", name, "--core", f.url, "--ca", ca, "--open", ...args);
+  await setup("Spare", "--fieldlink", "cable", "--cable", cable);
+  await setup("South", "--fieldlink", "ip", "--trust", f.trust);
+  await run(["start", "North"]);
+  const rover = launch(t, join(example, "rover.js"), cable);
+  await rover.wait("assigned");
+  await f.asset(a => a.reports.some(r => r.position));
+  await run(["start", "South"]);
+  const scout = f.scout();
+  assert.equal((await scout.wait("assigned")).assetId, "A2");
+  const move = await f.command();
+  await f.asset(a => desk.task(move).execution.state === "done" && a.reports.some(r => r.position?.latitude === 35.00004));
+  assert.equal(desk.gateway("G2").fieldlink.type, "ip");
+  assert.equal(desk.gateway("G1").fieldlink.type, "cable");
+  assert.deepEqual(await edit(desk, "gateway", "diagnosticInterval", 1), { status: "succeeded", value: 1 });
+  assert.deepEqual(await edit(desk, "fieldlink", "checkInterval", 200), { status: "succeeded", value: 200 });
+  await untilGateway(desk, g => g.fieldlink.diagnostics.connected.value);
+  renameSync(cable, cable + "-out");
+  assert.equal((await untilGateway(desk, g => g.health === "unhealthy")).contact.status, "yes");
+  renameSync(cable + "-out", cable);
+  await untilGateway(desk, g => g.health === "healthy");
+  await f.asset(a => a.contact.status === "yes");
+  for (const target of ["fieldlink", "gateway"]) {
+    const replies = await Promise.all([1, 2].map(() => request(desk, { type: "restart", target })));
+    for (const reply of replies)
+      assert.deepEqual(await result(desk, reply.managementId), { status: "succeeded" });
+    await f.asset(a => a.contact.status === "yes");
+    assert.equal(desk.gateway("G1").fieldlink.settings.checkInterval.value, 200);
+  }
+  await run(["stop", "North"]);
+  await f.asset(a => a.contact.status === "no");
+  const release = join(root, "release");
+  cpSync("dist/package", release, { recursive: true });
+  const manifest = join(release, "package.json");
+  const next = { ...JSON.parse(readFileSync(manifest)), version: "0.0.0-cable" };
+  writeFileSync(manifest, JSON.stringify(next));
+  assert.equal((await json("update", pack(release))).version, next.version);
+  await run(["start", "North"]);
+  await f.asset(a => a.contact.status === "yes");
+  assert.deepEqual(desk.gateway("G1").assetIds, ["A1"]);
+  assert.equal(desk.gateway("G1").fieldlink.type, "cable");
+  assert.equal(desk.gateway("G1").fieldlink.settings.checkInterval.value, 200);
+  assert.deepEqual(desk.gateway("G2").assetIds, ["A2"]);
+  await run(["stop", "North"]);
+  await run(["stop", "South"]);
 });

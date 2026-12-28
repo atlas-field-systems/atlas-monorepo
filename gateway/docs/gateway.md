@@ -93,6 +93,6 @@ The Gateway tells Core which settings the Admin can edit remotely. It marks chan
 
 The Gateway applies the change and reports the result through Core to the Interfaces. Core records the requester, change, time and outcome in the Run log. The Gateway saves its own configuration according to its [saved or temporary mode](cli.md#saved-and-temporary-gateways).
 
-Two settings are available. The diagnostic interval (1 to 3600 seconds, default 5) takes effect immediately. The IP file chunk size (1 to 1024 KiB, default 64) takes effect when the Fieldlink next starts. Smaller chunks give Positions and heartbeats more frequent turns on a slow link.
+A Gateway running IP offers two settings. The diagnostic interval (1 to 3600 seconds, default 5) takes effect immediately. The IP file chunk size (1 to 1024 KiB, default 64) takes effect when the Fieldlink next starts. Smaller chunks give Positions and heartbeats more frequent turns on a slow link.
 
 A Fieldlink restart leaves Core connected. A Gateway restart opens a fresh Core connection, using the same registration and management request ID. Systemd replaces the saved process. A foreground Gateway starts again in the same terminal and keeps its temporary folder until it stops. Both restarts succeed once the Gateway is online with Core and the Fieldlink is healthy. Check each Asset’s contact to see when it returns. The Gateway handles management requests in order. A single Gateway restart can answer several restart requests received before disconnecting.

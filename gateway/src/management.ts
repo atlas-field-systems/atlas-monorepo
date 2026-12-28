@@ -12,7 +12,7 @@ type Control = {
 };
 
 export function management(
-  client: Client, link: Fieldlink, saved: Instance["remote"], pending: Instance["restart"], control: Control,
+  client: Client, type: string, link: Fieldlink, saved: Instance["remote"], pending: Instance["restart"], control: Control,
 ) {
   const interval = {
     description: "How often the Gateway sends diagnostics to Core",
@@ -34,7 +34,7 @@ export function management(
     if (client.status() !== "live") return;
     const details = {
       health: healthy ? "healthy" : "unhealthy",
-      fieldlink: { type: link.type, diagnostics: link.diagnostics(), settings: link.settings },
+      fieldlink: { type, diagnostics: link.diagnostics(), settings: link.settings },
       settings: { diagnosticInterval: interval },
     };
     await send({ type: "gatewayDetails", requestId: randomUUID(), details });

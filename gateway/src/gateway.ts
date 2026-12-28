@@ -32,9 +32,11 @@ async function connectCore(url: string, name: string, previous?: Instance, key?:
   }
 }
 
-export async function start(url: string, name: string, link: Fieldlink, dir: string, key: string | undefined, startup: Startup) {
+type Configuration = { core: string; name: string; fieldlink: string; key?: string };
+
+export async function start(config: Configuration, link: Fieldlink, dir: string, startup: Startup) {
   const previous = readInstance(dir);
-  const client = await connectCore(url, name, previous, key, startup);
+  const client = await connectCore(config.core, config.name, previous, config.key, startup);
   let run = client.run;
   let reports = storage(client, dir);
   const assets = new Map<string, {
@@ -59,7 +61,7 @@ export async function start(url: string, name: string, link: Fieldlink, dir: str
   let finish: () => void;
   const stopped = new Promise<void>(resolve => { finish = resolve; });
   const returning = previous?.run === run && previous.gatewayId === client.session.id;
-  const admin = management(client, link, previous?.remote, returning ? previous.restart : undefined, {
+  const admin = management(client, config.fieldlink, link, previous?.remote, returning ? previous.restart : undefined, {
     persist,
     async restart(target) {
       await link.stop();

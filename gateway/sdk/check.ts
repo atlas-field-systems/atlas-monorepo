@@ -88,7 +88,7 @@ export async function checkFieldlink(
 
   await link.start(gateway);
   try {
-    assert.ok(link.type, "Missing Fieldlink type");
+    assert.ok(module.type, "Missing Fieldlink type");
     assert.ok(healthy, "Fieldlink did not report healthy");
     const asset = await join(structuredClone(declaration));
     const work = asset.work[Symbol.asyncIterator]();

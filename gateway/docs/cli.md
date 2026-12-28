@@ -39,7 +39,16 @@ The CLI starts and stops individual Gateways. Both modes run the same software a
 
 ## Fieldlink installation
 
-IP comes with the Gateway. Installing other Fieldlinks is planned in #49.
+IP comes with the Gateway. To add a trusted local package, run
+
+```sh
+atlas-gateway fieldlink install FILE.tgz
+atlas-gateway setup
+```
+
+The CLI installs offline under `$ATLAS_HOME/fieldlinks`. Setup lists the package alongside IP and asks for its options. Each option also works as a flag in setup and foreground start. The package runs inside the Gateway process. Updating the CLI leaves installed Fieldlinks in place.
+
+See [Cable](fieldlinks.md#write-a-fieldlink) for a working package and the shared check.
 
 ## Logs
 

@@ -25,6 +25,7 @@ export interface Gateway {
 }
 
 export interface FieldlinkModule {
+  type: string;
   options: { name: string; label: string; path?: boolean }[];
   default: FieldlinkFactory;
 }
@@ -32,7 +33,6 @@ export interface FieldlinkModule {
 export type FieldlinkFactory = (options: Record<string, string>) => Fieldlink;
 
 export interface Fieldlink {
-  type: string;
   settings: Record<string, Setting>;
   edit(name: string, value: Value): void;
   diagnostics(): Record<string, Diagnostic>;

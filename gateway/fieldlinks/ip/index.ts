@@ -49,6 +49,8 @@ async function serve(socket: TLSSocket, localId: string, gateway: Gateway, chunk
   }
 }
 
+export const type = "ip";
+
 const ip: FieldlinkFactory = ({ trust }) => {
   const active = new Map<string, { socket: TLSSocket; done: Promise<void> }>();
   const identities = new WeakMap<TLSSocket, string>();
@@ -58,7 +60,6 @@ const ip: FieldlinkFactory = ({ trust }) => {
     description: "File data sent per round trip", value: 64, unit: "KiB", requiresRestart: true,
   };
   return {
-    type: "ip",
     settings: { chunkSize },
     edit(name, value) {
       if (name !== "chunkSize" || typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 1024)

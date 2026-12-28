@@ -71,6 +71,8 @@ For a scripted setup use the equivalent flags. Replace `--key-file north.key` wi
 atlas-gateway setup --name North --core "$CORE_URL" --ca "$CA_FILE" --key-file north.key --fieldlink ip --trust north.trust
 ```
 
+Use [Fieldlink installation](docs/cli.md#fieldlink-installation) to add another package. The [Cable example](docs/fieldlinks.md#write-a-fieldlink) shows both ends and how to check them.
+
 ## Prepare a rover
 
 ```sh

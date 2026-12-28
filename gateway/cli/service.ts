@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 export function service(dir: string) {
   const id = createHash("sha256").update(dir).digest("hex").slice(0, 16);
@@ -30,6 +30,7 @@ Restart=on-failure
 RestartSec=1s
 RestartPreventExitStatus=78
 ExecStart=:${cli}
+Environment=${quote("ATLAS_HOME=" + dirname(dirname(dir)))}
 ${address ? "Environment=" + quote("ATLAS_IP_INTERFACE=" + address) : ""}
 StandardOutput=append:${log.replaceAll("%", "%%")}
 UMask=0077

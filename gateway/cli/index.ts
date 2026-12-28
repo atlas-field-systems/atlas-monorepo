@@ -7,7 +7,8 @@ import { parseArgs } from "node:util";
 import { temporaryStorage } from "../src/reports.js";
 import { start } from "../src/gateway.js";
 import { createRoverFile } from "../fieldlinks/ip/files.js";
-import { directory, optionFlags, setup, readKey, trusted, fieldlink, type Settings } from "./setup.js";
+import { fieldlink, install, links, loadFieldlinks } from "./fieldlinks.js";
+import { directory, setup, readKey, trusted, type Settings } from "./setup.js";
 import { service } from "./service.js";
 
 const json = process.argv.includes("--json");
@@ -36,13 +37,17 @@ async function run(config: Settings, dir?: string, ready?: (reason?: string) => 
   const storage = dir ?? temporaryStorage();
   while (true) {
     const link = fieldlink(config.fieldlink).default(config.options);
-    await start(config.core, config.name, link, storage, config.key, startup);
+    await start(config, link, storage, startup);
     // systemd replaces the saved process. Keep the foreground terminal and piped key.
     if (ready) process.exit(75);
   }
 }
 
 async function command() {
+  await loadFieldlinks();
+  const optionFlags = Object.fromEntries(Array.from(links.values()).flatMap(link =>
+    link.options.map(({ name }) => [name, { type: "string" as const }])
+  ));
   const { positionals: [action, name, target], values } = parseArgs({
     allowPositionals: true,
     options: {
@@ -61,10 +66,15 @@ async function command() {
     },
   });
   if (!action || action === "help" || values.help) {
-    const commands = ["setup", "rover-file NAME", "start NAME", "stop NAME", "logs NAME", "boot enable|disable NAME", "update FILE.tgz"];
+    const commands = ["setup", "rover-file NAME", "start NAME", "stop NAME", "logs NAME", "boot enable|disable NAME", "fieldlink install FILE.tgz", "update FILE.tgz"];
     return output(commands.map(command => "atlas-gateway " + command).join("\n"), { commands });
   }
   const flags: Record<string, string | boolean | undefined> = values;
+  if (action === "fieldlink") {
+    if (name !== "install" || !target) throw Error("Expected fieldlink install FILE.tgz");
+    const installed = await install(target);
+    return output("Installed Fieldlinks: " + installed.join(", "), { installed });
+  }
   if (action === "setup") {
     const saved = await setup(values);
     return output(saved.name + " set up", saved);
@@ -114,7 +124,7 @@ async function command() {
     });
     return output(lines.join("\n"), rows);
   }
-  if (action !== "start" && action !== "stop") throw Error("Expected setup, start, stop, boot, update, logs or rover-file");
+  if (action !== "start" && action !== "stop") throw Error("Expected setup, start, stop, boot, fieldlink, update, logs or rover-file");
   const running = action === "start";
   const warning = gateway[action]() || undefined;
   const status = running ? " running" : " stopped";

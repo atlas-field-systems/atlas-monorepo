@@ -1,0 +1,8 @@
+{
+  "name": "fieldlink-cable",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "index.js",
+  "files": ["index.js", "rover.js", "check.js"],
+  "scripts": { "test": "node --test check.js" }
+}

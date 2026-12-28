@@ -99,3 +99,33 @@ The Gateway does not automatically forward its full picture to Assets. How Asset
 Each Fieldlink is an independent package with both ends developed and tested together. Atlas keeps the bundled IP reference implementation in `fieldlinks/ip/` and plans `fieldlinks/lora/` and `fieldlinks/frlc/` later.
 
 Third parties can build and distribute packages from their own repos. All Fieldlinks use the same SDK and load the same way.
+
+## Write a Fieldlink
+
+[Copy the Cable package](../../examples/fieldlink-cable/). It connects one rover to one Gateway through a Unix socket in a private directory on the same computer. Each end uses Node alone. From the repository root after the [build](cli.md#pack-the-command), try the copy with the actual SDK check.
+
+```sh
+example=$(mktemp -d)
+cp -R examples/fieldlink-cable "$example/cable"
+node "$example/cable/check.js" "$PWD/gateway/dist/sdk/check.js"
+npm pack "$example/cable" --pack-destination "$example"
+atlas-gateway fieldlink install "$example/fieldlink-cable-1.0.0.tgz"
+```
+
+Start with [index.js](../../examples/fieldlink-cable/index.js). Keep the exports and replace the transport.
+
+1. Export a unique `type` and an `options` array. Each option has a flag name and prompt label. Mark paths with `path: true` so setup saves an absolute path.
+2. The default function takes those options and returns the [Gateway end](../sdk/index.ts). Start the connection in `start`, report health changes, and close connections on `reset` so Assets register again. Release the listener and timers on `stop`. Only put remotely editable values in `settings`. Validate edits before changing the value.
+3. Connect the Asset end with a declaration. Pass the local ID and previous assignment on registration. Deliver the entire work order to the Asset. Keep each report until the Gateway has saved it, replay the latest values first, and clear catch-up once the receipts arrive.
+4. In [check.js](../../examples/fieldlink-cable/check.js), supply your module, local options and a function that joins the Asset. Re-run the same check against the copy.
+
+To drive the example, use an open Core with its address in `CORE_URL` and local CA in `CA_FILE`. Give this instance its own private directory.
+
+```sh
+mkdir -m 700 "$example/socket"
+atlas-gateway setup --name Bench --core "$CORE_URL" --ca "$CA_FILE" --open --fieldlink cable --cable "$example/socket"
+atlas-gateway start Bench
+node "$example/cable/rover.js" "$example/socket"
+```
+
+The [example rover](../../examples/fieldlink-cable/rover.js) reports its starting Position and accepts a move-to Task. An Admin can change how often Cable checks the socket. Moving the socket directory away and back simulates unplugging and reconnecting it. Stop the rover with Ctrl+C and run `atlas-gateway stop Bench`. Keep the socket directory for the next start.
