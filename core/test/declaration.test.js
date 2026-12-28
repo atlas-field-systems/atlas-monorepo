@@ -122,7 +122,7 @@ test("Only the registering Gateway can refresh a rover's available Commands with
   };
   for (const [client, reason] of [
     [south, /not registered/],
-    [desk, /Gateway required/],
+    [desk, /Only a Gateway can send this request./],
   ]) {
     const reply = await client.request(change);
     assert.equal(reply.type, "refused");

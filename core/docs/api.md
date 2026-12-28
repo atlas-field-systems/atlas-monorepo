@@ -126,6 +126,8 @@ This check stops at the Gateway. An Asset needs no Atlas version or client libra
 
 Each request carries an ID the sender picks. Core replies with that ID in one of two ways: accepted, with the new record's ID (such as T5) or the data asked for (such as a new API key), or refused, with a reason. There are no other reply kinds.
 
+Core tells the operator what to change in plain words and includes units for measured limits. A refused Command has the same reason in the reply, the Asset's work history and the activity feed. A refused queue reorder or Asset Setting gets only a reply.
+
 A refused request leaves the connection open, so the program can fix it and resend. An API version mismatch closes the connection.
 
 ## IDs

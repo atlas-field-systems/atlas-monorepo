@@ -34,7 +34,7 @@ test("Map credits are public to connections, provider keys and setup stay privat
   assert.deepEqual(await gateway.setMapProviders(settings), {
     type: "refused",
     requestId: "maps",
-    reason: "Admin required",
+    reason: "Only an Admin can do this.",
   });
   assert.equal((await admin.mapProviders()).tiles.keySet, false);
   const after = admin.activityCount;
@@ -300,7 +300,7 @@ test("Every authenticated role can read maps and terrain. Only Admins see key st
     assert.deepEqual(await reader.setMapProviders(settings), {
       type: "refused",
       requestId: "maps",
-      reason: "Admin required",
+      reason: "Only an Admin can do this.",
     });
     assert.doesNotMatch(JSON.stringify(await reader.mapInfo()), /key/i);
     assert.deepEqual(await reader.vectorTile(12, 904, 1572), vector);

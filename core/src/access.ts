@@ -99,7 +99,8 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
         const removed = db
           .prepare("DELETE FROM programKeys WHERE id=? RETURNING registrationId")
           .get(input.keyId);
-        if (!removed) return { type: "refused", requestId, reason: "Unknown key" };
+        if (!removed)
+          return { type: "refused", requestId, reason: "That key is no longer active." };
         if (typeof removed.registrationId === "string") revoked(removed.registrationId);
         return { type: "accepted", requestId };
       }
@@ -137,7 +138,7 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
         request.type === "changePassword" ? actor.username! : request.username.toLowerCase();
       const exists = lookup.get(username);
       if (request.type === "createAccount") {
-        if (exists) return "Username already exists";
+        if (exists) return "That username is taken. Choose another.";
         db.prepare("INSERT INTO accounts VALUES (?, ?, ?, ?)").run(
           username,
           request.role,
@@ -145,7 +146,7 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
         );
         return;
       }
-      if (!exists) return "Unknown account";
+      if (!exists) return "No account has that username.";
       switch (request.type) {
         case "deleteAccount":
           db.prepare("DELETE FROM accounts WHERE username=?").run(username);

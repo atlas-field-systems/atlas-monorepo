@@ -18,7 +18,13 @@ import {
   type Reply,
 } from "@atlas-field-systems/api";
 
-export const controlDenied = "May command Assets required";
+export const controlDenied = "This Plugin needs permission to control Assets.";
+const actions = {
+  "move-to": "move to a destination",
+  takeoff: "take off",
+  "return-home": "return home",
+  land: "land",
+};
 
 function credit(actor: Api["Contributor"]) {
   return actor.kind === "interface" ? (actor.username ?? actor.id) : actor.id;
@@ -711,12 +717,19 @@ export function openRun(
   ): Api["ManagementAccepted"] | Api["Refused"] {
     const { gatewayId, action, requestId } = message;
     let reason;
-    if (actor.kind !== "interface" || actor.role !== "admin") reason = "Admin required";
-    else if (!online) reason = "Gateway offline";
+    if (actor.kind !== "interface" || actor.role !== "admin") reason = "Only an Admin can do this.";
+    else if (!online) reason = "The Gateway is offline. Try again when it reconnects.";
     else if (action.type === "edit") {
       const setting = editable(gatewayId, action);
-      if (!setting) reason = "Unknown setting";
-      else if (typeof setting.value !== typeof action.value) reason = "Invalid setting type";
+      if (!setting) reason = "Choose a setting this Gateway lets you edit.";
+      else if (typeof setting.value !== typeof action.value) {
+        const label = `“${setting.description}”`;
+        if (typeof setting.value === "number") {
+          const unit = setting.unit ? ` in ${setting.unit}` : "";
+          reason = `Enter a number${unit} for ${label}.`;
+        } else if (typeof setting.value === "boolean") reason = `Turn ${label} on or off.`;
+        else reason = `Enter text for ${label}.`;
+      }
     }
     const managementId = randomUUID();
     append({
@@ -814,10 +827,11 @@ export function openRun(
     const { requestId } = message;
     const refuse = (reason: string): Reply => ({ type: "refused", requestId, reason });
     if (message.type === "selectArea") {
-      if (actor.kind !== "interface" || actor.role !== "admin") return refuse("Admin required");
+      if (actor.kind !== "interface" || actor.role !== "admin")
+        return refuse("Only an Admin can do this.");
       const { outline } = message;
       if (outline.west >= outline.east || outline.south >= outline.north)
-        return refuse("Expected a nonempty rectangle from west to east and south to north");
+        return refuse("Draw a rectangle from southwest to northeast.");
       const selected: Api["OperatingArea"] = { outline, percent: 0, status: "downloading" };
       append({ type: "areaSelected", source: "core", actor, decidedAt: now(), area: selected });
       publish({ gateways: [], assets: [], area: selected });
@@ -826,7 +840,7 @@ export function openRun(
     if (message.type === "observe") {
       const { measurement, reportId } = message;
       if (actor.kind !== "plugin" || measurement.sourceId !== actor.id)
-        return refuse("Observation source must match Plugin");
+        return refuse("A Plugin can only send its own sightings.");
       const receivedAt = now();
       if (!observe(actor, measurement, receivedAt)) return refuse("Invalid Observation polygon");
       const trace = {
@@ -841,10 +855,11 @@ export function openRun(
       return { type: "accepted", requestId };
     }
     if (message.type === "setPluginControl") {
-      if (actor.kind !== "interface" || actor.role !== "admin") return refuse("Admin required");
+      if (actor.kind !== "interface" || actor.role !== "admin")
+        return refuse("Only an Admin can do this.");
       const { pluginId, mayCommandAssets } = message;
       if (!plugins.has(pluginId) || (auth && !auth.hasRegistration(pluginId)))
-        return refuse("Unknown or revoked Plugin");
+        return refuse("Choose a Plugin with access to this Run.");
       append({
         type: "pluginControl",
         source: "core",
@@ -859,15 +874,16 @@ export function openRun(
     }
     if (message.type === "devices") {
       if (actor.kind !== "interface" || actor.role === "observer")
-        return refuse("Operator required");
+        return refuse("Only an Operator or Admin can do this.");
       return { type: "accepted", requestId, devices: [...devices.values()] };
     }
     if (message.type === "inspectRun") {
-      if (actor.kind !== "interface" || actor.role !== "admin") return refuse("Admin required");
+      if (actor.kind !== "interface" || actor.role !== "admin")
+        return refuse("Only an Admin can do this.");
       return { type: "accepted", requestId, inspection: inspectRun() };
     }
     if (actor.kind === "interface" && actor.role === "observer") {
-      const reason = "Operator required";
+      const reason = "Only an Operator or Admin can do this.";
       if (message.type === "command")
         refusedCommand(actor, message.assetId, message.action, reason, message.doItNow);
       return refuse(reason);
@@ -879,12 +895,21 @@ export function openRun(
         return refuse("Another Plugin required");
       const plugin = plugins.get(pluginId);
       if (!plugin || (auth && !auth.hasRegistration(pluginId)))
-        return refuse("Unknown or revoked Plugin");
+        return refuse("Choose a Plugin with access to this Run.");
       const declaration = plugin.pluginJobTypes.find((item) => item.type === jobType);
-      if (!declaration) return refuse("Unknown Job type");
-      if (!matchesTarget(declaration.target, target)) return refuse("Invalid Job target");
+      if (!declaration) return refuse("Choose a Job this Plugin offers.");
+      if (!matchesTarget(declaration.target, target)) {
+        const targets = {
+          point: "a point on the map",
+          area: "an area on the map",
+          asset: "an Asset in this Run",
+          "observation-thread": "a sighting thread in this Run",
+          "geo-feature": "a drawing on the map",
+        };
+        return refuse(`Choose ${targets[declaration.target]} for this Job.`);
+      }
       if (Object.keys(options).length !== declaration.options.length)
-        return refuse("Expected all declared options");
+        return refuse("Fill in each option listed for this Job.");
       for (const option of declaration.options) {
         const value = options[option.name];
         if (
@@ -893,8 +918,12 @@ export function openRun(
             ? typeof value !== "number"
             : typeof value !== "string" ||
               (option.kind === "choice" && !option.choices.includes(value)))
-        )
-          return refuse("Invalid Job option " + option.name);
+        ) {
+          if (option.kind === "choice")
+            return refuse(`Choose a listed value for “${option.label}”.`);
+          const format = option.kind === "number" ? "a number" : "text";
+          return refuse(`Enter ${format} for “${option.label}”.`);
+        }
       }
       const decidedAt = now();
       const job: Job = {
@@ -914,19 +943,19 @@ export function openRun(
     if (message.type === "cancelJob" || message.type === "reportJob") {
       const { jobId } = message;
       const previous = jobs.get(jobId);
-      if (!previous) return refuse("Unknown Job");
+      if (!previous) return refuse("This Job is not in this Run.");
       const { execution } = previous;
-      if (!unfinishedJob(previous)) return refuse("Job already finished");
+      if (!unfinishedJob(previous)) return refuse("This Job has already ended.");
       let job: Job;
       if (message.type === "cancelJob") {
         if (actor.kind === "gateway" || (actor.kind === "plugin" && actor.id === previous.pluginId))
           return refuse("Operator or another Plugin required");
-        if (execution.cancelRequested) return refuse("Cancellation already requested");
+        if (execution.cancelRequested) return refuse("Someone has already requested cancellation.");
         job = { ...previous, execution: { ...execution, cancelRequested: true } };
         append({ type: "jobCancelRequested", source: "core", actor, decidedAt: now(), job });
       } else {
         if (actor.kind !== "plugin" || actor.id !== previous.pluginId)
-          return refuse("Assigned Plugin required");
+          return refuse("Only the Plugin assigned to this Job can report its progress or results.");
         if (ongoing.has(previous.id)) {
           if (message.state === "done") return refuse("Ongoing Jobs cannot report done");
           if (message.state === "cancelled" && !execution.cancelRequested)
@@ -950,7 +979,7 @@ export function openRun(
       if (actor.kind === "gateway") return refuse("Interface or Plugin required");
       const { objectId } = message;
       const previous = objects.get(objectId);
-      if (!previous || "deletedAt" in previous) return refuse("Unknown or deleted file");
+      if (!previous || "deletedAt" in previous) return refuse("This file is no longer available.");
       const decidedAt = now();
       const { id, attribution } = previous;
       const decision = { source: "core" as const, actor, decidedAt };
@@ -963,11 +992,11 @@ export function openRun(
       return { type: "accepted", requestId, objectId };
     }
     if (message.type === "saveJobResult") {
-      if (actor.kind !== "interface") return refuse("Operator required");
+      if (actor.kind !== "interface") return refuse("Only an Operator or Admin can do this.");
       const { jobId, result } = message;
       const feature = resultsByJob.get(jobId)?.find((item) => isDeepStrictEqual(item, result));
-      if (!feature) return refuse("Result no longer available");
-      if (!feature.label.trim()) return refuse("Shared features require a nonblank label");
+      if (!feature) return refuse("Choose a result still in the list.");
+      if (!feature.label.trim()) return refuse("Give the drawing a label before sharing it.");
       message = { type: "createFeature", requestId, feature };
     }
     if (
@@ -977,11 +1006,11 @@ export function openRun(
     ) {
       if (actor.kind === "gateway") return refuse("Interface or Plugin required");
       if ("feature" in message && !validGeometry(message.feature.geometry))
-        return refuse("Invalid feature geometry");
+        return refuse("Check the drawing for crossing edges or missing points.");
       const previous =
         "featureId" in message ? features.get(message.featureId)?.at(-1)?.feature : undefined;
       if ("featureId" in message && (!previous || "deletedAt" in previous))
-        return refuse("Unknown or deleted feature");
+        return refuse("This drawing is no longer on the map.");
       const decidedAt = now();
       const identity = {
         id: previous?.id ?? id("M"),
@@ -1019,8 +1048,10 @@ export function openRun(
     if (message.type === "cancel") {
       if (actor.kind === "gateway") return refuse("Interface required");
       const task = tasks.get(message.taskId);
-      if (!task || !unfinished(task)) return refuse("Unfinished Task required");
-      if (task.execution.cancelRequested) return refuse("Cancellation already requested");
+      if (!task || !unfinished(task))
+        return refuse("Choose a Task that is still in progress or waiting.");
+      if (task.execution.cancelRequested)
+        return refuse("Someone has already requested cancellation.");
       const asset = assets.get(task.assetId)!;
       const entry: Api["CancelRequested"] = {
         type: "cancelRequested",
@@ -1038,12 +1069,12 @@ export function openRun(
       if (actor.kind === "gateway") return refuse("Interface required");
       const { assetId, wantedQueue } = message;
       const asset = assets.get(assetId);
-      if (!asset) return refuse("Unknown Asset");
+      if (!asset) return refuse("This Asset is not in this Run.");
       const current = new Set(asset.wantedQueue);
       if (wantedQueue.length !== current.size || wantedQueue.some((id) => !current.has(id)))
-        return refuse("Include every wanted Task exactly once");
+        return refuse("Include each Task in the queue once.");
       if (asset.running && wantedQueue[0] !== asset.running.taskId)
-        return refuse("Running Task must stay first");
+        return refuse("Keep the running Task first.");
       append({ type: "reordered", source: "core", actor, assetId, wantedQueue, decidedAt: now() });
       asset.wantedQueue = [...wantedQueue];
       publish({ gateways: [], assets: [asset] });
@@ -1053,9 +1084,9 @@ export function openRun(
       if (actor.kind === "gateway") return refuse("Interface required");
       const { assetId, setting } = message;
       const asset = assets.get(assetId);
-      if (!asset) return refuse("Unknown Asset");
+      if (!asset) return refuse("This Asset is not in this Run.");
       if (!asset.description.settings.includes(setting.setting))
-        return refuse("Setting pause not declared");
+        return refuse("This Asset cannot pause.");
       append({
         type: "settingRequested",
         source: "core",
@@ -1074,13 +1105,15 @@ export function openRun(
         refusedCommand(actor, assetId, action, reason, message.doItNow);
         return refuse(reason);
       };
-      if (actor.kind === "gateway") return reject("Interface required");
+      if (actor.kind === "gateway") return reject("Send Commands from the Interface.");
       const asset = assets.get(assetId);
-      if (!asset) return reject("Unknown Asset");
+      if (!asset) return reject("This Asset is not in this Run.");
       if (auth && !auth.hasRegistration(history.get(assetId)!.registration.source))
-        return reject("Gateway registration cannot accept new Tasks");
+        return reject(
+          "This Gateway can no longer accept new Tasks. Choose an Asset on another Gateway.",
+        );
       if (!asset.description.commands.includes(action.command))
-        return reject(`Command ${action.command} not declared`);
+        return reject(`This Asset cannot ${actions[action.command]}.`);
       const { maxAltitude } = asset.description.limits;
       const altitude =
         action.command === "move-to"
@@ -1089,7 +1122,9 @@ export function openRun(
             ? action.altitude
             : undefined;
       if (altitude !== undefined && maxAltitude !== undefined && altitude > maxAltitude)
-        return reject(`Altitude exceeds maxAltitude ${maxAltitude}`);
+        return reject(
+          `Too high. The limit is ${maxAltitude.toLocaleString("en-US", { maximumSignificantDigits: 21 })} m above sea level.`,
+        );
       const decidedAt = now();
       const task: Api["TaskRequested"]["task"] = {
         id: id("T"),
@@ -1115,7 +1150,7 @@ export function openRun(
       publish({ gateways: [], assets: [asset], tasks: applyRequest(asset, tasks, entry) });
       return { type: "accepted", requestId, taskId: task.id };
     }
-    if (actor.kind !== "gateway") return refuse("Gateway required");
+    if (actor.kind !== "gateway") return refuse("Only a Gateway can send this request.");
 
     const gateway = gateways.get(actor.id)!;
     if (message.type === "managementResult") {
@@ -1451,9 +1486,13 @@ export function openRun(
         createdBy = input.assetId;
       } else {
         if (actor.kind === "interface" && actor.role === "observer")
-          return { type: "refused", requestId, reason: "Operator required" };
+          return { type: "refused", requestId, reason: "Only an Operator or Admin can do this." };
         if (input.assetId)
-          return { type: "refused", requestId, reason: "Registering Gateway required" };
+          return {
+            type: "refused",
+            requestId,
+            reason: "Only the Gateway that registered this Asset can upload a file on its behalf.",
+          };
         origin = { source: "core" as const, actor };
         createdBy = credit(actor);
       }
@@ -1476,7 +1515,11 @@ export function openRun(
     ): Api["JobResultsReply"] {
       const previous = jobs.get(jobId);
       if (actor.kind !== "plugin" || actor.id !== previous?.pluginId)
-        return { type: "refused", requestId, reason: "Assigned Plugin required" };
+        return {
+          type: "refused",
+          requestId,
+          reason: "Only the Plugin assigned to this Job can report its progress or results.",
+        };
       if (results.some((result) => !validGeometry(result.geometry)))
         return { type: "refused", requestId, reason: "Invalid result geometry" };
       const job = { ...previous, resultCount: results.length };
