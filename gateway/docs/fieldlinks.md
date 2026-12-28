@@ -47,13 +47,13 @@ If a rover drops during registration or its declaration is refused, the IP Field
 
 ## When a rover goes out of range
 
-Both ends of the IP Fieldlink send a heartbeat every second. Five seconds of silence in either direction means contact is lost. A returning rover keeps trying while the Gateway waits for its old connection to expire. Other rovers keep working.
+Both ends of the IP Fieldlink send a heartbeat every second. Five seconds of silence in either direction means contact is lost. A reset also triggers discovery again. A returning rover keeps trying while the Gateway waits for its old connection to expire. Other rovers keep working.
 
 The Asset end holds each report in memory until the Gateway acknowledges its sequence number. On return it sends the latest measurement of each kind, applied setting, queue and state of each Task before filling the gaps. It tells the Gateway when the last outstanding receipt arrives. Losing a receipt can cause a report to arrive twice. Restarting the rover program clears its buffer.
 
 ## Fieldlink SDK
 
-A package exports a function that takes its own options and returns a [Fieldlink](../sdk/index.ts). Its `start` method receives the Gateway's registration, contact, availability and report callbacks. Registration returns the Run, Asset ID and last Observation thread number. The Asset end exposes that assignment and a stream of work. The Fieldlink tells the Gateway when an Asset has a backlog and when it clears. The Gateway’s report callback finishes once the report is safely on disk. It accepts availability changes, measurements, confirmed queues and Task updates. The Gateway calls `send` with the complete queue, cancellations and requested settings on each change and each connection. On return, the Gateway sends the new available Commands to Core and keeps the original description.
+A package exports a function that takes its own options and returns a [Fieldlink](../sdk/index.ts). Its `start` method receives the Gateway's registration, contact, availability and report callbacks. Registration returns the Run, Asset ID and last Observation thread number. If Core is unavailable, the Gateway can reuse a returning rover’s assignment. For a new rover it returns no assignment yet, so the IP Fieldlink tries again. A rejected declaration still stops the rover and gives a reason. The Asset end exposes that assignment and a stream of work. The Fieldlink tells the Gateway when an Asset has a backlog and when it clears. The Gateway’s report callback finishes once the report is safely on disk. It accepts availability changes, measurements, confirmed queues and Task updates. The Gateway calls `send` with the complete queue, cancellations and requested settings on each change and each connection. On return, the Gateway sends the new available Commands to Core and keeps the original description.
 
 The IP Asset end can convert a local fix with `fromLocalFix`. Supply the base elevation in metres above sea level (EGM96). A reading 250 cm above a 120 m base becomes 122.5 m in Core. The rover needs no Atlas version.
 

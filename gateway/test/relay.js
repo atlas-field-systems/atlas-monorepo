@@ -35,6 +35,7 @@ syncBuiltinESMExports();
 process.stdin.on("data", data => {
   const event = data.toString();
   if (event === "up") cut = { up: current.rover };
+  else if (event === "reset") current.rover.resetAndDestroy();
   else if (event === "down") cut = { down: current.gateway };
   else if (event === "restore") {
     cut = undefined;

@@ -114,13 +114,15 @@ export async function start(url: string, name: string, link: Fieldlink) {
   await link.start({
     async register(localId, asset) {
       const known = assets.get(localId);
-      if (known && !live) {
-        known.availableCommands = asset.availableCommands;
-        return known.assignment;
-      }
       const reply = await client.request(known
         ? { type: "resumeAsset", requestId: randomUUID(), assetId: known.assignment.assetId }
-        : { type: "register", requestId: randomUUID(), asset });
+        : { type: "register", requestId: randomUUID(), asset }).catch(error => {
+          if (!(error instanceof TransportError)) throw error;
+        });
+      if (!reply) {
+        if (known) known.availableCommands = asset.availableCommands;
+        return known?.assignment;
+      }
       if (reply.type === "refused") throw Error(reply.reason);
       if (!("assetId" in reply)) throw Error("Missing Asset ID");
       const assignment = { run: client.run, assetId: reply.assetId, lastThread: reply.lastThread };

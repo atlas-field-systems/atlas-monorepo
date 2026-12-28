@@ -21,10 +21,15 @@ export function channel(socket: TLSSocket) {
     input.close();
   });
   async function* messages() {
-    for await (const line of input) {
-      const message = JSON.parse(line);
-      if (!message.heartbeat) yield message;
+    try {
+      for await (const line of input) {
+        const message = JSON.parse(line);
+        if (!message.heartbeat) yield message;
+      }
+    } catch (error) {
+      // A socket reset ends this connection just like a clean close.
+      if (error !== socket.errored) throw error;
     }
   }
-  return { send, messages: messages(), close: () => socket.destroy() };
+  return { send, messages: messages(), close: () => { socket.destroy(); } };
 }

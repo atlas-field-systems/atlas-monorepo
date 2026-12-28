@@ -71,3 +71,20 @@ for (const direction of process.env.ATLAS_EVIDENCE ? ["up"] : ["up", "down"]) {
     }
   });
 }
+
+test("A TCP reset leaves Scout driving and reconnecting with its original ID", async t => {
+  const { desk, file } = await field(t);
+  const east = await desk("east");
+  const rover = launch(t, "--import", "./test/drive.js", "--import", "./test/relay.js",
+    "--import", "./test/wire.js", "dist/rover/index.js", "--file", file);
+  const { assetId } = await rover.wait("assigned");
+  await rover.wait(r => r.frame?.received === 2);
+  rover.child.stdin.write("reset");
+  await rover.wait("looking");
+  rover.child.stdin.write("step");
+  const fix = await rover.wait("measured");
+  await untilAsset(east, assetId, a => a.contact.status === "yes" &&
+    a.reports[0]?.measuredAt === fix.measurement.measuredAt && !a.catchingUp);
+  assert.deepEqual((await east.trail(assetId)).points.map(p => p.measurement),
+    rover.log.filter(r => r.measurement).map(r => r.measurement));
+});

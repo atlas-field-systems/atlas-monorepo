@@ -240,3 +240,53 @@ test("A lost handoff reply still reconciles cancellation from the next snapshot"
   assert.deepEqual(orders[0].frame.cancellations, [taskId]);
   assert.equal((await east.workHistory("A1")).filter(e => e.type === "handedOff").length, 1);
 });
+
+test("A new rover keeps looking when its first declaration arrives during a Core outage", async t => {
+  const { file, desk, gateway, stopCore, restartCore } = await field(t);
+  await stopCore();
+  await gateway.wait("offline");
+  const rover = drive(t, file);
+  await rover.wait("looking");
+  await gateway.wait(r => r.frame?.name === "Scout");
+  await rover.wait("looking");
+  await restartCore();
+  const east = await desk("east");
+  const { assetId } = await rover.wait("assigned");
+  await untilAsset(east, assetId, a => a.contact.status === "yes" && a.reports.length);
+  assert.deepEqual(east.picture().assets.map(a => a.id), [assetId]);
+  assert.ok(!rover.log.some(r => r.frame?.refused));
+});
+
+test("Scout keeps recording if Core disappears during re-registration", async t => {
+  const { file, desk, url, trust, startGateway } = await field(t, { start: false });
+  const network = await relay(t, url);
+  const gateway = await startGateway("North", trust, network.url);
+  const east = await desk("east");
+  const rover = launch(t, "--import", "./test/drive.js", "--import", "./test/relay.js",
+    "--import", "./test/wire.js", "dist/rover/index.js", "--file", file);
+  const { assetId } = await rover.wait("assigned");
+  await rover.wait(r => r.frame?.received === 2);
+  await gateway.wait("forwarded");
+
+  // Hold the next handshake until the old socket has released the local ID.
+  rover.child.stdin.write("up");
+  await rover.wait("up");
+  rover.child.stdin.write("reset");
+  await rover.wait("looking");
+  await untilAsset(east, assetId, a => a.contact.status === "no");
+  const intercepted = network.loseNextReply();
+  rover.child.stdin.write("restore");
+  await gateway.wait(r => r.frame?.name === "Scout");
+  await intercepted;
+  network.stop();
+  await gateway.wait("offline");
+  rover.child.stdin.write("step");
+  const fix = await rover.wait("measured");
+  await rover.wait(r => r.frame?.received === 3);
+  network.resume();
+  await untilAsset(east, assetId, a => a.contact.status === "yes" && !a.catchingUp &&
+    a.reports[0].measuredAt === fix.measurement.measuredAt);
+  assert.deepEqual((await east.trail(assetId)).points.map(p => p.measurement),
+    rover.log.filter(r => r.measurement).map(r => r.measurement));
+  assert.ok(!rover.log.some(r => r.frame?.refused));
+});
