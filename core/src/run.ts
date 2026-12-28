@@ -571,9 +571,12 @@ export function openRun(
     });
     publish({ gateways: [gateway], assets: affected });
   }
-  function interruptManagement(reason: string, gatewayId?: string) {
+  function interruptManagement(reason: string, disconnectedGatewayId?: string) {
     for (const pending of pendingManagement.values()) {
-      if (gatewayId && pending.gatewayId !== gatewayId) continue;
+      if (disconnectedGatewayId) {
+        if (pending.gatewayId !== disconnectedGatewayId) continue;
+        if (pending.action.type === "restart" && pending.action.target === "gateway") continue;
+      }
       append({ ...pending, decidedAt: now(), outcome: { status: "unknown", reason } });
     }
   }
@@ -1126,7 +1129,15 @@ export function openRun(
             return refuse("Expected a confirmed value matching the setting");
         } else if ("value" in outcome) return refuse("Restart has no setting value");
       }
-      append({ ...pending, outcome, source: actor.id, decidedAt: now() });
+      // Core may have accepted another restart just before the old connection closed.
+      const restart = pending.action.type === "restart" && pending.action.target === "gateway";
+      const decidedAt = now();
+      const answered = restart
+        ? [...pendingManagement.values()].filter(
+            (r) => r.gatewayId === actor.id && r.action.type === "restart" && r.action.target === "gateway",
+          )
+        : [pending];
+      for (const request of answered) append({ ...request, outcome, source: actor.id, decidedAt });
       publish({ gateways: "value" in outcome ? [gateway] : [], assets: [] });
       return { type: "accepted", requestId };
     }

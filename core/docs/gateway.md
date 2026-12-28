@@ -42,5 +42,6 @@ An Admin uses the Interface to manage an online Gateway. Core checks the request
 
 - The Gateway describes remotely editable settings for itself and its Fieldlink. It flags changes that require a restart. An Admin can change these settings or restart the Fieldlink or Gateway. Fieldlink selection stays local.
 - The Gateway applies changes and reports the outcome. It owns persistence. Saved configurations survive Runs, temporary ones last for the instance's lifetime.
+- When the Gateway itself restarts, Core waits for it to reconnect in the same Run and report the result. Core never sends the request again. A disconnect leaves edits and Fieldlink restarts with an unknown outcome. A Core restart or Run end closes every outstanding request as unknown.
 - Core records who requested what, when and whether it succeeded. The Gateway's reported values drive the Interface. Credentials stay out of the log and shared picture.
 - Installation, initial setup and everything governing the Core connection stay [local](../../gateway/docs/cli.md#configuration), including the address, API key and trust settings.

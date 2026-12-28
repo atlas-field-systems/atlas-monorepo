@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { channel } from "node:diagnostics_channel";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -47,8 +48,24 @@ export function fixture(t) {
       now: () => new Date((tick += 1000)),
       ...options,
     });
-    if (cleanup) servers.push(core);
-    return core;
+    // Core can finish closing before fetch sees the disconnect. Wait for both
+    // ends before a restart reuses the port or the next test changes clocks.
+    const connections = channel("undici:client:connected");
+    const port = Number(new URL(core.url).port);
+    const closed = [];
+    function track({ socket }) {
+      if (socket.remotePort === port)
+        closed.push(new Promise((resolve) => socket.once("close", resolve)));
+    }
+    connections.subscribe(track);
+    async function close() {
+      connections.unsubscribe(track);
+      await core.close();
+      await Promise.all(closed);
+    }
+    const server = { ...core, close };
+    if (cleanup) servers.push(server);
+    return server;
   }
   return {
     start,

@@ -1,14 +1,14 @@
 # Atlas
 
-Atlas brings sensor reports, map exploration and control of field devices into one live picture. The first milestone is a software rover following a route. Open the map five minutes late and you can see both where the rover is and the trail it took to get there.
+Atlas brings sensor reports, map exploration and control of field devices into one live picture. The [software rover exercise](gateway/README.md#repeat-the-route-and-send-work) drives Scout through a real Gateway. A client joining late gets the current Position and can fetch the whole trail. The browser map is part of the Interface design.
 
-This repository contains Atlas Protocol, Core, the shared client and the blueprints for every system. Start with the [system overview](core/docs/systems.md) and [principles](core/docs/principles.md). The [build plan](core/docs/build.md#rehearsals) starts with Atlas Protocol JSON examples for owner review, then the standalone package, then Core, then Core with a Gateway and rover.
+This repository contains Atlas Protocol, Core, the shared client, the Gateway, the software rover and the blueprints for every system. Start with the [system overview](core/docs/systems.md) and [principles](core/docs/principles.md). The [build plan](core/docs/build.md#rehearsals) starts with Atlas Protocol JSON examples for owner review, then the standalone package, then Core, then Core with a Gateway and rover.
 
 | Component | Responsibility |
 | --- | --- |
 | [Atlas Protocol](protocol/README.md) | Shared Asset types, Commands, Reports, Settings, Observations, units, limits and JSON Schemas |
 | [Core](core/README.md) | Shared state, history, permissions, the Atlas API and Plugin management |
-| [Gateway](gateway/README.md) | Fieldlinks, Asset registration and delivery of reports and Tasks |
+| [Gateway](gateway/README.md) | CLI, Fieldlink SDK, IP Fieldlink, software rover and delivery of reports and Tasks |
 | [Interface](interface/README.md) | The operator's browser workspace and live map |
 | [Simulator](simulator/README.md) | Repeatable scenarios and evidence for evaluations |
 | [Atlas client](packages/atlas-client/README.md) | Connection to Core and a local copy of the shared picture |

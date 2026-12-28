@@ -4,7 +4,7 @@ Each [Gateway instance](cli.md) uses the shared Atlas client library to connect 
 
 ## The shared picture
 
-In a normal Run, Core authenticates the Gateway by API key and assigns it a Gateway ID. The Gateway includes that ID in its requests to Core. The rover never needs it. Core trusts the Gateway to register Assets.
+In a normal Run, Core authenticates the Gateway by API key and assigns it a Gateway ID. Core identifies the Gateway from its authenticated connection. The rover never needs it. Core trusts the Gateway to register Assets.
 
 Core owns shared state. On each connection, Core sends the complete picture the client is allowed to see. It then sends changes in batches, with each changed record in full.
 
@@ -12,7 +12,7 @@ The shared client connects, reconnects, validates data and sends requests. It ca
 
 Every Gateway sees the full live operation, including all Gateways, their Assets, reports, Tasks, queues, Observations, shared map features, file details and Plugin Job status.
 
-The Gateway can request any shared operational data from Core. It fetches active Run history, file contents, map tiles, terrain and detailed Plugin Job results on demand. Core excludes operator identities and administrative data from the initial picture, changes and replies.
+The Gateway can request any shared operational data from Core. The shared client offers active Run history, file contents, map tiles, terrain and detailed Plugin Job results on demand. Core excludes operator identities and administrative data from the initial picture, changes and replies.
 
 Gateways need no direct connection to one another or to Interfaces. Every Gateway sees a Task for rover `A7`, but only the Gateway that registered the rover acts on it.
 
@@ -31,11 +31,13 @@ Core accepts Tasks for an offline rover. Pending work has no timeout. It remains
 
 For each Asset it registered, the Gateway uses the Task IDs in Core's wanted queue to look up Tasks in the client's cache. It gives the Fieldlink the complete ordered queue with each Task's ID, Command and inputs. It sends the whole queue whenever the order or contents change and relays cancellation and setting requests as they arrive.
 
+Scout applies cancellations first. A reorder that crosses a start report changes only the waiting order. Scout keeps the running Task first until it finishes, fails or is cancelled.
+
 The rover owns its actual queue. Only it can confirm that work was queued or started. The Gateway relays the rover's queue, Task updates, available Commands, applied settings, reports, Observations and files to Core. Preserve the rover's event times on Task and queue reports through catch-up. Core uses them to [place late reports in history](../../core/docs/core.md#late-task-reports).
 
 ### Cancelling a Task
 
-A pending Task may already be on its way. The Gateway tracks what it hands to the Fieldlink. The last known handoff determines who can confirm cancellation.
+A pending Task may already be on its way. The Gateway records each handoff with Core before giving the Task to the Fieldlink. It remembers those IDs while running and checks Core’s work history on return. The last known handoff determines who can confirm cancellation.
 
 | Where the Task reached | Who confirms |
 | --- | --- |
@@ -63,11 +65,15 @@ The rover decides how to recover after a reboot. The Gateway waits for the actua
 
 Core tracks the [Gateway heartbeat](../../core/docs/api.md#contact). While the Gateway is unreachable, Core shows its Assets out of contact and their Tasks as stale. The Gateway handles the outage without notifying the Assets.
 
-The Fieldlink stores accepted reports until delivery to the Gateway. The Gateway saves undelivered reports on disk until Core receives them, so it can resume delivery after a restart in the same Run.
+A Gateway started before Core retries every second. Once connected, the shared client handles reconnection. The Gateway keeps accepting reports while Core is away.
 
-On reconnect, the client refreshes its cache from Core. The Gateway [sends current work](#when-a-rover-returns) to connected Assets. It sends the newest reports first, then fills gaps in the same Run. Core keeps measurement and receipt times, tracks catch-up per Asset and adds late reports to history without moving live state backwards.
+Before acknowledging a report to the Fieldlink, the Gateway writes and flushes a private JSON file, then renames it into place. Each file records the Run, Gateway ID, Asset ID, receipt time and original report. The temporary Gateway keeps these files in its own system temporary directory and removes it when stopped. The Gateway deletes each file after Core accepts the report. If the client rejects a reading or Core refuses it, the Gateway logs the report ID, source and reason, drops that report and continues.
 
-Report IDs are for tracing only. A repeated delivery can still appear twice.
+On reconnect, the client refreshes its cache from Core. It sends the newest reports first, then fills gaps in the same Run. Core keeps measurement and receipt times, tracks catch-up per Asset and adds late reports to history without moving live state backwards.
+
+The Gateway refreshes each connected rover’s available Commands and [sends current work](#when-a-rover-returns) again. If a handoff reply was lost, it checks Core’s work history before deciding who can confirm a cancellation.
+
+An unanswered report stays in storage. Core may have accepted it just before the connection broke, so a retry can appear twice. Report IDs are for tracing only. For equal event times the Gateway keeps the original order because Core keeps the last arrival.
 
 A Core restart [resumes the same Run](../../core/docs/core.md#restarting-core), so the Gateway keeps its undelivered reports and sends them when Core returns. When the Run ends, discard any that remain. When the next Run starts, the Gateway joins it automatically and [registers its connected Assets](#when-an-identity-changes). Core owns the lasting history.
 
@@ -77,6 +83,8 @@ Core tracks each Gateway separately and links it to its registered Assets. The G
 
 Each Fieldlink describes its own diagnostic measurements. The Gateway sends the descriptions and values through Core so the Interface can display them without knowing the radio or network.
 
+IP reports the number of connected Assets. If discovery loses its network, the Gateway stays online with Core and reports unhealthy until discovery works again.
+
 ## Remote management
 
 An Admin can inspect and change settings for an online Gateway and its configured Fieldlink through the Interface. The Admin can request a restart of either. Core relays requests only while the Gateway is online. It never queues changes for later.
@@ -84,3 +92,7 @@ An Admin can inspect and change settings for an online Gateway and its configure
 The Gateway tells Core which settings the Admin can edit remotely. It marks changes that need a restart so the Interface can warn the Admin first. [Installation, setup (including Fieldlink selection) and all Core connection settings](cli.md#configuration) stay local.
 
 The Gateway applies the change and reports the result through Core to the Interfaces. Core records the requester, change, time and outcome in the Run log. The Gateway saves its own configuration according to its [saved or temporary mode](cli.md#saved-and-temporary-gateways).
+
+A Gateway running IP offers two settings. The diagnostic interval (1 to 3600 seconds, default 5) takes effect immediately. The IP file chunk size (1 to 1024 KiB, default 64) takes effect when the Fieldlink next starts. Smaller chunks give Positions and heartbeats more frequent turns on a slow link.
+
+A Fieldlink restart leaves Core connected. A Gateway restart opens a fresh Core connection, using the same registration and management request ID. Systemd replaces the saved process. A foreground Gateway starts again in the same terminal and keeps its temporary folder until it stops. Both restarts succeed once the Gateway is online with Core and the Fieldlink is healthy. Check each Asset’s contact to see when it returns. The Gateway handles management requests in order. A single Gateway restart can answer several restart requests received before disconnecting.

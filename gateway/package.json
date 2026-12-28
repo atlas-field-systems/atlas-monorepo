@@ -1,0 +1,16 @@
+{
+  "name": "@atlas-field-systems/gateway",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./sdk": "./dist/sdk/index.js",
+    "./sdk/check": "./dist/sdk/check.js",
+    "./ip": "./dist/fieldlinks/ip/index.js",
+    "./ip/asset": "./dist/fieldlinks/ip/asset.js"
+  },
+  "scripts": {
+    "build": "tsc && node package-cli.js",
+    "test": "npm --prefix .. run build && npm run build && node --test --test-timeout=15000 test/*.test.js",
+    "exercise": "npm --prefix .. run build && npm run build && ATLAS_EVIDENCE=dist/exercise node --test --test-timeout=15000 test/route.test.js test/work.test.js test/cancel.test.js test/link.test.js test/saved.test.js test/sightings.test.js test/upload.test.js"
+  }
+}
