@@ -6,12 +6,10 @@ import { describe } from "../describe";
 import { age, clock, degrees, distance, meters, place, speed, whole } from "../format";
 import { areaOf, lengthOf, metres, middleOf, type Point } from "../geo";
 import { fixAt, type MapView } from "../map";
-import { beamOf } from "../map/beam";
 import { assetSymbol, sightingSymbol, symbolUrl } from "../map/symbols";
-import { useHeights } from "../map/tiles";
 import { openReports, useReports, useSeen } from "../seen";
 import { battery, doing, endOf, taskName, typeName } from "../state";
-import { idOf, sensorName, size, spotOf, timeOf as seenAt, titleOf } from "../sightings";
+import { idOf, landingOf, sensorName, size, spotOf, timeOf as seenAt, titleOf } from "../sightings";
 import { useTracks } from "../tracks";
 import { menuOn, panelNames, useUi, type Selected } from "../ui";
 import { appliedPause, ask, assetOf, jobsOf, timeOf, type Job } from "../work";
@@ -202,21 +200,18 @@ function History({ asset }: { asset: Asset }) {
   const [picked, setPicked] = useState<number>();
   const lines = useMemo(() => events
     .filter(e => assetOf(e) === asset.id)
-    .map((event, index) => ({ index, time: timeOf(event), line: (event.type === "registered" ? { text: "Registered" } : describe(event, () => "", taskOf)) as { text: string; tone?: "bad" | "warn" } }))
+    .map((event, index) => ({ index, time: timeOf(event), line: describe(event, () => "", taskOf) as { text: string; tone?: "bad" | "warn" } }))
     .filter(({ line }) => line)
     .reverse().slice(0, 200), [events, asset.id, taskOf]);
   return (
     <section className="history">
       <h3>History</h3>
-      {lines.map(({ index, time, line }) => {
-        const text = line.text.trim().replace(/^\. /, "").replace(/ to +(?=by|for)/, " ");
-        return (
-          <button className="row event-row" key={index} aria-pressed={at === time && picked === index} onClick={() => { setPicked(index); useUi.setState({ at: time }); }}>
-            <time>{clock(time)}</time>
-            <span data-tone={line.tone}>{text[0].toUpperCase() + text.slice(1)}</span>
-          </button>
-        );
-      })}
+      {lines.map(({ index, time, line }) => (
+        <button className="row event-row" key={index} aria-pressed={at === time && picked === index} onClick={() => { setPicked(index); useUi.setState({ at: time }); }}>
+          <time>{clock(time)}</time>
+          <span data-tone={line.tone}>{line.text}</span>
+        </button>
+      ))}
     </section>
   );
 }
@@ -252,8 +247,6 @@ function AssetDetails({ asset, view }: { asset: Asset; view: MapView }) {
 function SightingDetails({ id, view }: { id: string; view: MapView }) {
   const latest = usePicture(p => p.sightings.find(s => idOf(s) === id));
   const sighting = useSeen(seen => seen.find(s => idOf(s) === id)) ?? latest;
-  useHeights(); // A beam needs the ground under it.
-  const beam = sighting && beamOf(sighting);
   const source = useAsset(sighting?.measurement.sourceId);
   const names = useNames();
   const now = useNow();
@@ -262,6 +255,7 @@ function SightingDetails({ id, view }: { id: string; view: MapView }) {
   if (!sighting) return null;
   const { sourceId, classification, location, confidence, sensor, velocity, note } = sighting.measurement;
   const spot = spotOf(location);
+  const landing = landingOf(sighting);
   const altitude = location.form === "point" ? location.position.altitude : location.form === "area" ? location.altitude : undefined;
   const margin = "altitudeError" in location.uncertainty && location.uncertainty.altitudeError;
   const rows: [string, ReactNode][] = [
@@ -269,11 +263,11 @@ function SightingDetails({ id, view }: { id: string; view: MapView }) {
     ["Sensor", sensorName[sensor]],
     ["Confidence", confidence !== undefined && Math.round(confidence * 100) + "%"],
     ["Bearing", "bearing" in location && `${degrees(location.bearing)} ± ${location.uncertainty.bearingError}°`],
-    ["Elevation", beam && `${Math.abs(beam.tilt)}° ${beam.tilt < 0 ? "down" : "up"} ± ${beam.tiltError}°`],
-    ["Meets ground", beam && beam.landing.length > 0 && distance(beam.reach) + " away"],
-    ["Ground area", beam && beam.landing.length > 0 && size(areaOf([beam.landing]))],
-    ["Reach", !beam && location.form === "bearing" && "Up to " + distance(location.maxRange)],
-    ["Distance", "distance" in location && `${distance(location.distance)} ± ${location.uncertainty.distanceError} m`],
+    ["Elevation", location.form === "bearing" && location.elevation !== undefined && `${Math.abs(location.elevation)}° ${location.elevation < 0 ? "down" : "up"} ± ${location.uncertainty.elevationError}°`],
+    ["Meets ground", landing && distance(landing.away) + " away"],
+    ["Ground area", landing && size(areaOf(sighting.region.outline.coordinates))],
+    ["Reach", !landing && location.form === "bearing" && "Up to " + distance(location.maxRange)],
+    ["Distance", (location.form === "bearing-range" || location.form === "range") && `${distance(location.distance)} ± ${location.uncertainty.distanceError} m`],
     ["Area", location.form === "area" && size(areaOf(location.geometry.coordinates))],
     ["Edge", location.form === "area" && `± ${location.uncertainty.boundaryError} m`],
     ["Position", spot && place(spot.position)],

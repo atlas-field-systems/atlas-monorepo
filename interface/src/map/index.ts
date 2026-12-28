@@ -8,14 +8,14 @@ import { desk, openTrail, report, useMotion, usePicture, useTrails, type Asset, 
 import { openReports, useReports, useSeen } from "../seen";
 import { clock, speed, useZone } from "../format";
 import { between, metres, middleOf, point as pointOf, type Point } from "../geo";
-import { aimOf, anchorOf, idOf, spotOf, timeOf } from "../sightings";
+import { aimOf, anchorOf, idOf, landingOf, spotOf, timeOf } from "../sightings";
 import { endOf } from "../state";
 import { tracksOf } from "../tracks";
 import { useUi } from "../ui";
 import { basemap, nameLayers, roadLayers } from "./basemap";
 import { assetSymbol, colors, draw, everySymbol, featureColors, headingIcon, sightingSymbol, stopIcon, targetIcon, type Variant } from "./symbols";
 import { cameraOf } from "./camera";
-import { beamOf, beamPieces } from "./beam";
+import { beamPieces } from "./beam";
 import { blockOf, solidLayer, type Piece } from "./solids";
 import { sampler, useHeights } from "./tiles";
 import tzlookup from "@photostructure/tz-lookup";
@@ -198,16 +198,14 @@ export async function openMap(container: HTMLElement) {
     put("draft", ...(draft ? [lineOf([targets.at(-1) ?? from, draft])] : []));
   }
 
-  /** Where the thing could be, on the ground and in the air. Core gives the outline and heights, a camera's beam finds its own ground. */
+  /** Where the thing could be, on the ground and in the air. Core gives the outline and heights. */
   function regionOf(sighting: Sighting, selected: boolean): { ground: Line[]; air: Piece[] } {
     const { outline, height } = sighting.region;
     const color = colors[sightingSymbol(sighting).affiliation];
     const area = (coordinates: unknown): Line => ({ type: "Feature", properties: { color, selected }, geometry: { type: "Polygon", coordinates: coordinates as number[][][] } });
-    const beam = beamOf(sighting);
-    if (beam) return { ground: beam.landing.length ? [area([beam.landing])] : [], air: beamPieces(beam, color, selected) };
     const aim = aimOf(sighting);
     const ground = [area(outline.coordinates), ...(aim ? [{ ...lineOf(aim), properties: { color, selected } }] : [])];
-    if (height === "ground") return { ground, air: [] };
+    if (height === "ground") return { ground, air: beamPieces(sighting, color, selected) };
     // An area seen from above stands on the ground. A spot with an altitude hangs in the air.
     const lowest = () => Math.min(...outline.coordinates[0].map(([lng, lat]) => map.queryTerrainElevation([lng, lat]) ?? height.minimum));
     const down = sighting.measurement.location.form === "area" ? lowest() - 50 : undefined;
@@ -277,7 +275,7 @@ export async function openMap(container: HTMLElement) {
       const altitude = location.form === "point" ? location.position.altitude : location.form === "area" ? location.altitude : undefined;
       const variant = (spotOf(location) ? marked(sighting) ? "selected" : "plain" : marked(sighting) ? "hollow-selected" : "hollow");
       return {
-        type: "Feature", id, geometry: { type: "Point", coordinates: at(beamOf(sighting)?.middle ?? anchorOf(sighting)) },
+        type: "Feature", id, geometry: { type: "Point", coordinates: at(anchorOf(sighting)) },
         properties: { name: id, icon: symbol(sightingSymbol(sighting).sidc, variant, track && !marked(sighting) ? 10 : 17) },
         ...(altitude !== undefined && { entity: { altitude: { meters: altitude, reference: "sea-level" } } }),
       };
@@ -305,9 +303,9 @@ export async function openMap(container: HTMLElement) {
   /** Goes to a sighting. One without a spot shows its whole outline. */
   function lookAt(sighting: Sighting) {
     const spot = spotOf(sighting.measurement.location);
-    const beam = beamOf(sighting);
+    const landing = landingOf(sighting);
     const { outline, height } = sighting.region;
-    if (beam) camera.look(beam.middle, 700, Math.max(map.getZoom(), 14));
+    if (landing) camera.look(landing.middle, 700, Math.max(map.getZoom(), 14));
     else if (spot) camera.look(spot.position, 700, Math.max(map.getZoom(), 14.5));
     else camera.show(outline.coordinates[0].map(corner => ({ ...pointOf(corner), ...(height !== "ground" && { altitude: height.maximum }) })));
   }

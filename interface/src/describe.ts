@@ -1,25 +1,28 @@
 import type { Event } from "./core";
+import { assetOf } from "./work";
 
-/** One plain line per event, or nothing for bookkeeping between systems. */
+/** One plain line per event, or nothing for bookkeeping between systems. An Asset's own history leaves its name out. */
 export function describe(event: Event, name: (id?: string) => string, task: (id: string) => string): { text: string; tone?: "bad" | "warn" } | undefined {
-  const asset = "assetId" in event && typeof event.assetId === "string" ? name(event.assetId) : name(event.source);
+  const asset = name(assetOf(event) ?? event.source);
+  const who = (did: string) => asset ? asset + " " + did : did[0].toUpperCase() + did.slice(1);
+  const to = asset && " to " + asset;
   switch (event.type) {
     case "started": return { text: "Run started" };
-    case "registered": return { text: event.asset.name + " registered" };
-    case "taskRequested": return { text: `${task(event.task.id)} sent to ${name(event.task.assetId)} by ${event.actor.name}` };
-    case "commandRefused": return { text: `${asset} command refused. ${event.reason}`, tone: "bad" };
-    case "cancelRequested": return { text: `Cancel sent to ${asset} for ${event.targets.map(t => task(t.taskId)).join(", ")} by ${event.actor.name}` };
-    case "reordered": return { text: `${asset} queue reordered by ${event.actor.name}` };
+    case "registered": return { text: who("registered") };
+    case "taskRequested": return { text: `${task(event.task.id)} sent${to} by ${event.actor.name}` };
+    case "commandRefused": return { text: `${who("command refused")}. ${event.reason}`, tone: "bad" };
+    case "cancelRequested": return { text: `Cancel sent${to} for ${event.targets.map(t => task(t.taskId)).join(", ")} by ${event.actor.name}` };
+    case "reordered": return { text: who("queue reordered by " + event.actor.name) };
     case "task": {
       const { taskId, state, reason } = event.update;
       const what = task(taskId);
-      if (state === "running") return { text: reason ? `${asset}. ${reason}` : `${asset} started ${what}` };
-      if (state === "failed") return { text: `${asset} failed ${what}. ${reason}`, tone: "bad" };
-      return { text: `${asset} ${state === "done" ? "finished" : "cancelled"} ${what}` };
+      if (state === "running") return { text: reason ? (asset && asset + ". ") + reason : who("started " + what) };
+      if (state === "failed") return { text: `${who("failed " + what)}. ${reason}`, tone: "bad" };
+      return { text: who((state === "done" ? "finished " : "cancelled ") + what) };
     }
-    case "contact": return event.status === "no" ? { text: asset + " lost contact", tone: "bad" } : { text: asset + " in contact" };
-    case "settingRequested": return { text: `${event.setting.value ? "Pause" : "Resume"} sent to ${asset} by ${event.actor.name}` };
-    case "measured": return event.measurement.report === "setting" ? { text: asset + (event.measurement.value ? " paused" : " resumed") } : undefined;
+    case "contact": return event.status === "no" ? { text: who("lost contact"), tone: "bad" } : { text: who("in contact") };
+    case "settingRequested": return { text: `${event.setting.value ? "Pause" : "Resume"} sent${to} by ${event.actor.name}` };
+    case "measured": return event.measurement.report === "setting" ? { text: who(event.measurement.value ? "paused" : "resumed") } : undefined;
     case "connected": return { text: event.actor.name + " connected" };
     case "disconnected": return { text: event.session.name + " disconnected", tone: event.session.kind === "gateway" ? "bad" : undefined };
     case "health": return event.health === "healthy" ? undefined : { text: name(event.source) + " is " + event.health, tone: "warn" };

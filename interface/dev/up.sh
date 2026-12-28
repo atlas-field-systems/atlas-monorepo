@@ -5,7 +5,9 @@ cd "$(dirname "$0")/.."
 host=$(tailscale status --json | node -p 'JSON.parse(require("node:fs").readFileSync(0,"utf8")).Self.DNSName.replace(/\.$/, "")')
 export ATLAS_ORIGIN="https://$host:8444" ATLAS_PORT=4180
 
-test -d ../core/dist && test -d ../gateway/dist || { npm --prefix .. ci; npm --prefix ../protocol ci; npm --prefix .. run build; npm --prefix ../gateway run build; }
+test -d ../node_modules && test -d ../protocol/node_modules || { npm --prefix .. ci; npm --prefix ../protocol ci; }
+npm --prefix .. run build
+npm --prefix ../gateway run build
 test -d node_modules || npm ci
 npm run build
 systemctl --user stop atlas-interface 2>/dev/null || true

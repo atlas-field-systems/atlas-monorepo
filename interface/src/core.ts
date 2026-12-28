@@ -3,7 +3,8 @@ import { connect, type Status } from "@atlas-field-systems/client";
 import type { Api } from "@atlas-field-systems/api";
 import { create } from "zustand";
 import { metres, type Point } from "./geo";
-import { idOf } from "./sightings";
+import { idOf, landingOf } from "./sightings";
+import { useUi } from "./ui";
 
 export type Asset = Api["AssetRecord"];
 export type Task = Api["TaskRecord"];
@@ -36,11 +37,22 @@ type Picture = {
   assets: Asset[]; tasks: Task[]; gateways: Gateway[]; plugins: Plugin[]; sightings: Sighting[]; features: Feature[];
 };
 const byNumber = new Intl.Collator("en", { numeric: true });
-function read(): Picture {
-  const { assets, tasks = [], gateways, plugins = [], observations = [], features = [] } = desk.picture();
-  return { run: desk.run, status: desk.status(), assets, tasks, gateways, plugins, sightings: observations.sort((a, b) => byNumber.compare(idOf(a), idOf(b))), features: features.filter((f): f is Feature => "geometry" in f && "attribution" in f) };
+const waits = new WeakMap<Sighting, "waiting" | "over">();
+/** Core sends the whole wedge a camera looks along first and the ground it lands on a moment later. The last landing stays up until then. */
+function steady(next: Sighting, shown?: Sighting) {
+  if (!shown || !landingOf(shown) || landingOf(next) || waits.get(next) === "over") return next;
+  if (!waits.has(next)) {
+    waits.set(next, "waiting");
+    setTimeout(() => { waits.set(next, "over"); sync(); }, 150);
+  }
+  return shown;
 }
-export const usePicture = create<Picture>(read);
+function read(shown: Sighting[] = []): Picture {
+  const { assets, tasks = [], gateways, plugins = [], observations = [], features = [] } = desk.picture();
+  const sightings = observations.map(next => steady(next, shown.find(s => idOf(s) === idOf(next)))).sort((a, b) => byNumber.compare(idOf(a), idOf(b)));
+  return { run: desk.run, status: desk.status(), assets, tasks, gateways, plugins, sightings, features: features.filter((f): f is Feature => "geometry" in f && "attribution" in f) };
+}
+export const usePicture = create<Picture>(() => read());
 export const useAsset = (id?: string) => usePicture(p => p.assets.find(a => a.id === id));
 
 export type Fix = Point & { time: number; altitude?: number; heading?: number; speed: number };
@@ -96,14 +108,16 @@ function same<T>(a: T[], b: T[]) {
 }
 let loading = false;
 let loaded = 0;
+/** Reads the activity feed up to what Core has announced. */
 async function syncEvents() {
-  const through = desk.activityCount ?? 0;
-  if (loading || desk.status() !== "live" || through === loaded) return;
+  if (loading) return;
   loading = true;
-  const run = desk.run;
   try {
-    const events = await desk.activity({ run, after: loaded, through });
-    if (run === desk.run) {
+    for (;;) {
+      const { run, activityCount: through = 0 } = desk;
+      if (desk.status() !== "live" || through === loaded) return;
+      const events = await desk.activity({ run, after: loaded, through });
+      if (run !== desk.run) continue;
       loaded = through;
       useEvents.setState(all => [...all, ...events], true);
     }
@@ -125,11 +139,12 @@ function track(assets: Asset[]) {
 }
 track(usePicture.getState().assets);
 
-// The client announces changes per known record. New Assets have no announcement, so compare the picture instead.
-setInterval(() => {
+function sync() {
   const old = usePicture.getState();
-  const next = read();
+  const next = read(old.sightings);
   if (next.run !== old.run) {
+    useUi.getState().select(); // What was selected, and the times picked, belong to the last Run.
+    useUi.setState({ seen: {} });
     loaded = 0;
     opened.clear();
     useEvents.setState([], true);
@@ -146,8 +161,10 @@ setInterval(() => {
   next.staleSince = next.status === "live" ? undefined : old.staleSince ?? Date.now();
   if (next.assets !== old.assets) track(next.assets);
   if ((Object.keys(next) as (keyof Picture)[]).some(key => next[key] !== old[key])) usePicture.setState(next);
-  syncEvents().catch(() => {}); // The next pass asks again.
-}, 200);
+  syncEvents().catch(() => {}); // The next update asks again.
+}
+desk.watchPicture(sync);
+desk.watchStatus(sync); // Losing Core changes no records.
 
 export const useNow = create(() => Date.now());
 setInterval(() => useNow.setState(Date.now(), true), 1000);

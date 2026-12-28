@@ -304,7 +304,7 @@ const fleet = {
     camera: () => ({ orientation: { bearing: 85.6, elevation: -6 }, horizontalFov: 6, verticalFov: 4 }),
     sight: ({ due }) => due("glint", 30_000) ? [{
       thread: 1, sensor: "camera", classification: { kind: "other" }, confidence: 0.35, note: "Glint on Hawksbill",
-      location: { form: "bearing", origin: at(spotter, spotterEyes), bearing: 85.6, maxRange: 5000, uncertainty: { bearingError: 2 } },
+      location: { form: "bearing", origin: at(spotter, spotterEyes), bearing: 85.6, elevation: -6, maxRange: 5000, uncertainty: { bearingError: 2, elevationError: 2 } },
     }] : [],
   },
   Sentry: {
