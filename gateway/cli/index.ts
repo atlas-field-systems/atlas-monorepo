@@ -1,30 +1,119 @@
-import { readFileSync } from "node:fs";
+#!/usr/bin/env node
+import { execFileSync } from "node:child_process";
+import { readFileSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { setDefaultCACertificates } from "node:tls";
 import { parseArgs } from "node:util";
 import { start } from "../src/gateway.js";
+import { createRoverFile } from "../fieldlinks/ip/files.js";
+import { directory, optionFlags, setup, readKey, trusted, fieldlink, type Settings } from "./setup.js";
+import { service } from "./service.js";
 
-const { positionals, values } = parseArgs({
-  allowPositionals: true,
-  options: {
-    instance: { type: "string" },
-    "key-file": { type: "string" },
-    fieldlink: { type: "string" },
-    name: { type: "string" },
-    core: { type: "string" },
-    id: { type: "string" },
-    trust: { type: "string" },
-    out: { type: "string" },
-    ca: { type: "string" },
-  },
-});
-if (positionals[0] === "rover-file") {
-  const { createRoverFile } = await import("../fieldlinks/ip/files.js");
-  await createRoverFile(values);
-} else {
-  if (positionals[0] !== "start" || values.fieldlink !== "ip" || !values.trust || !values.core || !values.name)
-    throw Error("Expected start --fieldlink ip --trust FILE --name NAME --core URL [--ca FILE] [--instance DIR] [--key-file FILE]");
-  if (values.ca) setDefaultCACertificates([readFileSync(values.ca, "utf8")]);
-  const { default: link } = await import("@atlas-field-systems/gateway/ip");
-  const key = values["key-file"] && readFileSync(values["key-file"], "utf8").trim();
-  await start(values.core, values.name, link({ trust: values.trust }), values.instance, key);
+const json = process.argv.includes("--json");
+function output(message: string, fields: unknown) {
+  console.log(json ? JSON.stringify(fields) : message);
+}
+
+function settings(dir: string): Settings {
+  return JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
+}
+
+async function run(config: Settings, dir?: string, ready?: (reason?: string) => void) {
+  if (config.ca) setDefaultCACertificates([config.ca]);
+  const link = fieldlink(config.fieldlink).default(config.options);
+  await start(config.core, config.name, link, dir, config.key, async failure => {
+    let reason = failure;
+    if (failure) {
+      if (failure === "Connection failed.") {
+        reason = await trusted(config.core, config.ca) === false
+          ? "Untrusted Core certificate. Check the CA file."
+          : "Cannot reach Core. Check the address and network.";
+      }
+      console.log(JSON.stringify({ at: new Date().toISOString(), event: "waiting", reason }));
+    }
+    ready?.(reason);
+  });
+}
+
+async function command() {
+  const { positionals: [action, name, target], values } = parseArgs({
+    allowPositionals: true,
+    options: {
+      instance: { type: "string" },
+      "key-file": { type: "string" },
+      fieldlink: { type: "string" },
+      name: { type: "string" },
+      core: { type: "string" },
+      id: { type: "string" },
+      ...optionFlags,
+      open: { type: "boolean" },
+      json: { type: "boolean" },
+      out: { type: "string" },
+      ca: { type: "string" },
+    },
+  });
+  const flags: Record<string, string | boolean | undefined> = values;
+  if (action === "setup") {
+    const saved = await setup(values);
+    return output(saved.name + " set up", saved);
+  }
+  if (action === "rover-file") {
+    const trust = name ? settings(directory(name)).options.trust : flags.trust as string | undefined;
+    return createRoverFile({ ...values, trust });
+  }
+  if (action === "serve") {
+    let previous: string | undefined;
+    return run(settings(name), name, (status = "") => {
+      if (status !== previous) execFileSync("systemd-notify", ["--ready", "--status=" + status]);
+      previous = status;
+    });
+  }
+  if (action === "start" && !name) {
+    const { core, name, fieldlink: link, ca } = values;
+    if (!core || !name || !link) throw Error("Expected start NAME or start --name NAME --fieldlink ip --core URL --trust FILE");
+    const options: Record<string, string> = {};
+    for (const option of fieldlink(link).options) {
+      if (!flags[option.name]) throw Error("Expected --" + option.name);
+      options[option.name] = String(flags[option.name]);
+    }
+    const file = values["key-file"];
+    return run({ core, name, fieldlink: link, options, ca: ca && readFileSync(ca, "utf8"),
+      key: file && await readKey(file) }, values.instance);
+  }
+  if (action === "update") {
+    if (!name) throw Error("Expected update FILE.tgz");
+    // npm installs the scoped package in PREFIX/lib/node_modules/@atlas-field-systems/gateway-cli.
+    const prefix = resolve(import.meta.dirname, "../../../..");
+    execFileSync("npm", ["install", "--global", "--prefix", prefix, "--offline", "--no-audit",
+      "--ignore-scripts", "--no-update-notifier", realpathSync(name)], { stdio: "pipe" });
+    const { version } = JSON.parse(readFileSync(join(import.meta.dirname, "package.json"), "utf8"));
+    return output("Gateway " + version + " installed. Restart each Gateway when ready.", { version });
+  }
+  if (action === "boot") {
+    const result = service(directory(target)).boot(name);
+    return output("Boot startup " + name + "d for " + target, result);
+  }
+  const gateway = service(directory(name));
+  if (action === "logs") {
+    const rows = gateway.logs();
+    const lines = rows.map(({ at, event, ...fields }) => {
+      const details = Object.entries(fields).map(([key, value]) => key + "=" + value);
+      return [at, event, ...details].join(" ");
+    });
+    return output(lines.join("\n"), rows);
+  }
+  if (action !== "start" && action !== "stop") throw Error("Expected setup, start, stop, boot, update, logs or rover-file");
+  const running = action === "start";
+  const warning = gateway[action]() || undefined;
+  const status = running ? " running" : " stopped";
+  output(name + status + (warning ? ". " + warning : ""), { name, running, unit: gateway.unit, warning });
+}
+
+try {
+  await command();
+} catch (error) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (process.argv[2] === "serve") console.log(JSON.stringify({ at: new Date().toISOString(), event: "error", error: message }));
+  else console.error(json ? JSON.stringify({ error: message }) : message);
+  process.exitCode = process.argv[2] === "serve" ? 78 : 1;
 }

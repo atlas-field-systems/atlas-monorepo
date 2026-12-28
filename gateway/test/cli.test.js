@@ -1,0 +1,317 @@
+import assert from "node:assert/strict";
+import { execFileSync, execFile, spawnSync, spawn } from "node:child_process";
+import { cpSync, globSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import test from "node:test";
+import { once } from "node:events";
+import { createServer } from "node:https";
+import { WebSocketServer } from "ws";
+import { createInterface } from "node:readline";
+import { setTimeout as delay } from "node:timers/promises";
+import { saved } from "./saved.js";
+
+function install(t) {
+  const root = mkdtempSync(join(tmpdir(), "atlas-cli-test-"));
+  t.after(() => {
+    for (const file of globSync("home/gateways/*/atlas-gateway-*.service", { cwd: root })) {
+      const unit = basename(file);
+      spawnSync("systemctl", ["--user", "reset-failed", unit]);
+      spawnSync("systemctl", ["--user", "disable", "--now", unit]);
+    }
+    rmSync(root, { recursive: true });
+  });
+  const pack = execFileSync("npm", ["pack", "./dist/package", "--silent", "--pack-destination", root], { encoding: "utf8" }).trim();
+  execFileSync("npm", ["install", "--offline", "-g", "--prefix", root, join(root, pack)]);
+  const home = join(root, "home");
+  const bin = join(root, "bin/atlas-gateway");
+  const env = { ...process.env, ATLAS_HOME: home, ATLAS_IP_INTERFACE: "127.0.0.1" };
+  function run(args, input = "") {
+    return new Promise((resolve, reject) => {
+      const child = execFile(bin, args, { cwd: root, env }, (error, stdout, stderr) => {
+        if (error) reject(Object.assign(error, { stderr }));
+        else resolve({ stdout: stdout.trim(), stderr });
+      });
+      child.stdin.end(input);
+    });
+  }
+  return { root, home, bin, env, run };
+}
+
+test("A technician installs offline and sets up a private Gateway from the prompts", async t => {
+  const { run, home } = install(t);
+  const f = await saved(t, true);
+  const { stdout, stderr } = await run(["setup", "--json"],
+    ["North", f.url, join(f.data, "cert"), f.key, "ip", f.trust, ""].join("\n"));
+  assert.match(stderr, /name.*Core.*CA file.*key.*Fieldlink.*trust file/is);
+  assert.ok(!(stderr + stdout).includes(f.key));
+  assert.equal(JSON.parse(stdout).name, "North");
+  for (const path of readdirSync(home, { recursive: true })) {
+    const stat = statSync(join(home, path));
+    assert.equal(stat.mode & 0o777, stat.isDirectory() ? 0o700 : 0o600);
+  }
+});
+
+function system(...args) {
+  return execFileSync("systemctl", ["--user", ...args], { encoding: "utf8" }).trim();
+}
+
+async function eventually(read, matches) {
+  const deadline = Date.now() + 45000;
+  while (Date.now() < deadline) {
+    const value = await read();
+    if (matches(value)) return value;
+    await delay(100);
+  }
+  assert.fail("Timed out waiting for " + matches);
+}
+
+test("Two saved Gateways run independently and keep the rover's report ID after stop", { timeout: 60000 }, async t => {
+  const { root, run } = install(t);
+  const f = await saved(t);
+  const json = async (...args) => JSON.parse((await run([...args, "--json"])).stdout);
+  const units = [];
+  for (const name of ["North", "South"]) {
+    const { unit } = await json("setup", "--name", name, "--core", f.url, "--ca", join(f.data, "cert"),
+      "--open", "--fieldlink", "ip", "--trust", name + ".trust");
+    assert.match(unit, /^atlas-gateway-.*\.service$/);
+    units.push(unit);
+    assert.match((await run(["start", name])).stdout, /running/);
+    assert.equal(system("is-active", unit), "active");
+  }
+  assert.equal(f.desk.picture().gateways.length, 2);
+  const file = join(root, "private.rover");
+  const result = await json("rover-file", "North", "--id", "field-rover", "--out", file);
+  assert.ok(result.created);
+  const rover = f.scout(file);
+  const { reportId } = await rover.wait("measured");
+  const rows = await eventually(() => json("logs", "North"), rows =>
+    rows.some(r => r.event === "forwarded" && r.reportId === reportId));
+  for (const row of rows) assert.equal(new Date(row.at).toISOString(), row.at);
+  assert.equal((await json("stop", "North")).running, false);
+  assert.equal(system("is-active", units[1]), "active");
+  const logs = (await run(["logs", "North"])).stdout;
+  assert.ok(logs.includes(reportId) && !logs.includes("field-rover"));
+  assert.match(logs, /forwarded .*assetId=A1 .*reportId=/);
+  assert.ok(!logs.includes(JSON.parse(readFileSync(file, "utf8")).key));
+});
+
+test("A saved key can come from stdin. Invalid keys, certificates and addresses give a diagnosis", async t => {
+  const { run, env } = install(t);
+  const f = await saved(t, true);
+  const flags = ["--core", f.url, "--fieldlink", "ip", "--trust", f.trust, "--json"];
+  const ca = join(f.data, "cert");
+  async function failure(args, reason) {
+    await assert.rejects(run([...args, ...flags]), error => {
+      assert.match(JSON.parse(error.stderr).error, reason);
+      assert.ok(!error.stderr.includes(f.key));
+      return true;
+    });
+  }
+  await failure(["setup", "--name", "Bad", "--ca", f.file, "--open"], /untrusted.*certificate/i);
+  env.NODE_EXTRA_CA_CERTS = ca;
+  const hosted = await run(["setup", "--name", "Hosted", "--open", ...flags]);
+  assert.equal(hosted.stderr, "");
+  delete env.NODE_EXTRA_CA_CERTS;
+  const { stdout, stderr } = await run(["setup", "--name", "Normal", "--ca", ca, "--key-file", "-", ...flags], f.key + "\n");
+  assert.equal(stderr, "");
+  const { unit } = JSON.parse(stdout);
+  await run(["start", "Normal"]);
+  const pid = system("show", unit, "-p", "MainPID", "--value");
+  const output = [stdout, (await run(["logs", "Normal"])).stdout, system("cat", unit),
+    readFileSync("/proc/" + pid + "/cmdline", "utf8")].join("\n");
+  assert.ok(!output.includes(f.key));
+  await run(["stop", "Normal"]);
+  await failure(["start", "--name", "Wrong", "--ca", ca, "--key-file", f.file], /invalid gateway key/i);
+  await f.stopCore();
+  await failure(["setup", "--name", "Offline", "--open"], /cannot reach core/i);
+  assert.match((await run(["start", "Normal"])).stdout, /cannot reach core/i);
+});
+
+test("Foreground waits for Core, rejects untrusted certificates and stops without saved files", async t => {
+  const { root, bin, env, run } = install(t);
+  const f = await saved(t, true);
+  const flags = ["start", "--core", f.url, "--name", "Field", "--fieldlink", "ip", "--trust", f.trust,
+    "--key-file", join(f.dir, "key"), "--json"];
+  const wrong = join(root, "wrong");
+  writeFileSync(wrong, "a".repeat(43), { mode: 0o600 });
+  const ca = ["--ca", join(f.data, "cert")];
+  await assert.rejects(run([...flags, ...ca, "--key-file", wrong]), /Invalid Gateway key/);
+  const before = readdirSync(root);
+  async function foreground(args, event, reason) {
+    const child = spawn(bin, args, { env: { ...env, TMPDIR: root }, cwd: root });
+    const closed = once(child, "close");
+    try {
+      const lines = createInterface({ input: child.stdout });
+      const row = JSON.parse((await once(lines, "line"))[0]);
+      assert.equal(row.event, event);
+      if (reason) assert.match(row.reason, reason);
+      assert.ok(!readFileSync("/proc/" + child.pid + "/cmdline", "utf8").includes(f.key));
+    } finally {
+      child.kill();
+      await closed;
+    }
+    assert.deepEqual(readdirSync(root), before);
+  }
+  await foreground(flags, "waiting", /untrusted.*certificate/i);
+  await foreground([...flags, ...ca], "listening");
+  await f.stopCore();
+  await foreground([...flags, ...ca], "waiting", /cannot reach core/i);
+});
+
+test("A real terminal hides the Gateway key", async t => {
+  const { root, env } = install(t);
+  const f = await saved(t, true);
+  const terminal = spawn("script", ["-qec", "bin/atlas-gateway setup", "/dev/null"], { env, cwd: root });
+  const closed = once(terminal, "close");
+  const prompts = [
+    ["Gateway name", "North"], ["Core HTTPS", f.url], ["CA file", join(f.data, "cert")],
+    ["Gateway key", f.key], ["Fieldlink", "ip"], ["trust file", f.trust],
+  ];
+  let output = "";
+  terminal.stdout.on("data", data => {
+    output += data;
+    if (prompts.length && output.includes(prompts[0][0])) terminal.stdin.write(prompts.shift()[1] + "\n");
+  });
+  t.after(() => terminal.kill());
+  assert.equal((await closed)[0], 0);
+  assert.ok(!output.includes(f.key));
+  assert.match(output, /North set up/);
+});
+
+test("Start reports Core rejecting a saved key without printing it", async t => {
+  const { root, run } = install(t);
+  const f = await saved(t, true);
+  const key = "a".repeat(43);
+  writeFileSync(join(root, "bad.key"), key, { mode: 0o600 });
+  await run(["setup", "--name", "Wrong", "--core", f.url, "--ca", join(f.data, "cert"),
+    "--fieldlink", "ip", "--trust", f.trust, "--key-file", "bad.key", "--json"]);
+  await assert.rejects(run(["start", "Wrong", "--json"]), error => {
+    assert.match(JSON.parse(error.stderr).error, /invalid gateway key/i);
+    assert.ok(!error.stderr.includes(key));
+    return true;
+  });
+  const logs = (await run(["logs", "Wrong"])).stdout;
+  assert.match(logs, /invalid gateway key/i);
+  assert.ok(!logs.includes(key));
+});
+
+test("Boot is per Gateway. A crash restores Scout and a deliberate stop stays stopped", { timeout: 60000 }, async t => {
+  const { run } = install(t);
+  const f = await saved(t);
+  const json = async (...args) => JSON.parse((await run([...args, "--json"])).stdout);
+  const setup = name => json("setup", "--name", name, "--open", "--core", f.url, "--ca", join(f.data, "cert"),
+    "--fieldlink", "ip", "--trust", f.trust);
+  const { unit } = await setup("North");
+  const south = await setup("South");
+  assert.equal((await json("boot", "enable", "North")).enabled, true);
+  assert.equal(system("is-enabled", unit), "enabled");
+  assert.notEqual(spawnSync("systemctl", ["--user", "is-enabled", south.unit]).status, 0);
+  const definition = system("cat", unit);
+  assert.match(definition, /WantedBy=default.target/);
+  assert.match(definition, /Restart=on-failure/);
+  await run(["start", "North"]);
+  const pid = () => system("show", unit, "-p", "MainPID", "--value");
+  const first = pid();
+  const rover = f.scout();
+  const { assetId, run: current } = await rover.wait("assigned");
+  await f.asset(a => a.reports.length);
+  system("kill", "--kill-whom=main", "--signal=KILL", unit);
+  await rover.wait("looking");
+  await eventually(pid, value => value !== "0" && value !== first);
+  await eventually(() => json("logs", "North"), rows => rows.filter(r => r.event === "listening").length === 2);
+  rover.child.stdin.write("step");
+  const returned = await rover.wait(r => r.frame?.assetId);
+  assert.equal(returned.frame.assetId, assetId);
+  assert.equal(returned.frame.run, current);
+  assert.deepEqual(f.desk.gateway("G1").assetIds, [assetId]);
+  await run(["stop", "North"]);
+  assert.equal(system("show", unit, "-p", "ActiveState", "--value"), "inactive");
+  assert.equal(pid(), "0");
+  assert.equal((await json("boot", "disable", "North")).enabled, false);
+  assert.notEqual(spawnSync("systemctl", ["--user", "is-enabled", unit]).status, 0);
+});
+
+test("An offline update leaves the process alone and keeps North's Run, Scout and pending Position", { timeout: 60000 }, async t => {
+  const { run, root } = install(t);
+  const f = await saved(t, true);
+  const { stdout } = await run(["setup", "--name", "North", "--core", f.url, "--ca", join(f.data, "cert"),
+    "--key-file", join(f.dir, "key"), "--fieldlink", "ip", "--trust", f.trust, "--json"]);
+  const { unit } = JSON.parse(stdout);
+  const release = join(root, "release");
+  cpSync("dist/package", release, { recursive: true });
+  const manifest = join(release, "package.json");
+  const next = { ...JSON.parse(readFileSync(manifest)), version: "0.0.0-next" };
+  writeFileSync(manifest, JSON.stringify(next));
+  const pack = execFileSync("npm", ["pack", release, "--silent", "--pack-destination", root], { encoding: "utf8" }).trim();
+  await run(["start", "North"]);
+  const pid = () => system("show", unit, "-p", "MainPID", "--value");
+  const first = pid();
+  const scout = f.scout();
+  const { run: current, assetId } = await scout.wait("assigned");
+  await f.asset(a => a.reports.length);
+  await f.stopCore();
+  await eventually(() => run(["logs", "North"]), r => r.stdout.includes("offline"));
+  scout.child.stdin.write("step");
+  const position = await scout.wait(r => r.measurement?.position.latitude === 35.00001);
+  await scout.wait(r => r.frame?.received === 3);
+  scout.child.kill();
+  await scout.closed;
+  const result = await run(["update", pack, "--json"]);
+  assert.equal(JSON.parse(result.stdout).version, next.version);
+  assert.equal(pid(), first);
+  const installed = JSON.parse(readFileSync(join(root, "lib/node_modules", next.name, "package.json")));
+  assert.equal(installed.version, next.version);
+  await run(["stop", "North"]);
+  await f.restartCore();
+  await run(["start", "North"]);
+  await eventually(() => run(["logs", "North"]), r => r.stdout.includes(position.reportId));
+  const returned = f.scout();
+  const assignment = await returned.wait("assigned");
+  assert.equal(assignment.assetId, assetId);
+  assert.equal(assignment.run, current);
+});
+
+test("A version mismatch names both APIs and the component to update on start and reconnect", { timeout: 60000 }, async t => {
+  const { run } = install(t);
+  const f = await saved(t);
+  const ca = join(f.data, "cert");
+  const flags = ["--name", "North", "--open", "--core", f.url, "--ca", ca, "--fieldlink", "ip", "--trust", f.trust];
+  await run(["setup", ...flags]);
+  const server = createServer({ cert: readFileSync(ca), key: readFileSync(join(f.data, "key")) });
+  const wss = new WebSocketServer({ server });
+  let version = 2;
+  wss.on("connection", socket => socket.once("message", () =>
+    socket.send(JSON.stringify({ type: "versionMismatch", version }))));
+  t.after(() => { wss.close(); server.close(); });
+  await run(["start", "North"]);
+  await f.stopCore();
+  server.listen(Number(new URL(f.url).port), "127.0.0.1");
+  await once(server, "listening");
+  const problem = /Core API 2, Gateway API 1. Update Gateway/;
+  await assert.rejects(run(["start", ...flags]), problem);
+  await eventually(() => run(["logs", "North"]), logs => problem.test(logs.stdout));
+  await run(["stop", "North"]);
+  version = 0;
+  await assert.rejects(run(["start", "North"]), /Core API 0, Gateway API 1. Update Core/);
+});
+
+test("Reading a foreground key from a terminal never echoes it", async t => {
+  const { root, env } = install(t);
+  const f = await saved(t, true);
+  const command = 'bin/atlas-gateway start --core "$CORE" --ca "$CA" --name North --fieldlink ip --trust north.trust --key-file -';
+  const terminal = spawn("script", ["-qec", command, "/dev/null"], {
+    cwd: root, env: { ...env, CORE: f.url, CA: join(f.data, "cert"), TMPDIR: root },
+  });
+  const closed = once(terminal, "close");
+  let output = "";
+  terminal.stdout.on("data", data => {
+    output += data;
+    if (data.includes("Gateway key")) terminal.stdin.write(f.key + "\n");
+    if (data.includes("listening")) terminal.stdin.write("\x03");
+  });
+  t.after(() => terminal.kill());
+  await closed;
+  assert.ok(!output.includes(f.key));
+  assert.match(output, /listening/);
+});

@@ -91,3 +91,5 @@ const ip: FieldlinkFactory = ({ trust }) => {
 };
 
 export default ip;
+
+export const options = [{ name: "trust", label: "Gateway trust file", path: true }];

@@ -68,7 +68,7 @@ export async function join(
               continue;
             }
             pending.delete(id);
-            console.log(JSON.stringify({ event: "dropped", reportId: report.reportId, reason: "Previous Asset registration" }));
+            console.log(JSON.stringify({ event: "dropped", at: new Date().toISOString(), reportId: report.reportId, reason: "Previous Asset registration" }));
           }
           reassigned?.(reply);
         }

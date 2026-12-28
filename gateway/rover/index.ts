@@ -64,7 +64,7 @@ function update(update: TaskUpdate) {
 
 function drive() {
   if (paused) {
-    console.log(JSON.stringify({ event: "held", position }));
+    console.log(JSON.stringify({ event: "held", at: new Date().toISOString(), position }));
     return;
   }
   if (!tasks.length) {
