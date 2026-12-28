@@ -159,10 +159,7 @@ function operationalDecision(decision: Api["WorkDecision"]): Api["WorkDecision"]
         type,
         decidedAt,
         action,
-        reason:
-          reason === controlDenied || reason === "May command Assets required"
-            ? "Permission denied"
-            : reason,
+        reason: reason === controlDenied ? "Permission denied" : reason,
         doItNow,
       };
     }
