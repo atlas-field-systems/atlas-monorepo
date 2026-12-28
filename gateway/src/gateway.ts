@@ -1,10 +1,15 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
-import { connect, TransportError } from "@atlas-field-systems/client";
+import { connect, TransportError, VersionError } from "@atlas-field-systems/client";
 import { join } from "node:path";
 import { readInstance, save, type Instance } from "./instance.js";
 import { storage, temporaryStorage } from "./reports.js";
 import type { Assignment, Declaration, Fieldlink, Work } from "@atlas-field-systems/gateway/sdk";
+
+function mismatch(error: VersionError) {
+  const update = error.update === "core" ? "Core" : "Gateway";
+  return `Core API ${error.coreVersion}, Gateway API ${error.clientVersion}. Update ${update}.`;
+}
 
 type Startup = (failure?: string) => Promise<void>;
 
@@ -12,8 +17,13 @@ async function connectCore(url: string, name: string, previous?: Instance, key?:
   const identity = key ? { key } : { gatewayId: previous?.gatewayId, previousRun: previous?.run };
   while (true) {
     try {
-      return await connect(url, { kind: "gateway", name, ...identity });
+      return await connect(url, { kind: "gateway", name, ...identity }, {
+        onVersionMismatch(error) {
+          console.log(JSON.stringify({ at: new Date().toISOString(), event: "error", error: mismatch(error) }));
+        },
+      });
     } catch (error) {
+      if (error instanceof VersionError) throw Error(mismatch(error));
       if (!(error instanceof TransportError)) throw error;
       await startup?.(error.message);
       await delay(1000);

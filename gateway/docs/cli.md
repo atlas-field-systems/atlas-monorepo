@@ -39,7 +39,7 @@ The CLI starts and stops individual Gateways. Both modes run the same software a
 
 ## Fieldlink installation
 
-IP comes with the Gateway. Planned for #49, installing a package locally with `atlas-gateway fieldlink install @my-org/lora` makes it available during setup on that computer. To use another Fieldlink, start a separate Gateway instance.
+IP comes with the Gateway. Installing other Fieldlinks is planned in #49.
 
 ## Logs
 
@@ -49,6 +49,59 @@ Reading logs opens no Atlas session. The CLI has no live inspection, history que
 
 ## Updates
 
-Install and update the Gateway manually through its own CLI. Each Atlas system updates independently. There is no central updater, background check, automatic download or automatic restart.
+Use [boot and update commands](../README.md#boot-update-and-remove) for each installation. `atlas-gateway update FILE.tgz` runs npm offline in the same global prefix. The package changes separately from saved settings, logs and Run data. Each Atlas system updates independently. There is no central updater, background check, automatic download or automatic restart.
 
 The Gateway must match Core's [Atlas API](../../core/docs/api.md) version exactly. A mismatch prevents connection, shows both versions and identifies what to update. A Core update requires the Admin to [end the active Run](../../core/docs/core.md#between-runs) first. Assets need no Atlas version.
+
+
+## Verification
+
+Run `npm --prefix gateway test` as a user with a systemd user session and lingering enabled. The installed-command tests pack and install offline, use disposable user units and check a replacement build with a different package version. The API mismatch test uses a local TLS WebSocket peer speaking Core’s version reply.
+
+After both builds, `sudo -n bash gateway/test/boot.sh` checks a fresh boot on a Docker engine that allows privileged guests with private cgroups. It uses the local `node:26-slim` image and apt access. Only the disposable guest restarts.
+
+### Technician transcript
+
+The working directory started with the tarball alone. For this open Run, `.local/bin` was first on PATH, ATLAS_HOME was set to a private folder and IP discovery used loopback. The Core and Scout ran separately. The key prompt received a blank line. This walkthrough reinstalled the same package while North was running.
+
+```text
+$ npm install -g --offline --prefix .local ./atlas-field-systems-gateway-cli-0.0.0-dev.tgz
+added 1 package in 115ms
+$ atlas-gateway setup
+Gateway name: North
+Core HTTPS address: https://127.0.0.1:40613
+Core CA file: ../data/ca.pem
+Gateway key (Enter for an open Run):
+Fieldlink (ip): ip
+Gateway trust file: north.trust
+North set up
+$ atlas-gateway rover-file North --id rover-1 --out scout.rover
+Rover file created.
+$ atlas-gateway start North
+North running
+$ atlas-gateway logs North
+2026-12-28T06:39:06.481Z listening
+2026-12-28T06:39:06.587Z confirmed receivedAt=2026-12-28T06:39:06.584Z forwardedAt=2026-12-28T06:39:06.585Z assetId=A1 reportId=fcbdbbcd-138b-4b13-9a7e-abc2fa2bac6f
+2026-12-28T06:39:06.589Z forwarded receivedAt=2026-12-28T06:39:06.585Z forwardedAt=2026-12-28T06:39:06.587Z assetId=A1 reportId=02ea4dfe-cf2e-4507-bc07-6c7b1ddc75f6
+$ atlas-gateway boot enable North
+Boot startup enabled for North
+$ atlas-gateway update ./atlas-field-systems-gateway-cli-0.0.0-dev.tgz
+Gateway 0.0.0-dev installed. Restart each Gateway when ready.
+$ atlas-gateway stop North
+North stopped
+$ atlas-gateway start North
+North running
+$ atlas-gateway stop North
+North stopped
+[Core ended the Run]
+$ atlas-gateway logs North
+2026-12-28T06:39:06.481Z listening
+2026-12-28T06:39:06.587Z confirmed receivedAt=2026-12-28T06:39:06.584Z forwardedAt=2026-12-28T06:39:06.585Z assetId=A1 reportId=fcbdbbcd-138b-4b13-9a7e-abc2fa2bac6f
+2026-12-28T06:39:06.589Z forwarded receivedAt=2026-12-28T06:39:06.585Z forwardedAt=2026-12-28T06:39:06.587Z assetId=A1 reportId=02ea4dfe-cf2e-4507-bc07-6c7b1ddc75f6
+2026-12-28T06:39:07.382Z listening
+2026-12-28T06:39:07.387Z backlog assetId=A1 gatewayPending=false fieldlinkPending=false
+$ atlas-gateway boot disable North
+Boot startup disabled for North
+$ npm uninstall -g --offline --prefix .local @atlas-field-systems/gateway-cli
+removed 1 package in 78ms
+```

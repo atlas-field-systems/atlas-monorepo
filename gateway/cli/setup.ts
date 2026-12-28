@@ -16,12 +16,6 @@ export function directory(name: string) {
   return resolve(process.env.ATLAS_HOME ?? join(homedir(), ".atlas"), "gateways", name);
 }
 
-export function readKey(path: string) {
-  const key = readFileSync(path === "-" ? 0 : path, "utf8").trim();
-  if (!isProgramKey(key)) throw Error("Invalid Gateway key");
-  return key;
-}
-
 const links = new Map([["ip", ip]]);
 export const optionFlags = Object.fromEntries(Array.from(links.values()).flatMap(link =>
   link.options.map(({ name }) => [name, { type: "string" as const }])
@@ -59,7 +53,7 @@ export type Settings = {
   options: Record<string, string>;
 };
 
-export async function setup(flags: Record<string, string | boolean | undefined>) {
+function prompts() {
   let hidden = false;
   const output = new Writable({
     write(chunk, _, done) {
@@ -71,13 +65,32 @@ export async function setup(flags: Record<string, string | boolean | undefined>)
   const lines = input[Symbol.asyncIterator]();
   async function ask(label: string, secret = false) {
     hidden = secret;
-    process.stderr.write(label + ": ");
+    if (label) process.stderr.write(label + ": ");
     const answer = await lines.next();
     hidden = false;
     if (secret && process.stdin.isTTY) process.stderr.write("\n");
     if (answer.done || (!secret && !answer.value.trim())) throw Error("Expected " + label);
     return answer.value.trim();
   }
+  return { ask, close: () => input.close() };
+}
+
+export async function readKey(file?: string, input?: ReturnType<typeof prompts>) {
+  const terminal = input ?? prompts();
+  try {
+    const label = file ? "Gateway key" : "Gateway key (Enter for an open Run)";
+    const value = file && file !== "-" ? readFileSync(file, "utf8").trim()
+      : await terminal.ask(file && !process.stdin.isTTY ? "" : label, true);
+    if ((file || value) && !isProgramKey(value)) throw Error("Invalid Gateway key");
+    return value || undefined;
+  } finally {
+    if (!input) terminal.close();
+  }
+}
+
+export async function setup(flags: Record<string, string | boolean | undefined>) {
+  const input = prompts();
+  const { ask } = input;
   try {
     const name = String(flags.name ?? await ask("Gateway name"));
     const dir = directory(name);
@@ -90,14 +103,7 @@ export async function setup(flags: Record<string, string | boolean | undefined>)
     }
     if (valid === undefined) throw Error("Cannot reach Core. Check the address and network.");
     if (!valid) throw Error("Untrusted Core certificate. Check the CA file.");
-    const file = flags["key-file"];
-    let key;
-    if (!flags.open) {
-      if (file === "-" && !process.stdin.isTTY) key = (await lines.next()).value?.trim();
-      else if (file && file !== "-") key = readKey(String(file));
-      else key = await ask("Gateway key (Enter for an open Run)", true);
-      if ((file || key) && !isProgramKey(key)) throw Error("Invalid Gateway key");
-    }
+    const key = flags.open ? undefined : await readKey(flags["key-file"] as string | undefined, input);
     const link = String(flags.fieldlink ?? await ask("Fieldlink (" + [...links.keys()].join(", ") + ")"));
     const options: Record<string, string> = {};
     for (const option of fieldlink(link).options) {

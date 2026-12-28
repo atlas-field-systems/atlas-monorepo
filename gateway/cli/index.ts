@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { setDefaultCACertificates } from "node:tls";
 import { parseArgs } from "node:util";
 import { start } from "../src/gateway.js";
@@ -18,12 +18,12 @@ function settings(dir: string): Settings {
   return JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
 }
 
-async function run(config: Settings, dir?: string, ready?: () => void) {
+async function run(config: Settings, dir?: string, ready?: (reason?: string) => void) {
   if (config.ca) setDefaultCACertificates([config.ca]);
   const link = fieldlink(config.fieldlink).default(config.options);
   await start(config.core, config.name, link, dir, config.key, async failure => {
+    let reason = failure;
     if (failure) {
-      let reason = failure;
       if (failure === "Connection failed.") {
         reason = await trusted(config.core, config.ca) === false
           ? "Untrusted Core certificate. Check the CA file."
@@ -31,12 +31,12 @@ async function run(config: Settings, dir?: string, ready?: () => void) {
       }
       console.log(JSON.stringify({ at: new Date().toISOString(), event: "waiting", reason }));
     }
-    ready?.();
+    ready?.(reason);
   });
 }
 
 async function command() {
-  const { positionals: [action, name], values } = parseArgs({
+  const { positionals: [action, name, target], values } = parseArgs({
     allowPositionals: true,
     options: {
       instance: { type: "string" },
@@ -62,10 +62,10 @@ async function command() {
     return createRoverFile({ ...values, trust });
   }
   if (action === "serve") {
-    let notified = false;
-    return run(settings(name), name, () => {
-      if (!notified) execFileSync("systemd-notify", ["--ready"]);
-      notified = true;
+    let previous: string | undefined;
+    return run(settings(name), name, (status = "") => {
+      if (status !== previous) execFileSync("systemd-notify", ["--ready", "--status=" + status]);
+      previous = status;
     });
   }
   if (action === "start" && !name) {
@@ -78,17 +78,35 @@ async function command() {
     }
     const file = values["key-file"];
     return run({ core, name, fieldlink: link, options, ca: ca && readFileSync(ca, "utf8"),
-      key: file && readKey(file) }, values.instance);
+      key: file && await readKey(file) }, values.instance);
+  }
+  if (action === "update") {
+    if (!name) throw Error("Expected update FILE.tgz");
+    // npm installs the scoped package in PREFIX/lib/node_modules/@atlas-field-systems/gateway-cli.
+    const prefix = resolve(import.meta.dirname, "../../../..");
+    execFileSync("npm", ["install", "--global", "--prefix", prefix, "--offline", "--no-audit",
+      "--ignore-scripts", "--no-update-notifier", realpathSync(name)], { stdio: "pipe" });
+    const { version } = JSON.parse(readFileSync(join(import.meta.dirname, "package.json"), "utf8"));
+    return output("Gateway " + version + " installed. Restart each Gateway when ready.", { version });
+  }
+  if (action === "boot") {
+    const result = service(directory(target)).boot(name);
+    return output("Boot startup " + name + "d for " + target, result);
   }
   const gateway = service(directory(name));
   if (action === "logs") {
     const rows = gateway.logs();
-    return output(rows.map(({ at, event, ...fields }) => [at, event, ...Object.values(fields)].join(" ")).join("\n"), rows);
+    const lines = rows.map(({ at, event, ...fields }) => {
+      const details = Object.entries(fields).map(([key, value]) => key + "=" + value);
+      return [at, event, ...details].join(" ");
+    });
+    return output(lines.join("\n"), rows);
   }
-  if (action !== "start" && action !== "stop") throw Error("Expected setup, start, stop, logs or rover-file");
-  gateway[action]();
+  if (action !== "start" && action !== "stop") throw Error("Expected setup, start, stop, boot, update, logs or rover-file");
   const running = action === "start";
-  output(name + (running ? " running" : " stopped"), { name, running, unit: gateway.unit });
+  const warning = gateway[action]() || undefined;
+  const status = running ? " running" : " stopped";
+  output(name + status + (warning ? ". " + warning : ""), { name, running, unit: gateway.unit, warning });
 }
 
 try {
@@ -97,5 +115,5 @@ try {
   const message = error instanceof Error ? error.message : String(error);
   if (process.argv[2] === "serve") console.log(JSON.stringify({ at: new Date().toISOString(), event: "error", error: message }));
   else console.error(json ? JSON.stringify({ error: message }) : message);
-  process.exitCode = 1;
+  process.exitCode = process.argv[2] === "serve" ? 78 : 1;
 }

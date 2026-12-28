@@ -89,6 +89,34 @@ atlas-gateway start --name Test --core "$CORE_URL" --ca "$CA_FILE" --fieldlink i
 
 A saved Gateway keeps its Run, rover assignments and reports awaiting a reply. On restart it forwards those reports and checks Core’s work history for Task handoffs. See [the CLI guide](docs/cli.md) for storage, logs and packaging.
 
+## Boot, update and remove
+
+Saved Gateways run as systemd user services. For startup before login, enable lingering once for the account if it is off. This keeps the account’s user services available after logout. Then choose which Gateways start at boot.
+
+```sh
+loginctl enable-linger "$USER"
+atlas-gateway boot enable North
+atlas-gateway start North
+```
+
+North restarts after a crash. An explicit stop leaves it stopped until you start it or the next enabled boot. To install a trusted replacement package offline, run
+
+```sh
+atlas-gateway update ./atlas-field-systems-gateway-cli-0.0.0-dev.tgz
+atlas-gateway stop North
+atlas-gateway start North
+```
+
+Use the new package’s filename. Update replaces the command for this installation. Each running Gateway keeps its current process until you restart it.
+
+To uninstall, stop and disable each saved Gateway first. The saved folders, trust files and rover files remain private for reuse. To discard North permanently, remove its folder under `$ATLAS_HOME/gateways` (default `~/.atlas/gateways/North`) and its trust and rover files.
+
+```sh
+atlas-gateway stop North
+atlas-gateway boot disable North
+npm uninstall -g --offline --prefix "$HOME/.local" @atlas-field-systems/gateway-cli
+```
+
 ## Give Scout work
 
 Use an Interface client to [queue Commands and request pause](../packages/atlas-client/README.md#queue-work-and-request-pause). Scout confirms the order and drives to each destination in two one-second steps. It reports the halfway point and the outcome. Home is its starting point. As a ground rover it reports a failure if asked to set altitude.
