@@ -65,11 +65,15 @@ The rover decides how to recover after a reboot. The Gateway waits for the actua
 
 Core tracks the [Gateway heartbeat](../../core/docs/api.md#contact). While the Gateway is unreachable, Core shows its Assets out of contact and their Tasks as stale. The Gateway handles the outage without notifying the Assets.
 
-The Fieldlink stores accepted reports until delivery to the Gateway. The Gateway saves undelivered reports on disk until Core receives them, so it can resume delivery after a restart in the same Run.
+A Gateway started before Core retries every second. Once connected, the shared client handles reconnection. The Gateway keeps accepting reports while Core is away.
+
+Before acknowledging a report to the Fieldlink, the Gateway writes and flushes a private JSON file, then renames it into place. Each file records the Run, Gateway ID, Asset ID, receipt time and original report. The temporary Gateway keeps these files in its own system temporary directory and removes it when stopped. The Gateway deletes each file after Core accepts the report. If the client rejects a reading or Core refuses it, the Gateway logs the report ID, source and reason, drops that report and continues.
 
 On reconnect, the client refreshes its cache from Core. The Gateway [sends current work](#when-a-rover-returns) to connected Assets. It sends the newest reports first, then fills gaps in the same Run. Core keeps measurement and receipt times, tracks catch-up per Asset and adds late reports to history without moving live state backwards.
 
-Report IDs are for tracing only. A repeated delivery can still appear twice.
+The Gateway also refreshes each connected rover’s available Commands and sends the full wanted queue, outstanding cancellations and requested settings again. If a handoff reply was lost, it checks Core’s work history before deciding who can confirm a cancellation.
+
+An unanswered report stays in storage. Core may have accepted it just before the connection broke, so a retry can appear twice. Report IDs are for tracing only. For equal event times the Gateway keeps the original order because Core keeps the last arrival.
 
 A Core restart [resumes the same Run](../../core/docs/core.md#restarting-core), so the Gateway keeps its undelivered reports and sends them when Core returns. When the Run ends, discard any that remain. When the next Run starts, the Gateway joins it automatically and [registers its connected Assets](#when-an-identity-changes). Core owns the lasting history.
 

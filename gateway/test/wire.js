@@ -4,6 +4,7 @@ import { StringDecoder } from "node:string_decoder";
 
 const emit = TLSSocket.prototype.emit;
 const streams = new WeakMap();
+let holdReceipts = false;
 TLSSocket.prototype.emit = function (event, ...args) {
   if (event === "data" && this.getCipher()?.name.includes("PSK")) {
     let stream = streams.get(this);
@@ -14,11 +15,16 @@ TLSSocket.prototype.emit = function (event, ...args) {
         const control = data => {
           switch (data.toString()) {
             case "disconnect": this.end(); break;
+            case "hold receipts":
+              holdReceipts = true;
+              console.log(JSON.stringify({ event: "armed" }));
+              break;
             case "hold":
               stream.held = [];
               console.log(JSON.stringify({ event: "holding" }));
               break;
             case "release":
+              holdReceipts = false;
               for (const chunk of stream.held) emit.call(this, "data", chunk);
               delete stream.held;
               break;
@@ -32,7 +38,9 @@ TLSSocket.prototype.emit = function (event, ...args) {
     stream.tail = lines.pop();
     for (const line of lines) {
       const to = this.server ? "gateway" : "rover";
-      console.log(JSON.stringify({ event: "wire", at: new Date().toISOString(), to, frame: JSON.parse(line) }));
+      const frame = JSON.parse(line);
+      if (holdReceipts && frame.received) stream.held ??= [];
+      console.log(JSON.stringify({ event: "wire", at: new Date().toISOString(), to, frame }));
     }
     if (stream.held) {
       stream.held.push(args[0]);

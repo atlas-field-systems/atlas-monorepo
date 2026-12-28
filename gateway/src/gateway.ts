@@ -1,22 +1,51 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
-import { connect } from "@atlas-field-systems/client";
-import type { Fieldlink, Work } from "@atlas-field-systems/gateway/sdk";
+import { connect, TransportError } from "@atlas-field-systems/client";
+import { reports, temporaryStorage } from "./reports.js";
+import type { Assignment, Declaration, Fieldlink, Work } from "@atlas-field-systems/gateway/sdk";
+
+async function connectCore(url: string, name: string) {
+  while (true) {
+    try {
+      return await connect(url, { kind: "gateway", name });
+    } catch (error) {
+      if (!(error instanceof TransportError)) throw error;
+      console.log(JSON.stringify({ event: "waiting", at: new Date().toISOString(), reason: error.message }));
+      await delay(1000);
+    }
+  }
+}
 
 export async function start(url: string, name: string, link: Fieldlink) {
-  const client = await connect(url, { kind: "gateway", name });
-  const assets = new Map<string, string>();
+  const client = await connectCore(url, name);
+  const dir = temporaryStorage();
+  const assets = new Map<string, {
+    assignment: Assignment;
+    availableCommands: Declaration["availableCommands"];
+    buffer: ReturnType<typeof reports>;
+  }>();
+  let live = true;
   const connections = new Map<string, { sent?: string }>();
   const handed = new Set<string>();
+  const uncertain = new Set<string>();
   const pending = new Map<string, Promise<void>>();
 
   function deliver(localId: string) {
-    const assetId = assets.get(localId)!;
+    if (!live) return;
+    const { assetId } = assets.get(localId)!.assignment;
     const delivery = client.delivery(assetId);
     if (!delivery) return;
     // Capture every order as it arrives, even while a previous handoff awaits Core.
     const connection = connections.get(localId);
     const previous = pending.get(localId) ?? Promise.resolve();
     pending.set(localId, previous.then(async () => {
+      // Core may have recorded a handoff just before its reply was lost.
+      if (live && uncertain.has(assetId)) {
+        for (const event of await client.workHistory(assetId)) {
+          if (event.type === "handedOff") handed.add(event.taskId);
+        }
+        uncertain.delete(assetId);
+      }
       const current = client.delivery(assetId);
       if (!current) return;
       for (const taskId of current.cancellations ?? []) {
@@ -30,7 +59,11 @@ export async function start(url: string, name: string, link: Fieldlink) {
         if (!handed.has(id)) {
           const task = client.task(id)!;
           if (task.execution.cancelRequested || task.execution.state === "cancelled") continue;
-          const reply = await client.request({ type: "handoff", assetId, taskId: id, requestId: randomUUID() });
+          const reply = await client.request({ type: "handoff", assetId, taskId: id, requestId: randomUUID() })
+            .catch(error => {
+              if (error instanceof TransportError && error.outcome === "unknown") uncertain.add(assetId);
+              throw error;
+            });
           if (reply.type === "refused") throw Error(reply.reason);
           handed.add(id);
         }
@@ -46,61 +79,80 @@ export async function start(url: string, name: string, link: Fieldlink) {
       link.send(localId, work);
       connection.sent = encoded;
     }).catch(error => {
-      console.log(JSON.stringify({ event: "refused", reason: error.message }));
+      if (!(error instanceof TransportError)) console.log(JSON.stringify({ event: "refused", reason: error.message }));
     }));
   }
 
+  async function notify(request: Parameters<typeof client.request>[0]) {
+    if (!live) return;
+    try {
+      const reply = await client.request(request);
+      if (reply.type === "refused") throw Error(reply.reason);
+    } catch (error) {
+      if (!(error instanceof TransportError)) throw error;
+      // The next snapshot triggers a fresh contact and availability report.
+    }
+  }
+
+  client.watchStatus(status => {
+    live = status === "live";
+    console.log(JSON.stringify({ event: live ? "online" : "offline" }));
+    if (!live) return;
+    for (const [localId, { assignment, availableCommands, buffer }] of assets) {
+      const { assetId } = assignment;
+      const connected = connections.has(localId);
+      buffer.resume();
+      notify({ type: "contact", assetId, status: connected ? "yes" : "no", requestId: randomUUID() });
+      if (connected) {
+        connections.set(localId, {});
+        notify({ type: "availability", assetId, availableCommands, requestId: randomUUID() });
+      }
+      deliver(localId);
+    }
+  });
+
   await link.start({
     async register(localId, asset) {
-      const assetId = assets.get(localId);
-      const reply = await client.request(assetId
-        ? { type: "resumeAsset", requestId: randomUUID(), assetId }
+      const known = assets.get(localId);
+      if (known && !live) {
+        known.availableCommands = asset.availableCommands;
+        return known.assignment;
+      }
+      const reply = await client.request(known
+        ? { type: "resumeAsset", requestId: randomUUID(), assetId: known.assignment.assetId }
         : { type: "register", requestId: randomUUID(), asset });
       if (reply.type === "refused") throw Error(reply.reason);
       if (!("assetId" in reply)) throw Error("Missing Asset ID");
-      assets.set(localId, reply.assetId);
-      if (assetId) await this.availability(localId, asset.availableCommands);
-      else client.watchAsset(reply.assetId, () => deliver(localId));
-      return { run: client.run, assetId: reply.assetId, lastThread: reply.lastThread };
+      const assignment = { run: client.run, assetId: reply.assetId, lastThread: reply.lastThread };
+      if (known) {
+        known.assignment = assignment;
+        await this.availability(localId, asset.availableCommands);
+      } else {
+        const buffer = reports(client, reply.assetId, dir);
+        assets.set(localId, { assignment, availableCommands: asset.availableCommands, buffer });
+        client.watchAsset(reply.assetId, () => deliver(localId));
+      }
+      return assignment;
     },
     async availability(localId, availableCommands) {
-      const reply = await client.request({
-        type: "availability", requestId: randomUUID(), assetId: assets.get(localId)!, availableCommands,
-      });
-      if (reply.type === "refused") throw Error(reply.reason);
+      const asset = assets.get(localId)!;
+      asset.availableCommands = availableCommands;
+      await notify({ type: "availability", requestId: randomUUID(), assetId: asset.assignment.assetId, availableCommands });
     },
     async contact(localId, status) {
       connections.delete(localId);
-      const reply = await client.request({
-        type: "contact", requestId: randomUUID(), assetId: assets.get(localId)!, status,
-      });
-      if (reply.type === "refused") throw Error(reply.reason);
+      const { assetId } = assets.get(localId)!.assignment;
+      await notify({ type: "contact", requestId: randomUUID(), assetId, status });
       if (status === "yes") {
         connections.set(localId, {});
         deliver(localId);
       }
     },
     async backlog(localId, fieldlinkPending) {
-      const assetId = assets.get(localId)!;
-      if (client.asset(assetId)?.catchingUp === fieldlinkPending) return;
-      const reply = await client.request({
-        type: "backlog", requestId: randomUUID(), assetId, gatewayPending: false, fieldlinkPending,
-      });
-      if (reply.type === "refused") throw Error(reply.reason);
+      await assets.get(localId)!.buffer.fieldlink(fieldlinkPending);
     },
     async report(localId, report) {
-      const { reportId } = report;
-      const receivedAt = new Date().toISOString();
-      const assetId = assets.get(localId)!;
-      const forwardedAt = new Date().toISOString();
-      const base = { requestId: randomUUID(), assetId, reportId };
-      const reply = await client.request("queue" in report
-        ? { ...base, type: "queue", queue: report.queue }
-        : "update" in report
-          ? { ...base, type: "task", update: report.update }
-          : { ...base, type: "report", measurement: report.measurement });
-      if (reply.type === "refused") throw Error(reply.reason);
-      if ("measurement" in report) console.log(JSON.stringify({ event: "forwarded", receivedAt, forwardedAt, assetId, reportId }));
+      assets.get(localId)!.buffer.receive(report);
     },
   });
   console.log(JSON.stringify({ event: "listening", at: new Date().toISOString() }));

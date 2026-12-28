@@ -14,16 +14,19 @@ function time(report: Report) {
 }
 
 export function replay<T extends Report>(reports: Iterable<T>) {
-  const latest = new Map<string, T>();
+  // For equal event times Core keeps the last arrival. Keep ties in source order.
+  const latest = new Map<string, T[]>();
   const gaps: T[] = [];
   for (const report of reports) {
     const key = kind(report);
-    const previous = latest.get(key);
-    if (previous && time(previous) > time(report)) gaps.push(report);
+    const group = latest.get(key);
+    if (!group) latest.set(key, [report]);
+    else if (time(group[0]) === time(report)) group.push(report);
+    else if (time(group[0]) > time(report)) gaps.push(report);
     else {
-      if (previous) gaps.push(previous);
-      latest.set(key, report);
+      gaps.push(...group);
+      latest.set(key, [report]);
     }
   }
-  return [...latest.values(), ...gaps];
+  return [...latest.values()].flat().concat(gaps);
 }

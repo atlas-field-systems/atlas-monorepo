@@ -17,7 +17,7 @@ export function launch(t, ...args) {
 
 export function launchFrom(t, address, ...args) {
   const child = spawn(process.execPath, args, {
-    env: { ...process.env, ATLAS_IP_INTERFACE: address },
+    env: { ...process.env, ATLAS_IP_INTERFACE: address, TMPDIR: programs.get(t).dir },
     stdio: ["pipe", "pipe", "pipe"],
   });
   let errors = "";
@@ -26,7 +26,7 @@ export function launchFrom(t, address, ...args) {
   const lines = createInterface({ input: child.stdout });
   lines.on("line", line => log.push(JSON.parse(line)));
   const closed = once(child, "close");
-  programs.get(t).push(async () => {
+  programs.get(t).children.push(async () => {
     child.kill();
     await closed;
     assert.equal(errors, "", args[0] + " wrote to stderr: " + errors);
@@ -55,7 +55,7 @@ export async function field(t, { start = true } = {}) {
   const desks = [];
   let core;
   const children = [];
-  programs.set(t, children);
+  programs.set(t, { children, dir });
   t.after(async () => {
     const stopped = await Promise.allSettled(children.map(stop => stop()));
     for (const client of desks) client.close();
@@ -76,20 +76,30 @@ export async function field(t, { start = true } = {}) {
   const ca = join(data, "cert");
   const cert = readFileSync(ca, "utf8");
   setDefaultCACertificates([cert]);
-  core = await startCore({ data, cert, key: readFileSync(join(data, "key")) });
+  const options = { data, cert, key: readFileSync(join(data, "key")) };
+  core = await startCore(options);
+  const url = core.url;
+  async function stopCore() {
+    await core.close();
+    core = undefined;
+  }
+  async function restartCore() {
+    core = await startCore({ ...options, port: Number(new URL(url).port) });
+    assert.equal(core.url, url);
+  }
   async function desk(deviceId) {
     const client = await connect(core.url, { kind: "interface", name: "Desk", deviceId });
     desks.push(client);
     return client;
   }
-  async function startGateway(name = "North", registry = trust) {
+  async function startGateway(name = "North", registry = trust, address = url, ready = "listening") {
     const gateway = launch(t, "--import", "./test/wire.js", "dist/cli/index.js", "start", "--fieldlink", "ip",
-      "--core", core.url, "--ca", ca, "--name", name, "--trust", registry);
-    await gateway.wait("listening");
+      "--core", address, "--ca", ca, "--name", name, "--trust", registry);
+    await gateway.wait(ready);
     return gateway;
   }
   const gateway = start ? await startGateway() : undefined;
-  return { data, gateway, desk, dir, file, trust, startGateway };
+  return { data, gateway, desk, dir, file, trust, startGateway, stopCore, restartCore, url };
 }
 
 export function untilAsset(client, id, matches) {
