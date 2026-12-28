@@ -11,6 +11,13 @@ const link = await join(values.file, {
   name: values.name,
   description: { type: "rover", reports: ["position", "setting"], commands: ["move-to", "return-home"], settings: ["pause"], limits: {} },
   availableCommands: ["move-to", "return-home"],
+}, assignment => {
+  tasks = [];
+  running = undefined;
+  finished.clear();
+  paused = undefined;
+  next = route.length;
+  console.log(JSON.stringify({ event: "assigned", at: new Date().toISOString(), ...assignment }));
 }).catch(error => {
   console.log(JSON.stringify({ event: "refused", at: new Date().toISOString(), reason: error.message }));
   process.exit(1);

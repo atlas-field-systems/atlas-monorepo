@@ -1,13 +1,16 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import { connect, TransportError } from "@atlas-field-systems/client";
-import { reports, temporaryStorage } from "./reports.js";
+import { join } from "node:path";
+import { readInstance, save, type Instance } from "./instance.js";
+import { storage, temporaryStorage } from "./reports.js";
 import type { Assignment, Declaration, Fieldlink, Work } from "@atlas-field-systems/gateway/sdk";
 
-async function connectCore(url: string, name: string) {
+async function connectCore(url: string, name: string, previous?: Instance, key?: string) {
+  const identity = key ? { key } : { gatewayId: previous?.gatewayId, previousRun: previous?.run };
   while (true) {
     try {
-      return await connect(url, { kind: "gateway", name });
+      return await connect(url, { kind: "gateway", name, ...identity });
     } catch (error) {
       if (!(error instanceof TransportError)) throw error;
       console.log(JSON.stringify({ event: "waiting", at: new Date().toISOString(), reason: error.message }));
@@ -16,9 +19,11 @@ async function connectCore(url: string, name: string) {
   }
 }
 
-export async function start(url: string, name: string, link: Fieldlink) {
-  const client = await connectCore(url, name);
-  const dir = temporaryStorage();
+export async function start(url: string, name: string, link: Fieldlink, instance?: string, key?: string) {
+  const previous = instance ? readInstance(instance) : undefined;
+  const client = await connectCore(url, name, previous, key);
+  const dir = instance ?? temporaryStorage();
+  const reports = storage(client, dir);
   const assets = new Map<string, {
     assignment: Assignment;
     availableCommands: Declaration["availableCommands"];
@@ -30,6 +35,20 @@ export async function start(url: string, name: string, link: Fieldlink) {
   const uncertain = new Set<string>();
   const pending = new Map<string, Promise<void>>();
 
+  function remember(localId: string, assignment: Assignment, availableCommands: Declaration["availableCommands"]) {
+    const buffer = reports(assignment.assetId);
+    assets.set(localId, { assignment, availableCommands, buffer });
+    client.watchAsset(assignment.assetId, () => deliver(localId));
+    return buffer;
+  }
+
+  function persist() {
+    if (instance) save(join(dir, "instance.json"), {
+      run: client.run, gatewayId: client.session.id,
+      assets: Array.from(assets, ([id, asset]) => [id, asset.assignment]),
+    } satisfies Instance);
+  }
+
   function deliver(localId: string) {
     if (!live) return;
     const { assetId } = assets.get(localId)!.assignment;
@@ -39,7 +58,7 @@ export async function start(url: string, name: string, link: Fieldlink) {
     const connection = connections.get(localId);
     const previous = pending.get(localId) ?? Promise.resolve();
     pending.set(localId, previous.then(async () => {
-      // Core may have recorded a handoff just before its reply was lost.
+      // Core records handoffs before delivery. Recover them after a restart or a lost reply.
       if (live && uncertain.has(assetId)) {
         for (const event of await client.workHistory(assetId)) {
           if (event.type === "handedOff") handed.add(event.taskId);
@@ -111,6 +130,16 @@ export async function start(url: string, name: string, link: Fieldlink) {
     }
   });
 
+  if (previous?.run === client.run && previous.gatewayId === client.session.id) {
+    for (const [localId, assignment] of previous.assets) {
+      const { assetId } = assignment;
+      remember(localId, assignment, client.asset(assetId)!.availability).resume();
+      uncertain.add(assetId);
+      deliver(localId);
+    }
+  }
+  persist();
+
   await link.start({
     async register(localId, asset) {
       const known = assets.get(localId);
@@ -130,9 +159,8 @@ export async function start(url: string, name: string, link: Fieldlink) {
         known.assignment = assignment;
         await this.availability(localId, asset.availableCommands);
       } else {
-        const buffer = reports(client, reply.assetId, dir);
-        assets.set(localId, { assignment, availableCommands: asset.availableCommands, buffer });
-        client.watchAsset(reply.assetId, () => deliver(localId));
+        remember(localId, assignment, asset.availableCommands);
+        persist();
       }
       return assignment;
     },

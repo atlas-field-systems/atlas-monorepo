@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { setDefaultCACertificates } from "node:tls";
-import { connect } from "@atlas-field-systems/client";
+import { connect, login, resume } from "@atlas-field-systems/client";
 import { startCore } from "@atlas-field-systems/core";
 
 const programs = new WeakMap();
@@ -49,7 +49,7 @@ export function issue(trust, file, localId) {
     "--trust", trust, "--id", localId, "--out", file], { encoding: "utf8" });
 }
 
-export async function field(t, { start = true } = {}) {
+export async function field(t, { start = true, normal = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "atlas-field-"));
   const data = join(dir, "core");
   const desks = [];
@@ -76,7 +76,9 @@ export async function field(t, { start = true } = {}) {
   const ca = join(data, "cert");
   const cert = readFileSync(ca, "utf8");
   setDefaultCACertificates([cert]);
-  const options = { data, cert, key: readFileSync(join(data, "key")) };
+  const initialAdmin = { username: "chief", password: "private-password" };
+  const options = { data, cert, key: readFileSync(join(data, "key")),
+    ...normal && { mode: "normal", initialAdmin } };
   core = await startCore(options);
   const url = core.url;
   async function stopCore() {
@@ -88,7 +90,9 @@ export async function field(t, { start = true } = {}) {
     assert.equal(core.url, url);
   }
   async function desk(deviceId) {
-    const client = await connect(core.url, { kind: "interface", name: "Desk", deviceId });
+    const client = normal
+      ? await resume(core.url, deviceId, await login(core.url, initialAdmin.username, initialAdmin.password))
+      : await connect(core.url, { kind: "interface", name: "Desk", deviceId });
     desks.push(client);
     return client;
   }

@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type connect, TransportError, ValidationError } from "@atlas-field-systems/client";
 import type { Report } from "@atlas-field-systems/gateway/sdk";
+import { save } from "./instance.js";
 import { replay } from "../sdk/replay.js";
 
 type Client = Awaited<ReturnType<typeof connect>>;
@@ -16,8 +17,33 @@ export function temporaryStorage() {
   return dir;
 }
 
-export function reports(client: Client, assetId: string, dir: string) {
-  const waiting = new Set<Saved>();
+export function storage(client: Client, dir: string) {
+  const recovered = new Map<string, Set<Saved>>();
+  // Filenames keep receipt order when event times tie. Only a rename commits a report.
+  let sequence = 0;
+  for (const name of readdirSync(dir).sort()) {
+    if (name === "instance.json.tmp" || /^report-\d+\.json\.tmp$/.test(name)) {
+      unlinkSync(join(dir, name));
+      continue;
+    }
+    const match = /^report-(\d+)\.json$/.exec(name);
+    if (!match) continue;
+    sequence = Number(match[1]);
+    const file = join(dir, name);
+    const { run, gatewayId, assetId, receivedAt, report } = JSON.parse(readFileSync(file, "utf8"));
+    if (run !== client.run || gatewayId !== client.session.id) {
+      console.log(JSON.stringify({ event: "dropped", reason: "Previous Gateway registration" }));
+      unlinkSync(file);
+      continue;
+    }
+    if (!recovered.has(assetId)) recovered.set(assetId, new Set());
+    recovered.get(assetId)!.add({ ...report, file, receivedAt });
+  }
+  const nextFile = () => join(dir, "report-" + String(++sequence).padStart(16, "0") + ".json");
+  return (assetId: string) => reports(client, assetId, recovered.get(assetId) ?? new Set(), nextFile);
+}
+
+function reports(client: Client, assetId: string, waiting: Set<Saved>, nextFile: () => string) {
   let fieldlinkPending = false;
   let sending = Promise.resolve();
 
@@ -48,6 +74,8 @@ export function reports(client: Client, assetId: string, dir: string) {
           if (error instanceof ValidationError) return { type: "invalid" as const, reason: error.message };
           throw error;
         });
+    unlinkSync(report.file);
+    waiting.delete(report);
     const trace = { receivedAt, forwardedAt, assetId, reportId };
     if (reply.type === "invalid" || reply.type === "refused") {
       const source = reply.type === "invalid" ? "client" : "core";
@@ -55,17 +83,14 @@ export function reports(client: Client, assetId: string, dir: string) {
     } else {
       console.log(JSON.stringify({ event: "measurement" in report ? "forwarded" : "confirmed", ...trace }));
     }
-    unlinkSync(report.file);
-    waiting.delete(report);
   }
 
   return {
     receive(report: Report) {
-      const file = join(dir, randomUUID() + ".json");
+      const file = nextFile();
       const receivedAt = new Date().toISOString();
       const entry = { run: client.run, gatewayId: client.session.id, assetId, receivedAt, report };
-      writeFileSync(file + ".tmp", JSON.stringify(entry), { flush: true, mode: 0o600 });
-      renameSync(file + ".tmp", file);
+      save(file, entry);
       const saved = { ...report, file, receivedAt };
       waiting.add(saved);
       schedule(() => forward(saved));

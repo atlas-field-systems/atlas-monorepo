@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { channel } from "./channel.js";
 import { connect } from "node:tls";
-import type { AssetEnd, Declaration, Report } from "@atlas-field-systems/gateway/sdk";
+import type { AssetEnd, Assignment, Declaration, Report } from "@atlas-field-systems/gateway/sdk";
 import { replay } from "../../sdk/replay.js";
 import { discover } from "./discovery.js";
 import { credential, tls } from "./trust.js";
@@ -32,25 +32,35 @@ async function authenticate(identity: string, psk: Buffer) {
   throw Error("Discovery stopped");
 }
 
-export async function join(file: string | undefined, asset: Declaration): Promise<AssetEnd> {
+export async function join(
+  file: string | undefined, asset: Declaration, reassigned?: (next: Assignment) => void,
+): Promise<AssetEnd> {
   if (!file) throw Error("Rover file required");
   const { identity, psk } = credential(readFileSync(file, "utf8"));
   let sequence = 0;
   const pending = new Map<number, Report & { sequence: number }>();
-  async function open(returning = false) {
+  async function open(previous?: Assignment) {
     while (true) {
       const connection = channel(await authenticate(identity, psk));
       const fieldlinkPending = pending.size > 0;
       connection.send({ ...asset, fieldlinkPending });
       const { value: reply } = await connection.messages.next();
       if (reply && !reply.refused) {
+        if (previous && previous.assetId !== reply.assetId) {
+          for (const [id, report] of pending) {
+            if ("measurement" in report) continue;
+            pending.delete(id);
+            console.log(JSON.stringify({ event: "dropped", reportId: report.reportId, reason: "Previous Asset registration" }));
+          }
+          reassigned?.(reply);
+        }
         const catchingUp = new Set(pending.keys());
-        if (catchingUp.size && !fieldlinkPending) connection.send({ fieldlinkPending: true });
+        if (fieldlinkPending !== (catchingUp.size > 0)) connection.send({ fieldlinkPending: catchingUp.size > 0 });
         for (const report of replay(pending.values())) connection.send(report);
         return { ...connection, catchingUp, assignment: reply };
       }
       connection.close();
-      if (reply && (!returning || reply.refused !== "Local ID already connected")) throw Error(reply.refused);
+      if (reply && (!previous || reply.refused !== "Local ID already connected")) throw Error(reply.refused);
       await delay(1000);
     }
   }
@@ -67,7 +77,7 @@ export async function join(file: string | undefined, asset: Declaration): Promis
               session.send({ fieldlinkPending: false });
           } else yield message;
         }
-        session = await open(true);
+        session = await open(session.assignment);
       }
     })(),
     availability(availableCommands) {

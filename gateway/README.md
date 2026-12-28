@@ -47,6 +47,8 @@ Each work example saves both directions of the IP Fieldlink as received, Core’
 
 In `outage.json`, Scout drives through five seconds of silence. Compare the one-point trail before contact returns with the full three-point trail afterwards. The live Position jumps straight to the destination while the halfway point fills the gap in history.
 
+In `restart.json`, compare the two assignments for Scout. North stops, a desk queues work while it is away, and Scout returns as A1 and confirms the waiting Task.
+
 ## Prepare a rover
 
 After building, run this command from the repository root. Omit the flags to answer prompts.
@@ -69,6 +71,14 @@ node gateway/dist/rover/index.js --name Scout --file "$HOME/scout.rover"
 Scout logs `looking` and keeps asking until it finds a Gateway that verifies its file. You can start either program first. If another Gateway answers, Scout logs why it skipped that Gateway and keeps looking. A missing or damaged file stops Scout immediately.
 
 Once connected, Scout reports four Positions one second apart unless given work. Both programs stay in the foreground until stopped. The exercise confines discovery to loopback with `ATLAS_IP_INTERFACE=127.0.0.1`.
+
+## Restart a Gateway
+
+Add `--instance "$HOME/north"` to the start command to save North. Use a separate private folder for each instance. Omit the flag to run a temporary Gateway.
+
+In an open Run the folder holds the Gateway ID. In a normal Run also supply `--key-file "$HOME/north.key"` with the Core key alone in a private file (mode `0600`). Use the same folder, key and trust file on each start.
+
+North saves the Run, rover assignments and reports awaiting a reply. On restart it forwards those reports and checks Core’s work history for Task handoffs. If you change the key, Scout gets a fresh registration. North discards reports saved for the old registration. Scout brings its unsent measurements, clears its old work and waits for new work.
 
 ## Give Scout work
 

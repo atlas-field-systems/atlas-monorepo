@@ -8,21 +8,33 @@ export async function relay(t, url) {
   let offline = false;
   let silence = false;
   let intercept;
+  let interrupt;
+  let current;
   const server = createServer(gateway => {
     if (offline) return gateway.destroy();
     const core = connect({ host, port: Number(new URL(url).port) });
+    current = gateway;
     sockets.add(gateway);
+    sockets.add(core);
+    let cut = false;
+    interrupt = first => {
+      cut = true;
+      gateway.unpipe(core);
+      (first === "Core" ? core : gateway).destroy();
+    };
     gateway.pipe(core);
     core.on("data", data => {
+      if (cut) return;
       if (silence) intercept?.resolve();
       else gateway.write(data);
     });
     for (const socket of [gateway, core]) {
       socket.on("error", () => socket.destroy());
       socket.on("close", () => {
+        sockets.delete(socket);
+        if (cut) return;
         gateway.destroy();
         core.destroy();
-        sockets.delete(gateway);
       });
     }
   });
@@ -36,9 +48,10 @@ export async function relay(t, url) {
   return {
     url: "https://" + host + ":" + server.address().port,
     stop,
+    interrupt(first) { interrupt(first); },
     loseNextReply() {
       intercept = Promise.withResolvers();
-      for (const socket of sockets) socket.once("data", () => { silence = true; });
+      current.once("data", () => { silence = true; });
       return intercept.promise;
     },
     holdReplies() { silence = true; },
