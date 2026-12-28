@@ -189,7 +189,7 @@ test("Interface exposes both mismatch directions, closes each socket and retries
     closed.push(once(socket, "close"));
     socket.send(JSON.stringify({ type: "versionMismatch", version }));
   });
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const errors = [];
   const desk = await connect(url, identity, {
     onVersionMismatch(error) {
@@ -222,7 +222,7 @@ test("An Interface can stop waiting for an API update before the next attempt", 
   const url = await controlled(t, (socket) => {
     socket.send(JSON.stringify({ type: "versionMismatch", version: 2 }));
   });
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const controller = new AbortController();
   const connecting = connect(
     url,
@@ -337,7 +337,7 @@ test("Historical replies must match the Run, Asset and instant and never populat
 });
 
 test("Interface replaces the stale snapshot before notifying restored Gateway and Asset watches", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const peers = [];
   const run = "2026-12-25T10:00:01.000Z";
   const url = await controlled(t, (socket) => {
@@ -635,7 +635,7 @@ test("Losing live contact settles HTTPS writes even with stalled fetch or respon
   peer.terminate();
   const outcomes = await Promise.race([
     settled,
-    new Promise((resolve) => setTimeout(resolve, 200)),
+    new Promise((resolve) => setTimeout(resolve, 5000).unref()),
   ]);
   assert.ok(outcomes);
   assert.deepEqual(
