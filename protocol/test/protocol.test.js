@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import Ajv from "ajv/dist/2020.js";
+import { addProtocolKeywords } from "@atlas-field-systems/protocol/ajv";
 import formats from "ajv-formats";
 import * as atlas from "@atlas-field-systems/protocol";
 import schema from "@atlas-field-systems/protocol/protocol.json" with { type: "json" };
@@ -43,6 +44,7 @@ const failed = read("invalid/task-update.json");
 test("Core can reference the same Position definition from another schema", () => {
   const ajv = new Ajv({ allowUnionTypes: true });
   formats(ajv);
+  addProtocolKeywords(ajv);
   ajv.addSchema(schema);
   const validate = ajv.compile({ $ref: schema.$id + "#/$defs/Position" });
   assert(validate(task.action.position));
@@ -166,4 +168,41 @@ test("the asset ID stays on its Gateway and position errors stay on their measur
   const [, bearing] = read("examples/locations.json");
   assert(!atlas.isLocation({ ...bearing, uncertainty: { distanceError: 3 } }));
   assert(!atlas.isPosition({ ...asset.reports[0].position, latitudeError: 1 }));
+});
+
+test("every polygon ring closes, including holes in nested records", () => {
+  const outer = [[0, 0], [5, 0], [5, 5], [0, 0]];
+  const hole = [[2, 1], [3, 1], [3, 2], [2, 1]];
+  const polygon = { type: "Polygon", coordinates: [outer, hole] };
+  const result = { label: "Area", colour: "blue", geometry: polygon };
+  assert(atlas.isWorkingResult(result));
+  for (const ring of [outer, hole]) {
+    const last = ring.pop();
+    for (const end of [[1, 4], null, []]) {
+      ring.push(end);
+      assert(!atlas.isPolygon(polygon));
+      assert(!atlas.isWorkingResult(result));
+      ring.pop();
+    }
+    ring.push(last);
+  }
+});
+
+test("Job options, labels and diagnostic values share Unicode text rules", () => {
+  const job = read("examples/plugin-job.json");
+  for (const [text, valid] of [["🛰\tline\r\n", true], ["bad\u0001", false], ["\ud800", false], ["\udfff", false]]) {
+    assert.equal(atlas.isPluginJob({ ...job, options: { nameFilter: text } }), valid);
+    assert.equal(atlas.isDiagnostic({ description: "Signal", value: text }), valid);
+    assert.equal(atlas.isDiagnostic({ description: text, value: 1 }), valid);
+    assert.equal(atlas.isWorkingResult({ label: text, colour: "blue", geometry: { type: "Point", coordinates: [1, 2] } }), valid);
+  }
+});
+
+test("failed updates and stored executions require a nonblank reason", () => {
+  for (const reason of ["", " \n\t", "blocked"]) {
+    const execution = { state: "failed", eventTime: failed.eventTime, reason, cancelRequested: false };
+    assert.equal(atlas.isTaskUpdate({ ...failed, reason }), !!reason.trim());
+    assert.equal(atlas.isExecution(execution), !!reason.trim());
+    assert.equal(atlas.isPluginJobExecution(execution), !!reason.trim());
+  }
 });

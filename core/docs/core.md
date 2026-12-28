@@ -16,6 +16,8 @@ Record the original event time as well as the time Core learned about it. For ex
 
 ## Restarting Core
 
+If Core crashes, Docker restarts it and Core resumes the same Run. Stop and End Run and stop both leave Core stopped.
+
 On restart, Core rebuilds the active Run from its log. The Run keeps its original start time. Assets, Gateways and Plugins keep their IDs. Tasks, queues, trails and shared map edits come back as they were. Systems show out of contact until they reconnect. The log records each start, so history shows the gap. Restoring work does not issue it again. The Gateway reconciles the [current queue and cancellations](../../gateway/docs/gateway.md#when-a-rover-returns) with the Asset.
 
 For example, Core restarts while a rover is driving. The rover keeps going. When its Gateway reconnects, the rover has the same ID and the same running Task, and the operator can still cancel it. Positions measured during the gap fill in the trail.
@@ -69,6 +71,10 @@ Core saves every Task state and queue report in [history](#history) at its event
 
 Done, failed and cancelled are final. A late report cannot change the outcome or put a finished Task back in either queue. For example, a running report from 10:02 that arrives after a 10:05 completion fills in the history. The Task stays done.
 
+The same available reports must yield the same running Task and queue in live updates, fresh snapshots, history and after restart. During catch-up, an earlier running report cannot restore an old queue head after newer work finished. Leave the earlier outcome unresolved until confirmed.
+
+Keep the original event and receipt times. If an Asset clock places a Task report before the request that created it, apply that report to history starting at creation. A completed Task must still appear completed.
+
 ### Cancellation
 
 A cancellation is final as soon as the system responsible for the Task can confirm it.
@@ -79,11 +85,13 @@ A cancellation is final as soon as the system responsible for the Task can confi
 | The Gateway knows it never handed the Task to the Fieldlink | The Gateway drops it and confirms cancellation to Core. Neither message crosses the Fieldlink. |
 | The Task may already have reached the Fieldlink | The Gateway forwards the cancellation. The Interface shows **Cancel requested** until the Asset reports the actual outcome. |
 
-Pending alone does not establish where a Task is. The live picture records the outcome for everyone, even when delivery was unnecessary.
+Record when cancellation was requested and who confirmed it in the Run log. Pending alone does not establish where a Task is. The live picture records the outcome for everyone, even when delivery was unnecessary.
 
 ## Contact and waiting
 
-An offline Asset's queue and unfinished Tasks appear stale until contact returns. The Interface shows **Awaiting Asset** while requested and confirmed queues or settings differ, or while cancellation awaits an Asset response. An offline Interface cannot submit work, even for an online Asset.
+When contact drops, Core marks the queue and every unfinished Task for that Asset stale, including Tasks outside both queues. A Task last reported running can still await an outcome after another Task takes its place or a later confirmed queue leaves it out. Keep its last report in history and leave it out of the current queue until the Asset reports the outcome.
+
+Contact returning clears the stale flags. The Interface shows **Awaiting Asset** while requested and confirmed queues or settings differ, or while cancellation awaits an Asset response. An offline Interface cannot submit work, even for an online Asset.
 
 ## Roles
 

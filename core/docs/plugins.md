@@ -40,7 +40,7 @@ The [Plugin example](../../protocol/examples/plugin.json) declares two types of 
 - Operators, Admins and other Plugins can start and cancel Plugin Jobs. Observers can inspect the results.
 - Core refuses a Plugin Job that does not match its declared type.
 - A Plugin watches its own Plugin Jobs in its local copy of the picture. For example, a building search reads its target area there and submits the resulting shapes through the API.
-- A Plugin Job starts pending. The Plugin accepts it by reporting running, carries it out, then reports done, failed (with a reason) or cancelled. It reports running before done, and may report failed or cancelled straight from pending. Cancel on an ongoing Plugin Job means stop. Wait for the Plugin's report to confirm cancellation.
+- A Plugin Job starts pending. The Plugin reports running when it starts and can report failed with a reason at any time. A one-time Job can report done after running or cancelled even while pending. An ongoing Job never reports done. It can report cancelled only after someone requests a stop.
 - A Plugin may run Plugin Jobs side by side or one at a time. Unaccepted work stays pending. Callers cannot reorder it.
 - Contact works as for Tasks (see [Contact and waiting](core.md#contact-and-waiting)). A Plugin Job for a disconnected Plugin stays pending. While the Plugin is out of contact, its Plugin Jobs show as stale. Core never changes a Plugin Job's state on its own.
 - When a Plugin connects, it finds its own pending and running Plugin Jobs in the picture. It carries them on, or reports them failed with a reason.

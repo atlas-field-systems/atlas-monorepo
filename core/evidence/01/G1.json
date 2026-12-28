@@ -1,0 +1,289 @@
+[
+  {
+    "toCore": {
+      "kind": "gateway",
+      "name": "North",
+      "type": "connect",
+      "version": 1
+    }
+  },
+  {
+    "fromCore": {
+      "type": "snapshot",
+      "version": 1,
+      "mode": "open",
+      "run": "2026-12-25T10:00:01.000Z",
+      "session": {
+        "kind": "gateway",
+        "id": "G1",
+        "name": "North"
+      },
+      "records": {
+        "gateways": [
+          {
+            "id": "G1",
+            "name": "North",
+            "assetIds": []
+          }
+        ],
+        "assets": []
+      }
+    }
+  },
+  {
+    "toCore": {
+      "type": "register",
+      "requestId": "scout",
+      "asset": {
+        "name": "Scout",
+        "description": {
+          "type": "rover",
+          "commands": [],
+          "reports": [
+            "position"
+          ],
+          "settings": [],
+          "limits": {}
+        },
+        "availableCommands": []
+      }
+    }
+  },
+  {
+    "fromCore": {
+      "type": "update",
+      "records": {
+        "gateways": [
+          {
+            "id": "G1",
+            "name": "North",
+            "assetIds": [
+              "A1"
+            ]
+          }
+        ],
+        "assets": [
+          {
+            "id": "A1",
+            "name": "Scout",
+            "description": {
+              "type": "rover",
+              "commands": [],
+              "reports": [
+                "position"
+              ],
+              "settings": [],
+              "limits": {}
+            },
+            "availability": [],
+            "contact": {
+              "status": "unknown"
+            },
+            "catchingUp": false,
+            "requestedSettings": {},
+            "reports": [],
+            "wantedQueue": []
+          }
+        ]
+      }
+    }
+  },
+  {
+    "fromCore": {
+      "type": "accepted",
+      "requestId": "scout",
+      "assetId": "A1",
+      "lastThread": 0
+    }
+  },
+  {
+    "toCore": {
+      "type": "report",
+      "assetId": "A1",
+      "requestId": "r1",
+      "reportId": "fix1",
+      "measurement": {
+        "report": "position",
+        "measuredAt": "2026-12-25T10:00:03.100Z",
+        "position": {
+          "latitude": 35,
+          "longitude": -81,
+          "altitude": 0
+        },
+        "heading": 0
+      }
+    }
+  },
+  {
+    "fromCore": {
+      "type": "update",
+      "records": {
+        "gateways": [],
+        "assets": [
+          {
+            "id": "A1",
+            "name": "Scout",
+            "description": {
+              "type": "rover",
+              "commands": [],
+              "reports": [
+                "position"
+              ],
+              "settings": [],
+              "limits": {}
+            },
+            "availability": [],
+            "contact": {
+              "status": "unknown"
+            },
+            "catchingUp": false,
+            "requestedSettings": {},
+            "reports": [
+              {
+                "report": "position",
+                "measuredAt": "2026-12-25T10:00:03.100Z",
+                "position": {
+                  "latitude": 35,
+                  "longitude": -81,
+                  "altitude": 0
+                },
+                "heading": 0
+              }
+            ],
+            "wantedQueue": []
+          }
+        ]
+      }
+    }
+  },
+  {
+    "fromCore": {
+      "type": "accepted",
+      "requestId": "r1"
+    }
+  },
+  {
+    "toCore": {
+      "type": "report",
+      "assetId": "A1",
+      "requestId": "r2",
+      "reportId": "fix2",
+      "measurement": {
+        "report": "position",
+        "measuredAt": "2026-12-25T10:00:04.100Z",
+        "position": {
+          "latitude": 35.001,
+          "longitude": -81
+        }
+      }
+    }
+  },
+  {
+    "fromCore": {
+      "type": "update",
+      "records": {
+        "gateways": [],
+        "assets": [
+          {
+            "id": "A1",
+            "name": "Scout",
+            "description": {
+              "type": "rover",
+              "commands": [],
+              "reports": [
+                "position"
+              ],
+              "settings": [],
+              "limits": {}
+            },
+            "availability": [],
+            "contact": {
+              "status": "unknown"
+            },
+            "catchingUp": false,
+            "requestedSettings": {},
+            "reports": [
+              {
+                "report": "position",
+                "measuredAt": "2026-12-25T10:00:04.100Z",
+                "position": {
+                  "latitude": 35.001,
+                  "longitude": -81
+                }
+              }
+            ],
+            "wantedQueue": []
+          }
+        ]
+      }
+    }
+  },
+  {
+    "fromCore": {
+      "type": "accepted",
+      "requestId": "r2"
+    }
+  },
+  {
+    "toCore": {
+      "type": "report",
+      "assetId": "A1",
+      "requestId": "r3",
+      "reportId": "fix3",
+      "measurement": {
+        "report": "position",
+        "measuredAt": "2026-12-25T10:00:06.100Z",
+        "position": {
+          "latitude": 35.002,
+          "longitude": -81
+        }
+      }
+    }
+  },
+  {
+    "fromCore": {
+      "type": "update",
+      "records": {
+        "gateways": [],
+        "assets": [
+          {
+            "id": "A1",
+            "name": "Scout",
+            "description": {
+              "type": "rover",
+              "commands": [],
+              "reports": [
+                "position"
+              ],
+              "settings": [],
+              "limits": {}
+            },
+            "availability": [],
+            "contact": {
+              "status": "unknown"
+            },
+            "catchingUp": false,
+            "requestedSettings": {},
+            "reports": [
+              {
+                "report": "position",
+                "measuredAt": "2026-12-25T10:00:06.100Z",
+                "position": {
+                  "latitude": 35.002,
+                  "longitude": -81
+                }
+              }
+            ],
+            "wantedQueue": []
+          }
+        ]
+      }
+    }
+  },
+  {
+    "fromCore": {
+      "type": "accepted",
+      "requestId": "r3"
+    }
+  }
+]

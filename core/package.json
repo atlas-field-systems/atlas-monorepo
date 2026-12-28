@@ -1,0 +1,24 @@
+{
+  "name": "@atlas-field-systems/core",
+  "private": true,
+  "type": "module",
+  "exports": "./dist/index.js",
+  "scripts": {
+    "build": "tsc && node package-cli.js"
+  },
+  "dependencies": {
+    "@atlas-field-systems/api": "*",
+    "@atlas-field-systems/protocol": "file:../protocol",
+    "@mapbox/vector-tile": "^3.0.0",
+    "geographiclib-geodesic": "^2.2.0",
+    "geotiff": "^3.0.5",
+    "jsts": "^2.12.1",
+    "pbf": "^5.2.1",
+    "sharp": "^0.35.6",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@atlas-field-systems/client": "*",
+    "@types/ws": "^8"
+  }
+}

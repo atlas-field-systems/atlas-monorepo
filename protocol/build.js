@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import Ajv from "ajv/dist/2020.js";
+import { addProtocolKeywords } from "./ajv.js";
 import formats from "ajv-formats";
 import standalone from "ajv/dist/standalone/index.js";
 import { build } from "esbuild";
@@ -24,6 +25,7 @@ const schema = {
 
 const ajv = new Ajv({ strict: true, inlineRefs: false, allowUnionTypes: true, code: { source: true } });
 formats(ajv);
+addProtocolKeywords(ajv);
 ajv.addSchema(schema);
 
 const validators = Object.fromEntries(names.map((name) => ["is" + name, schema.$id + "#/$defs/" + name]));

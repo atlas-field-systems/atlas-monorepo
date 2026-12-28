@@ -98,6 +98,8 @@ Run the checks below as each participant enters scope. Keep the Node checks inde
 | Refuse a **Do it now** replacement for an unsupported Command | Existing Tasks and both queues stay unchanged. No cancellation reaches the Gateway. |
 | Accept a replacement with work already at the Asset | One update includes the pending replacement and cancellation requests. Only the Asset confirms the outcome of work already handed off. |
 | Deliver done before an earlier running report and queue | History shows both states in event order. The Task stays done and absent from both live queues. |
+| Delay T1 completion. Deliver T1 running, T2 running, T2 done and a later empty queue in every order | Live, fresh, restarted and historical views agree on an empty queue and no current Task. T1 has no confirmed outcome until its completion arrives. |
+| Receive a completion stamped one millisecond before Task creation | Keep the reported timestamp. History shows the outcome from creation onward and agrees with live state after restart. |
 | Restart an installed Plugin in a local open Run | It reconnects on loopback with the same ID, Plugin Jobs and thread numbering. A second installation with the same name has its own ID. |
 | Try Asset control with a new Plugin, then grant and remove permission | Core allows control only while granted. Observations still work throughout. In an open Run the grant expires at Run end. |
 | Install twice with a blank Admin password | Each installation shows a different password once. Neither password appears in logs. |
@@ -107,6 +109,8 @@ Run the checks below as each participant enters scope. Keep the Node checks inde
 | Open the browser after a software rover has moved | The latest Position appears immediately. Requesting its trail returns earlier Positions. The map stays live during inspection. |
 | Connect two Gateways and send one Task | Both see the Task without the operator's identity. Only the registering Gateway delivers it. Test cancellation on each side of both handoffs. |
 | Interrupt a connection in each Run mode. Let the program notice first, then repeat with Core noticing first. | The client marks the picture stale and reports unanswered requests without replay. Gateway and Plugin recover their identities and watches. The Gateway sees each waiting Task once. |
+| Move Scout from North to South, pause it, then return to North | Each switch starts a new registration with empty work. Scout stays still until a fresh move. Restarting North alone preserves the current registration and queue. |
+| Lose contact with T1 awaiting an outcome outside both queues | T1 stays on the stale list across cancellation requests and Core restart. Contact clears staleness. A confirmed outcome removes T1 from unfinished work. |
 | Reconnect a Gateway with pending reports | The newest measurements arrive first. Older reports fill the correct timeline. Catch-up clears independently for each Asset. |
 | Disconnect one of two Interfaces | The disconnected browser queues nothing. The other still works. Reconnecting restores current data and links to missed activity. |
 | Compare an Observer, Operator and Admin | All can inspect shared data. Only authorized actions succeed. Only an Admin can configure a connected Gateway. |

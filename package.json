@@ -1,0 +1,27 @@
+{
+  "name": "atlas-core-build",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "core",
+    "packages/atlas-api",
+    "packages/atlas-client"
+  ],
+  "scripts": {
+    "build": "npm --prefix protocol run build && npm run build -w packages/atlas-api && npm run build -w packages/atlas-client && npm run build -w core",
+    "test": "npm run build && node --test --test-timeout=15000 core/test/*.test.js",
+    "exercise": "npm run build && ATLAS_EVIDENCE=core/dist/exercise node --test --test-timeout=15000 core/test/rover.test.js",
+    "test:browser": "npm run build && node --test --test-timeout=30000 core/test/browser/*.test.js",
+    "test:docker": "npm run build && node --test --test-timeout=90000 core/test/docker/*.test.js",
+    "test:installer": "npm run build && node --test --test-timeout=90000 core/test/installer/*.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2"
+  }
+}

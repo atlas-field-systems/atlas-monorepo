@@ -1,0 +1,30 @@
+{
+  "run": "2026-12-25T10:00:01.000Z",
+  "assetId": "A1",
+  "points": [
+    {
+      "measurement": {
+        "report": "position",
+        "measuredAt": "2026-12-25T10:00:03.100Z",
+        "position": {
+          "latitude": 35,
+          "longitude": -81,
+          "altitude": 0
+        },
+        "heading": 0
+      },
+      "receivedAt": "2026-12-25T10:00:04.000Z"
+    },
+    {
+      "measurement": {
+        "report": "position",
+        "measuredAt": "2026-12-25T10:00:04.100Z",
+        "position": {
+          "latitude": 35.001,
+          "longitude": -81
+        }
+      },
+      "receivedAt": "2026-12-25T10:00:06.000Z"
+    }
+  ]
+}

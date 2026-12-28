@@ -7,9 +7,11 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./ajv": "./ajv.js",
     "./protocol.json": "./dist/protocol.json"
   },
   "files": [
+    "ajv.js",
     "dist",
     "schemas",
     "examples",
