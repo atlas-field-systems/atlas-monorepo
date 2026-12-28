@@ -2,7 +2,7 @@ import { Activity as Pulse, Box, Eye, Layers as Stack, List, MapPin, Maximize, M
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Bar } from "./bar";
 import { useAsset } from "./core";
-import { meters, place } from "./format";
+import { meters, place, useZone } from "./format";
 import { openMap, type MapView } from "./map";
 import { MapMenu } from "./menu";
 import { Notices } from "./notices";
@@ -16,28 +16,31 @@ import { Layers } from "./panels/layers";
 import { Observations, Tracks } from "./panels/observations";
 import { SendTask } from "./send";
 import { Timeline } from "./timeline";
-import { panelNames, useUi, type Panel } from "./ui";
+import { menuOn, panelNames, useUi, type Panel } from "./ui";
 
 const icons: Record<Panel, typeof List> = {
   assets: List, observations: Eye, tracks: Radar, features: MapPin, activity: Pulse, gateways: RadioTower, layers: Stack,
 };
-const menus: Record<Panel, (props: { view: MapView }) => ReactNode> = {
+const menus: Record<Panel, () => ReactNode> = {
   assets: Assets, observations: Observations, tracks: Tracks, features: Features, activity: Activity, gateways: Gateways, layers: Layers,
 };
 
 /** One menu at a time. Opening something in it slides over the list, in the same space. */
 function Sidebar({ view }: { view: MapView }) {
-  const { panel, open, selected } = useUi();
-  // Both keep their last value, so nothing goes blank while it slides away.
-  const [shown, setShown] = useState(panel);
-  const [item, setItem] = useState(selected);
-  if (panel && panel !== shown) setShown(panel);
-  if (open && selected && selected !== item) setItem(selected);
+  const ui = useUi();
+  const panel = menuOn(ui);
+  // The last things shown stay in place while the sidebar slides away. It comes back already on the right one.
+  const [last, setLast] = useState({ shown: panel, open: ui.open, item: ui.selected, away: !panel, visit: 0 });
+  const next = panel
+    ? { shown: panel, open: ui.open, item: ui.open ? ui.selected : last.item, away: false, visit: last.visit + (last.away ? 1 : 0) }
+    : { ...last, away: true };
+  if ((Object.keys(next) as (keyof typeof next)[]).some(key => next[key] !== last[key])) setLast(next);
+  const { shown, open, item, visit } = next;
   const Menu = shown && menus[shown];
   return (
     <aside className="sidebar" data-shown={!!panel} inert={!panel} aria-label={shown && panelNames[shown]}>
-      <div className="slide" data-open={open}>
-        <div className="pane" key={shown} inert={open}>{Menu && <Menu view={view} />}</div>
+      <div className="slide" key={visit} data-open={open}>
+        <div className="pane" key={shown} inert={open}>{Menu && <Menu />}</div>
         <div className="pane" inert={!open}>{item && <Details key={item.type + item.id} item={item} view={view} />}</div>
       </div>
     </aside>
@@ -58,7 +61,7 @@ function MapTools({ view: { map, frameAll, zoom } }: { view: MapView }) {
       <button title="Zoom out" onClick={() => zoom(-1)}><Minus /></button>
       <button title="Face north" onClick={() => map.easeTo({ bearing: 0 })}><Navigation2 style={{ transform: `rotate(${-camera.bearing}deg)` }} /></button>
       <button title="Tilt" aria-pressed={camera.pitch > 5} onClick={() => map.easeTo({ pitch: camera.pitch > 5 ? 0 : 58, duration: 600 })}><Box /></button>
-      <button title="Show all Assets" onClick={frameAll}><Maximize /></button>
+      <button title="Show all Assets" onClick={() => frameAll()}><Maximize /></button>
     </div>
   );
 }
@@ -87,7 +90,10 @@ function Pointer({ view: { map } }: { view: MapView }) {
 export function App() {
   const container = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<MapView>();
-  const { panel, selected, draft, menu, palette, picking } = useUi();
+  const ui = useUi();
+  const { selected, draft, menu, palette, picking } = ui;
+  const panel = menuOn(ui);
+  useZone(); // Every time on the page is redrawn when the map moves into another time zone.
   const asset = useAsset(selected?.type === "asset" ? selected.id : undefined);
   const target = useAsset(picking);
   useEffect(() => { void openMap(container.current!).then(setView); }, []);

@@ -10,6 +10,10 @@ export function bearing(a: Point, b: Point) {
   const n = (b.latitude - a.latitude) * M, e = (b.longitude - a.longitude) * east(a.latitude);
   return ((Math.atan2(e, n) * 180) / Math.PI + 360) % 360;
 }
+export function offset({ latitude, longitude }: Point, bearing: number, distance: number): Point {
+  const turn = (bearing * Math.PI) / 180;
+  return { latitude: latitude + (Math.cos(turn) * distance) / M, longitude: longitude + (Math.sin(turn) * distance) / east(latitude) };
+}
 export function between(a: Point, b: Point, part: number): Point {
   return {
     latitude: a.latitude + (b.latitude - a.latitude) * part,
@@ -17,7 +21,7 @@ export function between(a: Point, b: Point, part: number): Point {
   };
 }
 type Coordinates = readonly (readonly number[])[];
-const point = ([longitude, latitude]: readonly number[]): Point => ({ latitude, longitude });
+export const point = ([longitude, latitude]: readonly number[]): Point => ({ latitude, longitude });
 export const lengthOf = (line: Coordinates) => line.slice(1).reduce((sum, here, i) => sum + metres(point(line[i]), point(here)), 0);
 export function areaOf([outer, ...holes]: readonly Coordinates[]) {
   const ring = (points: Coordinates) => Math.abs(points.slice(1).reduce((sum, [x, y], i) => sum + points[i][0] * y - x * points[i][1], 0) / 2) * M * east(outer[0][1]);

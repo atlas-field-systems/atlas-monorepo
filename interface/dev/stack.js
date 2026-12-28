@@ -34,7 +34,7 @@ console.log("Core", core.url);
 const env = { ...process.env, ATLAS_IP_INTERFACE: "127.0.0.1" };
 const cli = join(root, "gateway/dist/cli/index.js");
 const trust = join(field, "north.trust");
-const vehicles = ["Scout", "Mule", "Pilot", "Osprey", "Lookout", "Drover"];
+const vehicles = ["Scout", "Mule", "Pilot", "Osprey", "Lookout", "Sentry", "Listener", "Drover"];
 for (const name of vehicles)
   execFileSync(process.execPath, [cli, "rover-file", "--trust", trust, "--id", name.toLowerCase(), "--out", join(field, name + ".rover")], { env });
 
@@ -45,8 +45,10 @@ function run(label, ...args) {
 }
 run("Gateway", cli, "start", "--fieldlink", "ip", "--core", core.url, "--ca", cert, "--name", "North", "--trust", trust);
 run("Field", join(here, "field.js"), field, data);
-const plan = () => spawn(process.execPath, [join(here, "features.js"), core.url], { env: { ...env, NODE_EXTRA_CA_CERTS: cert }, stdio: "inherit" });
+const client = script => spawn(process.execPath, [join(here, script), core.url], { env: { ...env, NODE_EXTRA_CA_CERTS: cert }, stdio: "inherit" });
+const plan = () => client("features.js");
 plan();
+client("feeds.js");
 let drover = run("Drover", join(here, "field.js"), field, data, "Drover");
 
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".json": "application/json" };

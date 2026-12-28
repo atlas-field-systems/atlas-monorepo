@@ -7,11 +7,11 @@ import { assetOf, timeOf } from "../work";
 import { PanelHead, useSearch } from "./list";
 
 export function useNames() {
-  const assets = usePicture(p => p.assets), gateways = usePicture(p => p.gateways);
+  const assets = usePicture(p => p.assets), gateways = usePicture(p => p.gateways), plugins = usePicture(p => p.plugins);
   return useMemo(() => {
-    const names = new Map([...assets, ...gateways].map(r => [r.id as string, r.name]));
+    const names = new Map([...assets, ...gateways, ...plugins].map(r => [r.id as string, r.name]));
     return (id?: string) => names.get(id ?? "") ?? id ?? "";
-  }, [assets, gateways]);
+  }, [assets, gateways, plugins]);
 }
 
 export function Activity() {

@@ -1,11 +1,10 @@
 import { report, useMotion, useNow, usePicture, type Asset } from "../core";
 import { age, meters, speed } from "../format";
-import type { MapView } from "../map";
 import { assetSymbol, symbolUrl } from "../map/symbols";
 import { battery, doing, typeName } from "../state";
 import { PanelHead, Tab, useSearch } from "./list";
 
-function AssetTab({ asset, view }: { asset: Asset; view: MapView }) {
+function AssetTab({ asset }: { asset: Asset }) {
   const now = useNow();
   const tasks = usePicture(p => p.tasks);
   const fix = useMotion(m => m[asset.id]?.last);
@@ -16,12 +15,11 @@ function AssetTab({ asset, view }: { asset: Asset; view: MapView }) {
     <Tab item={{ type: "asset", id: asset.id }} mark={<img src={symbolUrl(assetSymbol(asset).sidc)} alt="" />}
       kind={typeName[asset.description.type] + " " + asset.id} fresh={position && age(now - Date.parse(position.measuredAt))} name={asset.name}
       info={[state, reached && fix && fix.speed > 0.3 && { text: speed(fix.speed) }, reached && fix?.altitude !== undefined && { text: meters(fix.altitude) }]}
-      end={battery(asset)}
-      onDoubleClick={() => fix && view.look(fix, 700, Math.max(view.map.getZoom(), 14.5))} />
+      end={battery(asset)} />
   );
 }
 
-export function Assets({ view }: { view: MapView }) {
+export function Assets() {
   const { assets, tasks } = usePicture();
   const search = useSearch();
   const shown = assets
@@ -30,7 +28,7 @@ export function Assets({ view }: { view: MapView }) {
   return (
     <>
       <PanelHead name="Assets" search={search} />
-      <div className="scroll">{shown.map(asset => <AssetTab key={asset.id} asset={asset} view={view} />)}</div>
+      <div className="scroll">{shown.map(asset => <AssetTab key={asset.id} asset={asset} />)}</div>
     </>
   );
 }

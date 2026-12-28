@@ -1,6 +1,6 @@
 import { Search } from "lucide-react";
 import { desk, useNow, usePicture } from "./core";
-import { clock, span, zulu } from "./format";
+import { clock, span, zoneName, zulu } from "./format";
 import { useUi } from "./ui";
 
 export function Bar() {
@@ -13,7 +13,7 @@ export function Bar() {
       {desk.mode === "open" && <span data-tone="warn">Open Run, no sign-in</span>}
       <button className="find" onClick={() => useUi.setState({ palette: true })}><Search /><span>Find</span><kbd>{/Mac/.test(navigator.userAgent) ? "⌘K" : "Ctrl K"}</kbd></button>
       {status === "live" ? <span>Core <b>live</b></span> : <span data-tone="bad">Core lost {span(now - (staleSince ?? now))} ago. Last picture shown.</span>}
-      <time title="This computer's time">{clock(now)}</time>
+      <time title="Local time where the map is">{clock(now)} <span>{zoneName(now)}</span></time>
       <time title="UTC">{zulu(now)}</time>
     </header>
   );

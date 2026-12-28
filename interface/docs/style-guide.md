@@ -15,14 +15,14 @@ What the owner likes and dislikes, learned page by page. Read it before you buil
 
 - Every menu opens on the left, in the sidebar. Never open a second panel on the right.
 - Opening an item slides it over the list it came from, in the same space.
-- Selecting something on the map does not open a menu.
+- Clicking something on the map opens its details. Clicking a line in Activity only highlights it.
 - Show items as tabs that carry information, like T3 Code's thread tabs. No thin one-line rows.
 - Put a full-width search bar at the top of a list. No small filter box.
 - A right-click offers actions for the selection only. With nothing selected, show just the general tools.
 
 ## Top bar
 
-- Show what needs a warning, the connection and the time.
+- Show what needs a warning, the connection and the time. Local time is the time where the map is, never the computer's.
 - No counts and no running timers.
 
 ## Details

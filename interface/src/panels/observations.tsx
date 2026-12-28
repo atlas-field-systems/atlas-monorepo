@@ -1,36 +1,40 @@
 import { useNow, usePicture, type Sighting } from "../core";
 import { age, speed } from "../format";
-import type { MapView } from "../map";
 import { sightingSymbol, symbolUrl } from "../map/symbols";
-import { idOf, useTracks } from "../tracks";
+import { idOf, sensorName, timeOf, titleOf, whereabouts } from "../sightings";
+import { useTracks } from "../tracks";
+import { useNames } from "./activity";
 import { PanelHead, Tab, useSearch } from "./list";
 
-export function ObservationTab({ sighting, view }: { sighting: Sighting; view: MapView }) {
+export function ObservationTab({ sighting }: { sighting: Sighting }) {
   const now = useNow();
-  const { sourceId, classification, confidence, observedAt, location, velocity } = sighting.measurement;
-  const source = usePicture(p => p.assets.find(a => a.id === sourceId)?.name ?? sourceId);
+  const names = useNames();
+  const { sourceId, sensor, confidence, location, velocity } = sighting.measurement;
   return (
     <Tab item={{ type: "sighting", id: idOf(sighting) }} mark={<img src={symbolUrl(sightingSymbol(sighting).sidc)} alt="" />}
-      kind={"Observation " + idOf(sighting)} fresh={age(now - Date.parse(observedAt))} name={classification.kind}
-      info={[{ text: "From " + source }, velocity && { text: speed(Math.hypot(velocity.east, velocity.north)) }]}
-      end={{ text: confidence === undefined ? undefined : Math.round(confidence * 100) + "%" }}
-      onDoubleClick={() => location.form === "point" && view.look(location.position, 700, Math.max(view.map.getZoom(), 14.5))} />
+      kind={names(sourceId) + ", " + sensorName[sensor].toLowerCase()} fresh={age(now - timeOf(sighting))} name={titleOf(sighting)}
+      info={[{ text: whereabouts(location) }, velocity && { text: speed(Math.hypot(velocity.east, velocity.north)) }]}
+      end={{ text: confidence === undefined ? undefined : Math.round(confidence * 100) + "%" }} />
   );
 }
 
-export function Observations({ view }: { view: MapView }) {
-  const { sightings, assets } = usePicture();
+export function Observations() {
+  const sightings = usePicture(p => p.sightings);
+  const names = useNames();
   const search = useSearch();
-  const shown = sightings.filter(s => search.matches(s.measurement.classification.kind, idOf(s), assets.find(a => a.id === s.measurement.sourceId)?.name));
+  const shown = sightings.filter(s => {
+    const { classification, sensor, sourceId, note } = s.measurement;
+    return search.matches(classification.kind, classification.affiliation, sensorName[sensor], names(sourceId), note, idOf(s));
+  });
   return (
     <>
       <PanelHead name="Observations" search={search} />
-      <div className="scroll">{shown.map(s => <ObservationTab key={idOf(s)} sighting={s} view={view} />)}</div>
+      <div className="scroll">{shown.map(s => <ObservationTab key={idOf(s)} sighting={s} />)}</div>
     </>
   );
 }
 
-export function Tracks({ view }: { view: MapView }) {
+export function Tracks() {
   const now = useNow();
   const tracks = useTracks();
   const search = useSearch();
@@ -42,8 +46,7 @@ export function Tracks({ view }: { view: MapView }) {
           <Tab key={track.id} item={{ type: "track", id: track.id }} mark={<img src={symbolUrl(sightingSymbol(track.from[0]).sidc)} alt="" />}
             kind={track.name} fresh={age(now - track.time)} name={track.kind}
             info={[{ text: track.from.length === 1 ? "1 source" : track.from.length + " sources" }, track.speed !== undefined && { text: speed(track.speed) }]}
-            end={{ text: `± ${track.accuracy} m` }}
-            onDoubleClick={() => view.look(track.position, 700, Math.max(view.map.getZoom(), 14.5))} />
+            end={{ text: `± ${track.accuracy} m` }} />
         ))}
       </div>
     </>

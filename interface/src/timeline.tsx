@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { useEvents, useNow, useTrails, type Asset, type Fix } from "./core";
-import { clock, minute, span, speed } from "./format";
+import { clock, minute, span, speed, zoneOffset } from "./format";
 import { fixAt } from "./map";
 import { taskName } from "./state";
 import { useUi } from "./ui";
@@ -11,7 +11,8 @@ const steps = [15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200].map(s => s * 10
 const graph = { top: 46, height: 30 };
 
 function graphOf(trail: Fix[], x: (time: number) => number, from: number, width: number) {
-  const top = Math.max(1, ...trail.map(f => f.speed)) * 1.1;
+  const top = Math.max(...trail.map(f => f.speed)) * 1.1;
+  if (top < 0.5) return;
   const columns = new Map<number, number>();
   for (const f of trail) {
     if (f.time < from) continue;
@@ -54,7 +55,7 @@ export function Timeline({ asset }: { asset: Asset }) {
   const gaps = useMemo(() => silences(events, asset.id), [events, asset.id]);
   const shape = trail && graphOf(trail, x, from, width);
   const step = steps.find(s => s * scale > 74) ?? steps.at(-1)!;
-  const zone = new Date().getTimezoneOffset() * 60_000;
+  const zone = -zoneOffset(now);
   const ticks: number[] = [];
   for (let t = Math.ceil((from - zone) / step) * step + zone; x(t) < width - 34; t += step) ticks.push(t);
   const reading = hover ?? at;

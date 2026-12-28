@@ -3,16 +3,17 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { desk, report, useAsset, useEvents, useMotion, useNow, usePicture, useTrails, type Asset, type Task } from "../core";
 import { describe } from "../describe";
 import { age, clock, degrees, distance, meters, place, speed } from "../format";
-import { lengthOf, metres, middleOf } from "../geo";
+import { areaOf, lengthOf, metres, middleOf } from "../geo";
 import { fixAt, type MapView } from "../map";
 import { assetSymbol, sightingSymbol, symbolUrl } from "../map/symbols";
 import { battery, doing, taskName, typeName } from "../state";
-import { idOf, useTracks } from "../tracks";
-import { panelNames, useUi, type Selected } from "../ui";
+import { idOf, sensorName, size, spotOf, titleOf } from "../sightings";
+import { useTracks } from "../tracks";
+import { menuOn, panelNames, useUi, type Selected } from "../ui";
 import { appliedPause, ask, assetOf, jobsOf, timeOf, type Job } from "../work";
+import { useNames } from "./activity";
 import { FeatureMark, shapeName, sizeOf } from "./features";
 import { ObservationTab } from "./observations";
-
 
 function useOnline() { return usePicture(p => p.status === "live"); }
 
@@ -234,6 +235,7 @@ function AssetDetails({ asset, view }: { asset: Asset; view: MapView }) {
 function SightingDetails({ id, view }: { id: string; view: MapView }) {
   const sighting = usePicture(p => p.sightings.find(s => idOf(s) === id));
   const source = useAsset(sighting?.measurement.sourceId);
+  const names = useNames();
   const now = useNow();
   const [count, setCount] = useState<{ count: number; first: number }>();
   const observedAt = sighting?.measurement.observedAt;
@@ -242,25 +244,35 @@ function SightingDetails({ id, view }: { id: string; view: MapView }) {
     desk.sightings(sourceId, Number(thread)).then(all => setCount({ count: all.length, first: Date.parse(all[0].measurement.observedAt) }), () => {});
   }, [id, observedAt]);
   if (!sighting) return null;
-  const { classification, location, confidence, sensor, velocity, note } = sighting.measurement;
-  const spot = location.form === "point" ? location.position : undefined;
+  const { sourceId, classification, location, confidence, sensor, velocity, note } = sighting.measurement;
+  const spot = spotOf(location);
+  const altitude = location.form === "point" ? location.position.altitude : location.form === "area" ? location.altitude : undefined;
+  const margin = "altitudeError" in location.uncertainty && location.uncertainty.altitudeError;
   const rows: [string, ReactNode][] = [
-    ["Seen by", source && <button className="text-button" onClick={() => useUi.getState().select({ type: "asset", id: source.id }, true)}>{source.name}</button>],
-    ["Sensor", <span className="cap">{sensor}</span>],
+    ["Seen by", source && <button className="text-button" onClick={() => useUi.getState().select({ type: "asset", id: source.id })}>{source.name}</button> || names(sourceId)],
+    ["Sensor", sensorName[sensor]],
     ["Confidence", confidence !== undefined && Math.round(confidence * 100) + "%"],
-    ["Position", spot && place(spot)],
-    ["Accuracy", location.form === "point" && `± ${Math.max(location.uncertainty.latitudeError, location.uncertainty.longitudeError)} m`],
+    ["Bearing", "bearing" in location && `${degrees(location.bearing)} ± ${location.uncertainty.bearingError}°`],
+    ["Reach", location.form === "bearing" && "Up to " + distance(location.maxRange)],
+    ["Distance", "distance" in location && `${distance(location.distance)} ± ${location.uncertainty.distanceError} m`],
+    ["Area", location.form === "area" && size(areaOf(location.geometry.coordinates))],
+    ["Edge", location.form === "area" && `± ${location.uncertainty.boundaryError} m`],
+    ["Position", spot && place(spot.position)],
+    ["Accuracy", spot && `± ${spot.error} m`],
+    ["Altitude", altitude !== undefined && meters(altitude) + (margin ? ` ± ${margin} m` : "")],
     ["Speed", velocity && speed(Math.hypot(velocity.east, velocity.north))],
+    ["Heading", velocity && degrees((Math.atan2(velocity.east, velocity.north) * 180) / Math.PI + 360)],
+    ["Climb", velocity?.up !== undefined && speed(velocity.up)],
     ["First seen", count && clock(count.first)],
     ["Last seen", clock(Date.parse(observedAt!)) + ", " + age(now - Date.parse(observedAt!)) + " ago"],
     ["Reports", count?.count],
-    ["Note", note],
+    ["Note", note !== titleOf(sighting) && note],
   ];
   return (
     <>
-      <Head mark={<img src={symbolUrl(sightingSymbol(sighting).sidc)} alt="" />} name={classification.kind}
+      <Head mark={<img src={symbolUrl(sightingSymbol(sighting).sidc)} alt="" />} name={titleOf(sighting)}
         state={<span className="cap">{classification.affiliation ?? "unknown"}</span>} kind={"Observation " + id}
-        tools={spot && <button className="icon-button" title="Center on map" onClick={() => view.look(spot)}><Crosshair /></button>} />
+        tools={<button className="icon-button" title="Center on map" onClick={() => view.lookAt(sighting)}><Crosshair /></button>} />
       <div className="scroll"><Facts rows={rows} /></div>
     </>
   );
@@ -283,7 +295,7 @@ function TrackDetails({ id, view }: { id: string; view: MapView }) {
           ["Estimated", clock(track.time) + ", " + age(now - track.time) + " ago"],
         ]} />
         <h3>Built from</h3>
-        {track.from.map(sighting => <ObservationTab key={idOf(sighting)} sighting={sighting} view={view} />)}
+        {track.from.map(sighting => <ObservationTab key={idOf(sighting)} sighting={sighting} />)}
       </div>
     </>
   );
@@ -319,11 +331,11 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
 }
 
 function Head({ mark, name, state, kind, tools }: { mark: ReactNode; name: string; state: ReactNode; kind: string; tools?: ReactNode }) {
-  const panel = useUi(u => u.panel);
+  const panel = useUi(menuOn);
   return (
     <>
       <header className="panel-head">
-        <button className="back" onClick={() => useUi.setState({ open: false })}><ChevronLeft />{panel && panelNames[panel]}</button>
+        <button className="back" onClick={() => useUi.setState({ panel, open: false })}><ChevronLeft />{panel && panelNames[panel]}</button>
         {tools}
       </header>
       <div className="detail-head">

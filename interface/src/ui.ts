@@ -8,8 +8,10 @@ export const panelNames = {
 };
 export type Panel = keyof typeof panelNames;
 export type Selected = { type: "asset" | "sighting" | "track" | "feature"; id: string };
-/** The menu that lists each kind of thing. */
 const menuOf = { asset: "assets", sighting: "observations", track: "tracks", feature: "features" } as const;
+/** The menu in the sidebar. Something opened from the map while no menu is open uses the menu that lists it. */
+export const menuOn = ({ panel, open, selected }: { panel?: Panel; open: boolean; selected?: Selected }): Panel | undefined =>
+  panel ?? (open && selected ? menuOf[selected.type] : undefined);
 export type Notice = { id: number; tone?: "bad" | "warn"; text: string; detail?: string; asset?: string };
 export const layerNames = {
   terrain: "3D terrain", hillshade: "Relief shading", roads: "Roads and trails", names: "Place names",
@@ -24,7 +26,7 @@ type Ui = {
   draft?: Point & { assetId: string }; picking?: string;
   menu?: Point & { x: number; y: number }; palette: boolean;
   layers: Record<Layer, boolean>; notices: Notice[]; hovered?: string;
-  /** Marks something on the map. The sidebar opens it when asked to, or when it is already showing that kind of thing. */
+  /** Marks something on the map and opens it in the sidebar. */
   select(selected?: Selected, open?: boolean): void;
   toggle(panel: Panel): void;
   tell(notice: Omit<Notice, "id">): void;
@@ -39,18 +41,18 @@ export const useUi = create<Ui>((set, get) => ({
   notices: [],
   ...saved,
   layers: { terrain: true, hillshade: true, roads: true, names: true, sightings: true, features: true, cameras: false, groundLines: true, ...saved.layers },
-  select(selected, open) {
-    const { selected: old, panel, open: showing } = get();
+  select(selected, open = true) {
+    const { selected: old } = get();
     const same = old?.id === selected?.id && old?.type === selected?.type;
     set({
       selected, menu: undefined,
-      open: !!selected && (open ?? (showing || panel === menuOf[selected.type])),
+      open: !!selected && open,
       ...(!same && { at: undefined, draft: undefined, picking: undefined, follow: undefined }),
     });
   },
   toggle(panel) {
-    const { panel: now, selected } = get();
-    if (panel === now) set({ panel: undefined, open: false });
+    const { selected } = get();
+    if (panel === menuOn(get())) set({ panel: undefined, open: false });
     else set({ panel, open: !!selected && menuOf[selected.type] === panel });
   },
   tell(fields) {

@@ -26,7 +26,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 button, input { font: inherit; font-stretch: inherit; color: inherit; background: none; border: 0; padding: 0; border-radius: 0; }
-button { cursor: pointer; text-align: left; }
+button { cursor: pointer; text-align: left; user-select: none; }
 button:disabled { cursor: default; color: var(--off); }
 :focus-visible { outline: 1.5px solid var(--text); outline-offset: -1.5px; }
 b { font-weight: 600; }
@@ -50,6 +50,7 @@ main > .map { position: absolute; inset: 0; }
 .bar > svg { width: 15px; height: 15px; fill: var(--text); }
 .bar h1 { color: var(--text); font-size: 14px; font-stretch: 108%; margin-left: -10px; }
 .bar b, .bar time:first-of-type { color: var(--text); }
+.bar time span { color: var(--key); }
 .bar [data-tone] { font-weight: 550; }
 .bar [data-tone="warn"] { color: var(--warn); }
 .bar [data-tone="bad"] { color: var(--bad); }
@@ -94,7 +95,7 @@ input[type="search"]::-webkit-search-cancel-button { appearance: none; }
 .tab { width: 100%; padding: 8px 12px 9px; display: flex; flex-direction: column; transition: background .12s; }
 .tab:hover { background: var(--hover); }
 .tab[aria-pressed="true"] { background: var(--on); }
-.tab > b { font-size: 14px; line-height: 20px; }
+.tab > b { font-size: 14px; line-height: 20px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab .end { margin-left: auto; }
 .tab-top, .tab-info { width: 100%; display: flex; align-items: center; gap: 7px; color: var(--key); white-space: nowrap; }
 .tab-top { font-size: 11.5px; }

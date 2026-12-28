@@ -1,11 +1,27 @@
+import { create } from "zustand";
 import type { Point } from "./geo";
 
-const clockFormat = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const minuteFormat = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+/** The time zone at the middle of the map. Every local time on the page uses it. */
+export const useZone = create(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+const formatsFor = (timeZone: string) => ({
+  clock: new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+  minute: new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" }),
+  name: new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "short" }),
+  offset: new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" }),
+});
+let formats = formatsFor(useZone.getState());
+useZone.subscribe(zone => { formats = formatsFor(zone); });
+const zonePart = (format: Intl.DateTimeFormat, time: number) => format.formatToParts(time).find(p => p.type === "timeZoneName")!.value;
 const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
-export const clock = (time: number) => clockFormat.format(time);
-export const minute = (time: number) => minuteFormat.format(time);
+export const clock = (time: number) => formats.clock.format(time);
+export const minute = (time: number) => formats.minute.format(time);
+export const zoneName = (time: number) => zonePart(formats.name, time);
+/** How far the map's local time is ahead of UTC, in milliseconds. */
+export function zoneOffset(time: number) {
+  const [, sign, hours, minutes] = /([+-])(\d+):(\d+)/.exec(zonePart(formats.offset, time)) ?? ["", "+", "0", "0"];
+  return Number(sign + 1) * (Number(hours) * 60 + Number(minutes)) * 60_000;
+}
 export const zulu = (time: number) => new Date(time).toISOString().slice(11, 19) + "Z";
 export const meters = (value: number) => whole.format(value) + " m";
 export const degrees = (value: number) => String(Math.round(value) % 360).padStart(3, "0") + "°";

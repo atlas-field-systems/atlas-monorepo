@@ -195,7 +195,19 @@ async function vehicle({ name, description, own, home, speed = 0, altitude, char
   }
 }
 
+const at = ([latitude, longitude], altitude) => ({ latitude: round(latitude, 7), longitude: round(longitude, 7), ...(altitude !== undefined && { altitude: round(altitude, 1) }) });
+const jitter = by => (Math.random() - 0.5) * by;
+const velocity = (from, to, seconds) => { const [n, e] = span(from, to); return { east: round(e / seconds, 1), north: round(n / seconds, 1) }; };
+
+// A small drone nobody on the team is flying. Radar sees it and the microphones hear it.
+const drone = (time = Date.now()) => {
+  const turn = (time / 1000) * 14 / 650;
+  return offset([35.888, -81.856], Math.cos(turn) * 650, Math.sin(turn) * 650);
+};
+const sentry = [35.8965, -81.87], listener = [35.9105, -81.876];
 const overlook = [35.903831, -81.904757];
+const mast = async point => (await heightAt({ latitude: point[0], longitude: point[1] })) + 4;
+const [overlookEyes, sentryEyes, listenerEyes] = await Promise.all([overlook, sentry, listener].map(mast));
 const tableRock = [35.89096, -81.882886];
 const trailhead = roads.tableRock.at(-1);
 const rover = { type: "rover", reports: ["position", "battery", "setting"], commands: ["move-to", "return-home"], settings: ["pause"], limits: {} };
@@ -204,7 +216,13 @@ let seen = roads.tableRock[70];
 
 const fleet = {
   Scout: { description: rover, own: route(roads.rim, false, 40), home: roads.rim[40], speed: 7, charge: 91, drain: 1 / 160 },
-  Mule: { description: rover, home: trailhead, speed: 5, charge: 100, drain: 1 / 400 },
+  Mule: {
+    description: { ...rover, reports: [...rover.reports, "observation"] }, home: trailhead, speed: 5, charge: 100, drain: 1 / 400,
+    sight: ({ position, due }) => metres(position, trailhead) < 80 && due("tree", 30_000) ? [{
+      thread: 1, sensor: "lidar", classification: { kind: "other", affiliation: "neutral" }, confidence: 0.97, note: "Fallen tree across the trail",
+      location: { form: "point", position: at(offset(trailhead, 60, -420)), uncertainty: { latitudeError: 1, longitudeError: 1 } },
+    }] : [],
+  },
   Pilot: {
     description: {
       type: "quadcopter", reports: ["position", "battery", "camera", "setting", "observation"], commands: ["move-to", "takeoff", "return-home", "land"],
@@ -212,18 +230,33 @@ const fleet = {
     },
     own: route(circle(tableRock, 520), true), home: trailhead, speed: 11, altitude: 1390, charge: 68, drain: 1 / 45,
     // Sees the same pickup as Lookout whenever it is within reach, a little off to one side.
-    sight: ({ position, due }) => metres(position, seen) < 2500 && due("vehicle", 5000) ? [{
-      thread: 1, sensor: "camera", classification: { kind: "vehicle", affiliation: "unknown" }, confidence: 0.71,
-      location: { form: "point", position: { latitude: seen[0] + 1e-4, longitude: seen[1] - 1e-4 }, uncertainty: { latitudeError: 22, longitudeError: 22 } },
-    }] : [],
+    sight({ position, due }) {
+      const found = [];
+      if (metres(position, seen) < 2500 && due("vehicle", 5000)) found.push({
+        thread: 1, sensor: "camera", classification: { kind: "vehicle", affiliation: "unknown" }, confidence: 0.71,
+        location: { form: "point", position: { latitude: seen[0] + 1e-4, longitude: seen[1] - 1e-4 }, uncertainty: { latitudeError: 22, longitudeError: 22 } },
+      });
+      if (due("bear", 12_000)) found.push({
+        thread: 2, sensor: "thermal", classification: { kind: "animal", affiliation: "neutral" }, confidence: 0.88, note: "Black bear with two cubs",
+        location: { form: "point", position: at(offset([35.8985, -81.8815], jitter(12), jitter(12))), uncertainty: { latitudeError: 9, longitudeError: 9 } },
+      });
+      return found;
+    },
     camera: ({ position }) => ({ orientation: { bearing: round(bearing(position, tableRock), 1) % 360, elevation: -24 }, horizontalFov: 62, verticalFov: 40 }),
   },
   Osprey: {
     description: {
-      type: "fixed-wing", reports: ["position", "battery", "camera", "setting"], commands: ["move-to", "return-home"],
+      type: "fixed-wing", reports: ["position", "battery", "camera", "setting", "observation"], commands: ["move-to", "return-home"],
       settings: ["pause"], limits: { maxAltitude: 3000 },
     },
     own: route(oval([35.912, -81.898], 3400, 1100, 12), true), home: [35.912, -81.898], speed: 24, altitude: 1780, charge: 54, drain: 1 / 200,
+    sight: ({ due }) => due("smoke", 20_000) ? [{
+      thread: 1, sensor: "thermal", classification: { kind: "other", affiliation: "unknown" }, confidence: 0.58, note: "Smoke above the trees",
+      location: {
+        form: "area", altitude: 1240, uncertainty: { altitudeError: 90, boundaryError: 25 },
+        geometry: { type: "Polygon", coordinates: [[[-81.8925, 35.9225], [-81.8872, 35.9214], [-81.8851, 35.9241], [-81.8878, 35.9262], [-81.8921, 35.9254], [-81.8925, 35.9225]]] },
+      },
+    }] : [],
     camera: ({ heading }) => ({ orientation: { bearing: round(heading, 1) % 360, elevation: -55 }, horizontalFov: 48, verticalFov: 32 }),
   },
   Lookout: {
@@ -257,6 +290,42 @@ const fleet = {
         thread: 2, sensor: "thermal", classification: { kind: "person", affiliation: "unknown" }, confidence: 0.64,
         note: "Two people near the summit",
         location: { form: "point", position: { latitude: 35.91318 + Math.random() * 1e-4, longitude: -81.88622 + Math.random() * 1e-4 }, uncertainty: { latitudeError: 25, longitudeError: 30 } },
+      });
+      if (due("glint", 45_000)) found.push({
+        thread: 3, sensor: "camera", classification: { kind: "other" }, confidence: 0.35, note: "Glint on Hawksbill",
+        location: { form: "bearing", origin: at(overlook, overlookEyes), bearing: 63, maxRange: 5000, uncertainty: { bearingError: 2.5 } },
+      });
+      return found;
+    },
+  },
+  Sentry: {
+    description: { type: "sensor", reports: ["position", "battery", "observation"], commands: [], settings: [], limits: {} },
+    home: sentry, charge: 96, drain: 1 / 2000,
+    sight: ({ due }) => due("drone", 2000) ? [{
+      thread: 1, sensor: "radar", classification: { kind: "aircraft", affiliation: "suspect" }, confidence: 0.82, note: "Small drone, no transponder",
+      velocity: velocity(drone(Date.now() - 1000), drone(), 1),
+      location: {
+        form: "bearing-range", origin: at(sentry, sentryEyes), bearing: round(bearing(sentry, drone()), 1) % 360, distance: Math.round(metres(sentry, drone())),
+        uncertainty: { bearingError: 1.5, distanceError: 40 },
+      },
+    }] : [],
+  },
+  Listener: {
+    description: { type: "sensor", reports: ["position", "battery", "observation"], commands: [], settings: [], limits: {} },
+    home: listener, charge: 83, drain: 1 / 1500,
+    sight({ due }) {
+      const found = [], origin = at(listener, listenerEyes);
+      if (due("rotors", 5000)) found.push({
+        thread: 1, sensor: "acoustic", classification: { kind: "aircraft", affiliation: "hostile" }, confidence: 0.61, note: "Rotor noise, direction only",
+        location: { form: "bearing", origin, bearing: round(bearing(listener, drone()) + jitter(4) + 360, 1) % 360, maxRange: 3800, uncertainty: { bearingError: 7 } },
+      });
+      if (due("radio", 15_000)) found.push({
+        thread: 2, sensor: "rf", classification: { kind: "person", affiliation: "suspect" }, confidence: 0.47, note: "Handheld radio, direction only",
+        location: { form: "bearing", origin, bearing: round(313 + jitter(2), 1), maxRange: 4200, uncertainty: { bearingError: 3 } },
+      });
+      if (due("rumble", 30_000)) found.push({
+        thread: 3, sensor: "other", classification: { kind: "vehicle" }, confidence: 0.4, note: "Ground vibration, distance only",
+        location: { form: "range", origin, distance: Math.round(620 + jitter(40)), uncertainty: { distanceError: 55 } },
       });
       return found;
     },
