@@ -22,6 +22,18 @@ const trail = await desk.trail(rover.id)
 
 Call `stop()` to remove that watch and `desk.close()` to disconnect. See the [Node exercise](../../core/test/rover.test.js) for registration, reports and matching replies.
 
+## Follow the whole picture
+
+`watchPicture` calls you once with the current picture ready, then once after each complete update or replacement snapshot. This includes new Assets, reconnects and the first picture of a new Run. Read the picture inside the callback. Use `watchStatus` separately for loss of contact.
+
+```ts
+const stop = desk.watchPicture(() => {
+  draw(desk.picture())
+})
+```
+
+Call `stop()` when the page closes.
+
 ## Inspect a late report
 
 ```ts

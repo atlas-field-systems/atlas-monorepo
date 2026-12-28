@@ -176,12 +176,15 @@ test("Established Gateways automatically rejoin with fresh identity and reject c
   });
   assert.equal(applied.type, "accepted");
   await admin.request({ type: "cancel", requestId: "cancel", taskId: "T1" });
+  const pictures = [];
+  admin.watchPicture(() => pictures.push({ run: admin.run, assets: admin.picture().assets }));
   await admin.request({ type: "endRun", run, requestId: "end" });
   await Promise.all([gateway, admin].map((c) => untilStatus(c, "stale")));
   t.mock.timers.tick(1000);
   await Promise.all([gateway, admin].map((c) => untilStatus(c, "live")));
   assert.notEqual(gateway.run, run);
   assert.equal(gateway.run, admin.run);
+  assert.deepEqual(pictures.find((p) => p.run !== run), { run: admin.run, assets: [] });
   assert.equal(admin.outage, undefined);
   await assert.rejects(admin.activity({ run, after: 0, through: 1 }), /Different Run/);
   assert.equal(gateway.session.id, "G2");
