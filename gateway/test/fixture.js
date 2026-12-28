@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -9,7 +9,14 @@ import { connect } from "@atlas-field-systems/client";
 import { startCore } from "@atlas-field-systems/core";
 
 export function launch(t, ...args) {
-  const child = spawn(process.execPath, args, { stdio: ["pipe", "pipe", "inherit"] });
+  return launchFrom(t, "127.0.0.1", ...args);
+}
+
+export function launchFrom(t, address, ...args) {
+  const child = spawn(process.execPath, args, {
+    env: { ...process.env, ATLAS_IP_INTERFACE: address },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
   const log = [];
   const lines = createInterface({ input: child.stdout });
   lines.on("line", line => log.push(JSON.parse(line)));
@@ -28,18 +35,29 @@ export function launch(t, ...args) {
     }
     throw Error(`Exited before ${event}`);
   }
-  return { child, wait, log };
+  return { child, wait, log, closed };
+}
+
+export function issue(trust, file, localId) {
+  return execFileSync(process.execPath, ["dist/cli/index.js", "rover-file",
+    "--trust", trust, "--id", localId, "--out", file], { encoding: "utf8" });
 }
 
 export async function field(t) {
-  const data = mkdtempSync(join(tmpdir(), "atlas-field-"));
+  const dir = mkdtempSync(join(tmpdir(), "atlas-field-"));
+  const data = join(dir, "core");
   const desks = [];
   let core;
   t.after(async () => {
     for (const client of desks) client.close();
     await core?.close();
-    rmSync(data, { recursive: true });
+    rmSync(dir, { recursive: true });
   });
+  const trust = join(dir, "north");
+  const file = join(dir, "rover");
+  issue(trust, join(dir, "original"), "rover-1");
+  copyFileSync(join(dir, "original"), file);
+  mkdirSync(data);
   execFileSync("openssl", [
     "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
     "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
@@ -55,7 +73,7 @@ export async function field(t) {
     return client;
   }
   const gateway = launch(t, "dist/cli/index.js", "start", "--fieldlink", "ip",
-    "--core", core.url, "--ca", ca, "--name", "North");
+    "--core", core.url, "--ca", ca, "--name", "North", "--trust", trust);
   await gateway.wait("listening");
-  return { data, gateway, desk };
+  return { data, gateway, desk, dir, file, trust };
 }

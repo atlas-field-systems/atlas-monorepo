@@ -35,11 +35,19 @@ Keep buffered reports with their original Run. A Core restart preserves the Run.
 
 The Fieldlink recognizes returning Assets and gives each one a stable ID unique on that link. A radio might use a hardware address or an ID assigned by the base station.
 
-For IP, configure the local ID at the Asset end. Twenty simulated rovers on one computer can use `rover-1` through `rover-20`. A rover keeps its local ID when its IP address or display name changes. Only the Gateway maps this ID to Core's Asset ID.
+### One file per IP rover
+
+Before starting the Gateway, [make one file](../README.md#prepare-a-rover) for each local ID, such as `rover-1` through `rover-20`. The IP Fieldlink creates a random key, writes it with the ID to the rover file and adds the pair to the Gateway's private trust file. Copy only the rover file to that rover, keeping both files readable only by their owner.
+
+The rover asks for a Gateway by multicast on its local network. The reply tells it where to connect. Each end must then prove it has the same key in a TLS handshake before either sends Asset data. The handshake uses a fingerprint of the ID and key to select the right key. The IP Fieldlink keeps addresses and keys out of Core.
+
+One live rover can use each local ID. The file keeps that ID across changes of address or display name. Only the Gateway maps it to Core's Asset ID.
 
 ## Fieldlink SDK
 
-The TypeScript SDK tests both ends of a Fieldlink and defines the information the Gateway and Fieldlink exchange for [registration, work and reports](gateway.md#how-a-rover-appears-in-atlas). The Gateway adds its own ID for Core. Local addresses stay on the link and in the Gateway.
+At the first checkpoint, a package exports a function that takes its own options and returns a [Fieldlink](../sdk/index.ts). Its `start` method receives the Gateway's registration, contact and Position callbacks. Registration returns the Run, Asset ID and last Observation thread number. The Asset end exposes that assignment and accepts Position reports.
+
+The full TypeScript SDK tests both ends of a Fieldlink and defines the information the Gateway and Fieldlink exchange for [registration, work and reports](gateway.md#how-a-rover-appears-in-atlas). The Gateway adds its own ID for Core. Local addresses stay on the link and in the Gateway.
 
 | Direction | Complete information exchanged |
 | --- | --- |

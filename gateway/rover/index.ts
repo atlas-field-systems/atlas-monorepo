@@ -3,12 +3,15 @@ import { parseArgs } from "node:util";
 import { join } from "@atlas-field-systems/gateway/ip/asset";
 
 const { values } = parseArgs({
-  options: { id: { type: "string" }, name: { type: "string", default: "Scout" } },
+  options: { file: { type: "string" }, name: { type: "string", default: "Scout" } },
 });
-const link = await join(values.id!, {
+const link = await join(values.file, {
   name: values.name,
   description: { type: "rover", reports: ["position"], commands: [], settings: [], limits: {} },
   availableCommands: [],
+}).catch(error => {
+  console.log(JSON.stringify({ event: "refused", at: new Date().toISOString(), reason: error.message }));
+  process.exit(1);
 });
 console.log(JSON.stringify({ event: "assigned", at: new Date().toISOString(), ...link.assignment }));
 

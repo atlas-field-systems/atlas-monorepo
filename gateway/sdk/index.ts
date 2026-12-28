@@ -13,6 +13,8 @@ export interface Gateway {
   report(localId: string, report: Report): Promise<void>;
 }
 
+export type FieldlinkFactory = (options: Record<string, string>) => Fieldlink;
+
 export interface Fieldlink {
   start(gateway: Gateway): Promise<void>;
 }

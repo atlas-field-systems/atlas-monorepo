@@ -5,7 +5,7 @@ import test from "node:test";
 import { field, launch } from "./fixture.js";
 
 test("A discovered rover registers, establishes contact and moves in an open Run", async t => {
-  const { desk, data, gateway } = await field(t);
+  const { desk, data, gateway, file } = await field(t);
   const early = await desk("east");
   assert.equal(early.mode, "open");
   const contact = [];
@@ -13,7 +13,7 @@ test("A discovered rover registers, establishes contact and moves in an open Run
     contact.push(asset.contact.status);
     if (asset.reports.length) resolve(asset);
   }));
-  const rover = launch(t, "--import", "./test/drive.js", "dist/rover/index.js", "--id", "rover-1", "--name", "Scout");
+  const rover = launch(t, "--import", "./test/drive.js", "dist/rover/index.js", "--file", file, "--name", "Scout");
   const assigned = await rover.wait("assigned");
   assert.deepEqual([assigned.run, assigned.assetId, assigned.lastThread], [early.run, "A1", 0]);
   const scout = await moved;
@@ -66,6 +66,12 @@ test("A discovered rover registers, establishes contact and moves in an open Run
   assert.equal(accepted.measuredAt, measured[1].measurement.measuredAt);
   for (const time of [measured[1].at, forwarded.receivedAt, forwarded.forwardedAt, accepted.receivedAt])
     assert.equal(new Date(time).toISOString(), time);
+
+  const { localId, key } = JSON.parse(readFileSync(file, "utf8"));
+  const runLog = readFileSync(join(data, early.run + ".jsonl"), "utf8");
+  const observed = JSON.stringify([rover.log, gateway.log, core, firstPicture, trail, runLog]);
+  for (const privateValue of [localId, key])
+    assert.ok(!observed.includes(privateValue), "File contents must stay private");
 
   if (process.env.ATLAS_EVIDENCE) {
     const dir = process.env.ATLAS_EVIDENCE;

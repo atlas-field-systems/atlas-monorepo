@@ -37,6 +37,25 @@ From the repository root, run `npm ci` once with Node 24.5 or newer and OpenSSL,
 npm --prefix gateway run exercise
 ```
 
-The exercise starts Core in an open Run, a foreground Gateway and a separate Scout process. It advances Scout's one-second drive interval between checks so the second desk always joins at the second point. All connections are real. It compares both desks and the full trail with Scout's measurements before stopping the programs.
+The exercise creates and copies a private rover file, then starts Core in an open Run, a foreground Gateway and a separate Scout process. It advances Scout's one-second drive interval between checks so the second desk always joins at the second point. All connections are real. It compares both desks and the full trail with Scout's measurements before stopping the programs.
 
 Open `gateway/dist/exercise/` for the rover, Gateway and Core logs, `live.json`, the late desk's `first-picture.json`, the final `trail.json` and a single report across all three logs in `trace.json`.
+
+## Prepare a rover
+
+After building, run this command from the repository root. Omit the flags to answer prompts.
+
+```sh
+node gateway/dist/cli/index.js rover-file --trust "$HOME/north.trust" --id rover-1 --out "$HOME/scout.rover"
+```
+
+Keep `north.trust` on the Gateway. Transfer only `scout.rover` privately to Scout and keep its permissions at `0600`. For another rover, use the same trust file with a different ID and output path. The IP Fieldlink reads the trust file at startup.
+
+With a local open Core running, start the Gateway and rover in separate terminals. Supply Core's HTTPS URL and public CA path in the first terminal.
+
+```sh
+node gateway/dist/cli/index.js start --name North --core "$CORE_URL" --ca "$CA_FILE" --fieldlink ip --trust "$HOME/north.trust"
+node gateway/dist/rover/index.js --name Scout --file "$HOME/scout.rover"
+```
+
+Scout discovers the Gateway on the local network, verifies it and reports four Positions one second apart. Both programs stay in the foreground until stopped. The exercise confines discovery to loopback with `ATLAS_IP_INTERFACE=127.0.0.1`.

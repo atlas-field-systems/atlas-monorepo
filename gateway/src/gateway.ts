@@ -7,7 +7,10 @@ export async function start(url: string, name: string, link: Fieldlink) {
   const assets = new Map<string, string>();
   await link.start({
     async register(localId, asset) {
-      const reply = await client.request({ type: "register", requestId: randomUUID(), asset });
+      const assetId = assets.get(localId);
+      const reply = await client.request(assetId
+        ? { type: "resumeAsset", requestId: randomUUID(), assetId }
+        : { type: "register", requestId: randomUUID(), asset });
       if (reply.type === "refused") throw Error(reply.reason);
       if (!("assetId" in reply)) throw Error("Missing Asset ID");
       assets.set(localId, reply.assetId);
