@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { channel } from "./channel.js";
 import { createServer, type TLSSocket } from "node:tls";
 import type { FieldlinkFactory, Gateway } from "@atlas-field-systems/gateway/sdk";
@@ -52,6 +52,7 @@ async function serve(socket: TLSSocket, localId: string, gateway: Gateway, chunk
 export const type = "ip";
 
 const ip: FieldlinkFactory = ({ trust }) => {
+  const accepted = new Set<Socket>();
   const active = new Map<string, { socket: TLSSocket; done: Promise<void> }>();
   const identities = new WeakMap<TLSSocket, string>();
   let server: ReturnType<typeof createServer>;
@@ -71,9 +72,12 @@ const ip: FieldlinkFactory = ({ trust }) => {
     },
     async stop() {
       withdraw();
+      const closed = once(server, "close");
       server.close();
       this.reset();
+      for (const socket of accepted) socket.destroy();
       await Promise.all(Array.from(active.values(), session => session.done));
+      await closed;
     },
     reset() {
       for (const { socket } of active.values()) socket.destroy();
@@ -84,7 +88,7 @@ const ip: FieldlinkFactory = ({ trust }) => {
     },
     async start(gateway) {
       const bytes = chunkSize.value * 1024;
-      server = createServer({
+      const listener = createServer({
         ...tls,
         pskCallback(socket, identity) {
           const rover = trustedRovers(trust).get(identity);
@@ -97,6 +101,7 @@ const ip: FieldlinkFactory = ({ trust }) => {
         // Let the previous socket finish forwarding its last reports and contact verdict.
         const previous = active.get(localId);
         if (previous && !previous.socket.readable) await previous.done;
+        if (!listener.listening) return;
         if (active.has(localId)) {
           return refuse("Local ID already connected", socket);
         }
@@ -104,6 +109,12 @@ const ip: FieldlinkFactory = ({ trust }) => {
           .catch(error => refuse(error instanceof Error ? error.message : String(error), socket))
           .finally(() => active.delete(localId));
         active.set(localId, { socket, done });
+      });
+      server = listener;
+      // TCP accepts the socket before TLS identifies the rover.
+      server.on("connection", socket => {
+        accepted.add(socket);
+        socket.once("close", () => accepted.delete(socket));
       });
       server.on("tlsClientError", () => refuse("Could not verify rover file"));
       server.listen(0, network);
