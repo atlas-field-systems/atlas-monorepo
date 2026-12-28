@@ -62,6 +62,9 @@ test("A sandboxed browser follows late fixes, queue confirmation and atomic repl
     };
   });
   const consumer = await page.evaluateHandle(() => window.consumer.inspect());
+  const initial = await page.evaluate(() => window.pictures);
+  assert.equal(initial.length, 1);
+  assert.deepEqual(initial[0].assets[0].reports, [current]);
   const late = await send(4);
   const result = await consumer.evaluate((view) => view.history());
   const transfer = await consumer.evaluate((view) => view.transfer());
@@ -92,6 +95,7 @@ test("A sandboxed browser follows late fixes, queue confirmation and atomic repl
     return status;
   });
   assert.deepEqual(stale, { status: "stale", asset: updated });
+  const before = await page.evaluate(() => window.pictures.length);
   const missed = await send(7);
   await consumer.evaluate((view) => {
     window.reconnected = view.nextStatus();
@@ -100,6 +104,9 @@ test("A sandboxed browser follows late fixes, queue confirmation and atomic repl
   const restored = await page.evaluate(() => window.reconnected);
   assert.equal(restored.status, "live");
   assert.deepEqual(restored.asset.reports, [missed]);
+  const snapshots = await page.evaluate((i) => window.pictures.slice(i), before);
+  assert.equal(snapshots.length, 1);
+  assert.deepEqual(snapshots[0].assets, [restored.asset]);
   const work = await consumer.evaluate((view) => view.work());
   assert.deepEqual(work.order, ["T1"]);
   assert.equal(work.task.attribution.createdBy, "chrome");

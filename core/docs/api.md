@@ -14,7 +14,7 @@ The same permissions apply to the snapshot, updates and replies. Every Gateway s
 
 ## Client library
 
-Use the same Atlas client in a browser or on a server. It handles connection and reconnection, checks messages, matches replies to requests and keeps one local picture per connection. It reports connection status and replaces the whole copy on reconnect. A program can watch just the records it uses. These watches run locally and leave the complete picture available.
+Use the same Atlas client in a browser or on a server. It handles connection and reconnection, checks messages, matches replies to requests and keeps one local picture per connection. It reports connection status and replaces the whole copy on reconnect. A program can watch individual records or follow the whole picture. The whole-picture watch runs once when attached and once after each complete update or replacement snapshot, including a new Run. These watches run locally and leave the complete picture available.
 
 After losing Core, the client marks the picture stale. For requests still awaiting a reply, tell the caller the outcome is unknown. Reject new offline actions. Never replay either on reconnect. [Interfaces](interface.md#losing-the-connection) keep local inspection available. Gateways own [Report catch-up](gateway.md#report-delivery).
 
@@ -125,6 +125,8 @@ This check stops at the Gateway. An Asset needs no Atlas version or client libra
 ## Refusals
 
 Each request carries an ID the sender picks. Core replies with that ID in one of two ways: accepted, with the new record's ID (such as T5) or the data asked for (such as a new API key), or refused, with a reason. There are no other reply kinds.
+
+Core tells the operator what to change in plain words and includes units for measured limits. A refused Command has the same reason in the reply, the Asset's work history and the activity feed. A refused queue reorder or Asset Setting gets only a reply.
 
 A refused request leaves the connection open, so the program can fix it and resend. An API version mismatch closes the connection.
 

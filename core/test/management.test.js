@@ -56,6 +56,10 @@ test("Confirmed Gateway details reach live and joining clients and survive Core 
   assert.equal((await gateway.request(report)).type, "accepted");
   await received;
   compare(admin, gateway);
+  const edit = { type: "edit", target: "fieldlink", setting: "delay", value: "slow" };
+  const refusal = await admin.request(manage(edit));
+  assert.equal(refusal.reason, "Enter a number in ms for “Packet delay”.");
+  assert.equal((await admin.activity()).at(-1).outcome.reason, refusal.reason);
   const peer = await connect(url, { kind: "gateway", name: "South" });
   t.after(peer.close);
   compare(admin, peer);

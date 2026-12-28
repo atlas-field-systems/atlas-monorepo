@@ -199,7 +199,7 @@ The [Observation checks](test/observations.test.js) exercise all five regions an
 
 Pass an optional async `heightAt({ latitude, longitude })` to `startCore`. It returns ground height in EGM96 metres for a WGS-84 point. Core has no bundled terrain provider. Without a lookup, or if any required sample is unavailable (`undefined` or rejection), the entire original wedge stays in place.
 
-Core first shares the full bearing. For camera, thermal, lidar, radar and human sightings, it traces the same rays from the reported altitude or local ground. It samples the origin, each 10 metres and the range endpoint, interpolating the first rise above the sight line. A blocked ray ends at the origin. A fully blocked outline is a closed ring of origin coordinates.
+Core first shares the full bearing. For camera, thermal, lidar, radar and human sightings, it traces the same rays from the reported altitude or local ground. It samples the origin, each 10 metres and the range endpoint, filling in between samples. Without elevation each ray stops at the first rise above the sensor altitude. With elevation the [outline](docs/core.md#observation-region) spans the visible ground within the angle, its margin and line-of-sight range. If no ray sees ground, the full wedge stays.
 
 Only a changed outline adds a `Refined` Run entry. Core is both source and actor. The entry identifies the sighting by `sourceId`, `thread` and `observedAt` and stores the new `region` and `decidedAt`. The original measurement and receipt time stay intact. Core shares the complete sighting through the current or late channel and uses the saved region for history and restart. Replacing the same sighting or ending the Run discards outstanding results for it.
 

@@ -38,7 +38,7 @@ test("Surveyor numbers new threads while older sightings wait at both ends", asy
     assert.deepEqual((await rover.wait("measured")).measurement, { ...measurement, thread });
   }
   const back = await start();
-  await back.wait(r => r.event === "forwarded" && r.reportId === "thread-17");
+  await back.wait(r => r.event === "forwarded" && r.reportId === "thread-18");
   await asset(a => a.contact.status === "yes" && !a.catchingUp);
   for (const sighting of expected) {
     assert.deepEqual(desk.observation("A1", sighting.thread).measurement, sighting);
@@ -55,9 +55,9 @@ test("Surveyor numbers new threads while older sightings wait at both ends", asy
   rover.child.kill();
   await asset(a => a.contact.status === "no");
   const next = surveyor(t, file);
-  assert.equal((await next.wait("assigned")).lastThread, 17);
+  assert.equal((await next.wait("assigned")).lastThread, 18);
   next.send({ reportId: "last", measurement: { ...examples[0], thread: undefined } });
-  assert.equal((await next.wait("measured")).measurement.thread, 18);
+  assert.equal((await next.wait("measured")).measurement.thread, 19);
 });
 
 test("A rebooted Surveyor leaves room for a thread still on North's disk", async t => {

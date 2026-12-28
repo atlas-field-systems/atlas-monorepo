@@ -8,6 +8,8 @@ export async function inspect() {
     name: "Browser",
   });
   const initial = desk.asset("A1");
+  window.pictures = [];
+  desk.watchPicture(() => window.pictures.push(desk.picture()));
   const late = Promise.withResolvers();
   const changed = Promise.withResolvers();
   desk.watchLateReport("A1", late.resolve);

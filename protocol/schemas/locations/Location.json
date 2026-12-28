@@ -19,7 +19,7 @@
     {
       "type": "object",
       "additionalProperties": false,
-      "required": ["form", "origin", "bearing", "maxRange", "uncertainty"],
+      "required": ["form", "origin", "bearing", "maxRange"],
       "properties": {
         "form": {
           "const": "bearing"
@@ -34,10 +34,25 @@
           "type": "number",
           "minimum": 0
         },
-        "uncertainty": {
-          "$ref": "#/$defs/BearingUncertainty"
+        "elevation": true,
+        "uncertainty": true
+      },
+      "oneOf": [
+        {
+          "required": ["uncertainty"],
+          "properties": {
+            "elevation": false,
+            "uncertainty": { "$ref": "#/$defs/BearingUncertainty" }
+          }
+        },
+        {
+          "required": ["elevation", "uncertainty"],
+          "properties": {
+            "elevation": { "type": "number", "minimum": -90, "maximum": 90 },
+            "uncertainty": { "$ref": "#/$defs/ElevationUncertainty" }
+          }
         }
-      }
+      ]
     },
     {
       "type": "object",

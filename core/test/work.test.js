@@ -145,15 +145,19 @@ test("Core records refusals alongside accepted work without spending IDs or chan
     [
       desk,
       command({ command: "move-to", position: { latitude: 0, longitude: 0, altitude: 0.1 } }),
-      /maxAltitude/,
+      /limit is 0 m above sea level/,
     ],
-    [desk, command({ command: "takeoff", altitude: 1 }), /maxAltitude/],
-    [desk, command({ command: "return-home" }, assetId), /not declared/],
+    [desk, command({ command: "takeoff", altitude: 1 }), /limit is 0 m above sea level/],
+    [desk, command({ command: "return-home" }, assetId), /cannot return home/],
     [north, command(land), /Interface/],
-    [desk, command(land, "A99"), /Unknown Asset/],
+    [desk, command(land, "A99"), /Asset is not in this Run/],
     [null, command(bad), /longitude/],
-    [null, command({ ...land, unexpected: "private" }), /unexpected/, land],
-    [null, command({ command: "move-to", position: { latitude: 91, longitude: 0 } }), /latitude/],
+    [null, command({ ...land, unexpected: "private" }), /extra input/, land],
+    [
+      null,
+      command({ command: "move-to", position: { latitude: 91, longitude: 0 } }),
+      /latitude between -90° and 90°/,
+    ],
   ]) {
     const reply = await (sender ? sender.request(input) : exchange(input));
     assert.equal(reply.type, "refused");
@@ -168,6 +172,7 @@ test("Core records refusals alongside accepted work without spending IDs or chan
       action: attempt ?? input.action,
       reason: reply.reason,
     });
+    assert.equal((await desk.activity()).at(-1).reason, reply.reason);
     assert.deepEqual(desk.picture(), before);
   }
   assert.equal((await desk.request(command(land))).taskId, "T2");
@@ -890,10 +895,10 @@ test("Refused Do it now preserves both queues and every Task without sending can
   const before = desk.picture();
   const count = frames[0].length;
   for (const [caller, input, reason] of [
-    [desk, replace({ command: "return-home" }, "A2"), /not declared/],
-    [desk, replace({ command: "takeoff", altitude: 1 }, "A2"), /maxAltitude/],
+    [desk, replace({ command: "return-home" }, "A2"), /cannot return home/],
+    [desk, replace({ command: "takeoff", altitude: 1 }, "A2"), /limit is 0 m above sea level/],
     [north, replace({ command: "land" }, "A2"), /Interface/],
-    [desk, replace({ command: "land" }, "A99"), /Unknown Asset/],
+    [desk, replace({ command: "land" }, "A99"), /Asset is not in this Run/],
   ]) {
     const reply = await caller.request(input);
     assert.equal(reply.type, "refused");
@@ -1611,4 +1616,26 @@ test("A replacement receives the latest cancellation credit and keeps the earlie
     requestedBy: "bob",
     requestedAt: replacement.decidedAt,
   });
+});
+
+test("The operator sees the same limit in the reply, work history and activity", async (t) => {
+  const { desk } = await setup(t, {
+    ...scout,
+    description: { ...scout.description, settings: [], limits: { maxAltitude: 1900 } },
+  });
+  const action = { command: "takeoff", altitude: 1900 };
+  assert.equal((await desk.request(command(action))).taskId, "T1");
+  const before = desk.picture();
+  const reason = "Too high. The limit is 1,900 m above sea level.";
+  const reply = await desk.request(replace({ ...action, altitude: 1900.1 }));
+  assert.deepEqual(reply, { type: "refused", requestId: "work", reason });
+  const history = await desk.workHistory("A1");
+  const activity = await desk.activity();
+  assert.equal(history.at(-1).reason, reason);
+  assert.equal(activity.at(-1).reason, reason);
+  assert.equal((await desk.request(setting(true))).reason, "This Asset cannot pause.");
+  assert.equal((await desk.request(reorder([]))).reason, "Include each Task in the queue once.");
+  assert.deepEqual(await desk.workHistory("A1"), history);
+  assert.deepEqual(await desk.activity(), activity);
+  assert.deepEqual(desk.picture(), before);
 });

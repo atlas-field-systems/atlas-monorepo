@@ -223,7 +223,7 @@ for (const mode of ["open", "normal"])
         if (type === "reorder") input.wantedQueue = plugin.asset("A1").wantedQueue.toReversed();
         const reply = await request(plugin, type, input);
         assert.equal(reply.type, allowed ? "accepted" : "refused", type + " " + reply.reason);
-        if (!allowed) assert.match(reply.reason, /May command Assets/);
+        if (!allowed) assert.equal(reply.reason, "This Plugin needs permission to control Assets.");
         if (allowed && type === "command")
           assert.equal(plugin.task(reply.taskId).attribution.createdBy, "P1");
       }
@@ -272,7 +272,7 @@ for (const mode of ["open", "normal"])
         await gateway.workHistory("A1"),
         await gateway.stateAt("A1", "2026-12-26T00:00:00.000Z"),
       ]),
-      /May command Assets|mayCommandAssets|private-desk|manager|requestedBy|createdBy|pluginControl|installationId|keyId|historyToken/,
+      /permission to control Assets|May command Assets|mayCommandAssets|private-desk|manager|requestedBy|createdBy|pluginControl|installationId|keyId|historyToken/,
     );
   });
 
@@ -443,6 +443,11 @@ test("Jobs match the declared target and complete options before a J ID is alloc
     })),
   ])
     assert.equal((await request(admin, "startJob", input)).type, "refused");
+  const invalid = { ...search, options: { ...search.options, limit: "10" } };
+  assert.equal(
+    (await request(admin, "startJob", invalid)).reason,
+    "Enter a number for “Maximum results”.",
+  );
   const changed = Promise.withResolvers();
   plugin.watchAssignedJobs(changed.resolve);
   assert.equal((await accept(admin, "startJob", search)).jobId, "J1");

@@ -191,7 +191,10 @@ Core computes a region from the [Observation](../../protocol/README.md#observati
 
 A point or area with an altitude gets a height range of that altitude plus or minus its altitude error. Without an altitude, it is on the ground.
 
-For camera, thermal, lidar, radar and human sensors, a bearing's wedge stops where it meets terrain, because they can't see through it. Core traces rays across the wedge from the Observation's sensor origin, at most 1° apart, at the sensor origin's altitude when measured (ground height there if not given). Along each ray, Core checks the ground height every 10 meters, fills in between checks, and stops the ray where the ground first rises above that altitude. A fully blocked bearing has zero range. Ground heights and sight lines use the same terrain calculation. For rf, acoustic and other sensors the wedge does not stop.
+For camera, thermal, lidar, radar and human sensors, Core checks the ground every 10 meters along bearings at most 1° apart. It fills in between checks and uses the sensor's reported altitude or the ground height at its origin. For rf, acoustic and other sensors the full wedge stays.
+
+- Without elevation, each ray stops where the ground first rises above the sensor's altitude. A fully blocked ray has zero range.
+- With elevation, Core finds the nearest and farthest visible ground within the angle and its margin on each bearing. Range is measured along the line of sight. A ridge hides lower sight lines behind it. Core joins the far points and returns along the near points, so one outline can include hidden ground between visible slopes. Bearings with no visible ground contribute no points. If none see ground, the full wedge stays.
 
 Core shares the full wedge immediately so the next Position can pass through. When terrain changes the outline, Core logs the refinement against the original sighting and shares the updated record. Without terrain the full wedge stays. History and restart use the recorded outlines.
 

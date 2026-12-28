@@ -236,6 +236,7 @@ async function open(
   const plugins = new Map<string, Plugin>();
   const pluginsChanged = watches<Plugin>();
   const gateways = new Map<string, GatewayRecord>();
+  const pictureChanged = new Set<() => void>();
   const assetsChanged = watches<Asset>();
   const gatewaysChanged = watches<GatewayRecord>();
   const management = new Set<(message: Api["Management"]) => void>();
@@ -281,6 +282,7 @@ async function open(
     for (const plugin of records.plugins ?? []) pluginsChanged.notify(plugin.id, plugin);
     for (const gateway of records.gateways) gatewaysChanged.notify(gateway.id, gateway);
     for (const asset of records.assets) assetsChanged.notify(asset.id, asset);
+    for (const listener of pictureChanged) listener();
   }
   const writes = new Set<() => void>();
   const pending = new Map<
@@ -861,6 +863,13 @@ async function open(
     gateway: (id: string) => gateways.get(id),
     request,
     status: (): Status => status,
+    watchPicture(callback: () => void) {
+      pictureChanged.add(callback);
+      callback();
+      return () => {
+        pictureChanged.delete(callback);
+      };
+    },
     watchStatus(callback: (status: Status) => void) {
       listeners.add(callback);
       return () => {
