@@ -571,9 +571,12 @@ export function openRun(
     });
     publish({ gateways: [gateway], assets: affected });
   }
-  function interruptManagement(reason: string, gatewayId?: string) {
+  function interruptManagement(reason: string, disconnectedGatewayId?: string) {
     for (const pending of pendingManagement.values()) {
-      if (gatewayId && pending.gatewayId !== gatewayId) continue;
+      if (disconnectedGatewayId) {
+        if (pending.gatewayId !== disconnectedGatewayId) continue;
+        if (pending.action.type === "restart" && pending.action.target === "gateway") continue;
+      }
       append({ ...pending, decidedAt: now(), outcome: { status: "unknown", reason } });
     }
   }

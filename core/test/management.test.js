@@ -256,7 +256,87 @@ test("Admin-only actions, results and failures have attributable, role-scoped hi
   );
 });
 
-test("Losing the target closes outstanding actions and never queues edits or restarts", async (t) => {
+const restartGateway = { type: "restart", target: "gateway" };
+
+async function relay(admin, gateway, action) {
+  const delivered = new Promise((resolve) => gateway.watchManagement(resolve));
+  const { managementId } = await admin.request(manage(action));
+  assert.ok(managementId);
+  assert.deepEqual(await delivered, { type: "management", managementId, action });
+  return managementId;
+}
+
+async function disconnect(admin, gateway) {
+  const offline = new Promise((resolve) =>
+    admin.watchGateway("G1", (g) => {
+      if (g.contact.status === "no") resolve();
+    }),
+  );
+  gateway.close();
+  await offline;
+}
+
+for (const mode of ["open", "normal"]) {
+  test(`Only the returning Gateway can confirm its restart once (${mode} Run)`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const frames = capture(t);
+    const f = fixture(t);
+    const initialAdmin = { username: "chief", password: "private-password" };
+    const { url } = await f.start(true, { mode, initialAdmin });
+    const admin =
+      mode === "normal"
+        ? await resume(url, "Desk", await login(url, initialAdmin.username, initialAdmin.password))
+        : await connect(url, desk);
+    t.after(admin.close);
+    async function identity(name) {
+      const gateway = { kind: "gateway", name };
+      if (mode === "open") return gateway;
+      const { key } = await admin.request({
+        type: "createKey",
+        kind: "gateway",
+        requestId: name,
+        label: name,
+      });
+      return { ...gateway, key };
+    }
+    const owner = await identity("North");
+    let gateway = await connect(url, owner);
+    t.after(gateway.close);
+    const peer = await connect(url, await identity("South"));
+    t.after(peer.close);
+    for (const outcome of [
+      { status: "succeeded" },
+      { status: "failed", reason: "Startup failed" },
+    ]) {
+      const id = await relay(admin, gateway, restartGateway);
+      await disconnect(admin, gateway);
+      const events = async () => (await admin.activity()).filter((e) => e.managementId === id);
+      assert.deepEqual(
+        (await events()).map((e) => e.outcome),
+        [{ status: "relayed" }],
+      );
+      gateway = await connect(url, mode === "normal" ? owner : { ...owner, gatewayId: "G1" });
+      t.after(gateway.close);
+      const confirmation = result(id, outcome);
+      assert.equal((await peer.request(confirmation)).type, "refused");
+      assert.equal((await gateway.request(confirmation)).type, "accepted");
+      assert.equal((await gateway.request(confirmation)).type, "refused");
+      assert.ok(!frames.at(-1).some((frame) => frame.fromCore?.type === "management"));
+      const activity = await events();
+      assert.deepEqual(
+        activity.map((e) => e.outcome),
+        [{ status: "relayed" }, outcome],
+      );
+      assert.deepEqual(
+        activity.map((e) => e.source),
+        ["core", "G1"],
+      );
+      for (const event of activity) assert.deepEqual(event.actor, admin.session);
+    }
+  });
+}
+
+test("Disconnect closes edits and Fieldlink restarts and Core refuses new offline requests", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const frames = capture(t);
   const f = fixture(t);
@@ -266,42 +346,80 @@ test("Losing the target closes outstanding actions and never queues edits or res
   t.after(admin.close);
   t.after(gateway.close);
   await gateway.request(report);
-  const restart = { type: "restart", target: "gateway" };
-  const delivered = new Promise((resolve) => gateway.watchManagement(resolve));
-  const { managementId } = await admin.request(manage(restart));
-  await delivered;
-  const offline = new Promise((resolve) =>
-    admin.watchGateway("G1", (g) => {
-      if (g.contact.status === "no") resolve();
-    }),
-  );
-  gateway.close();
-  await offline;
   const edit = { type: "edit", target: "gateway", setting: "diagnosticInterval", value: 99 };
-  for (const action of [edit, restart]) {
+  const actions = [
+    edit,
+    { ...edit, target: "fieldlink", setting: "delay" },
+    { type: "restart", target: "fieldlink" },
+  ];
+  const ids = [];
+  for (const action of actions) ids.push(await relay(admin, gateway, action));
+  await disconnect(admin, gateway);
+  for (const action of [...actions, restartGateway]) {
     const reply = await admin.request(manage(action));
     assert.equal(reply.type, "refused");
     assert.match(reply.reason, /offline/);
   }
   const resumed = await connect(url, { ...north, gatewayId: "G1" });
   t.after(resumed.close);
-  assert.equal(
-    (await resumed.request(result(managementId, { status: "succeeded" }))).type,
-    "refused",
-  );
+  for (const id of ids) {
+    const late = result(id, { status: "failed", reason: "Interrupted" });
+    assert.equal((await resumed.request(late)).type, "refused");
+  }
   assert.ok(!frames[2].some((frame) => frame.fromCore?.type === "management"));
   compare(admin, resumed);
   const events = (await admin.activity()).filter((e) => e.type === "management");
+  for (const id of ids) {
+    assert.deepEqual(
+      events.filter((e) => e.managementId === id).map((e) => e.outcome),
+      [{ status: "relayed" }, { status: "unknown", reason: "Gateway disconnected" }],
+    );
+  }
   assert.deepEqual(
-    events.map((e) => e.outcome.status),
-    ["relayed", "unknown", "refused", "refused"],
-  );
-  assert.deepEqual(
-    events.map((e) => e.action),
-    [restart, restart, edit, restart],
+    events.filter((e) => e.outcome.status === "refused").map((e) => e.action),
+    [...actions, restartGateway],
   );
   assert.ok(events.every((e) => e.actor.id === desk.deviceId && e.source === "core"));
 });
+
+function archivedEntries(data, run) {
+  return readFileSync(join(data, "archives", run, run + ".jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+}
+
+for (const reason of ["Core restarted", "Run ended"]) {
+  test(`An absent Gateway's restart closes as unknown (${reason})`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const f = fixture(t);
+    const { url } = await f.start();
+    const gateway = await connect(url, north);
+    const admin = await connect(url, desk);
+    const run = admin.run;
+    const id = await relay(admin, gateway, restartGateway);
+    await disconnect(admin, gateway);
+    let events;
+    if (reason === "Run ended") {
+      await admin.request({ type: "endRun", requestId: "end", run });
+      admin.close();
+      events = archivedEntries(f.data, run);
+    } else {
+      admin.close();
+      const next = await f.restart();
+      const restored = await connect(next.url, desk);
+      const resumed = await connect(next.url, { ...north, gatewayId: "G1" });
+      t.after(restored.close);
+      t.after(resumed.close);
+      assert.equal((await resumed.request(result(id, { status: "succeeded" }))).type, "refused");
+      events = await restored.activity();
+    }
+    assert.deepEqual(
+      events.filter((e) => e.managementId === id).map((e) => e.outcome),
+      [{ status: "relayed" }, { status: "unknown", reason }],
+    );
+  });
+}
 
 test("A management watch follows the Gateway to a new Run without replaying the old action", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
@@ -313,8 +431,7 @@ test("A management watch follows the Gateway to a new Run without replaying the 
   t.after(admin.close);
   const seen = [];
   owner.watchManagement((message) => seen.push(message.managementId));
-  const action = { type: "restart", target: "gateway" };
-  const first = await admin.request(manage(action));
+  const first = await admin.request(manage(restartGateway));
   await owner.request(report);
   assert.deepEqual(seen, [first.managementId]);
   const stale = new Promise((resolve) => owner.watchStatus(resolve));
@@ -328,12 +445,14 @@ test("A management watch follows the Gateway to a new Run without replaying the 
   const next = await connect(url, desk);
   t.after(next.close);
   assert.equal(next.gateway("G2").settings, undefined);
-  const second = await next.request({ ...manage(action), gatewayId: "G2" });
+  const late = result(first.managementId, { status: "succeeded" });
+  assert.equal((await owner.request(late)).type, "refused");
+  const second = await next.request({ ...manage(restartGateway), gatewayId: "G2" });
   await owner.request(report);
   assert.deepEqual(seen, [first.managementId, second.managementId]);
-  const entries = readFileSync(join(f.data, "archives", run, run + ".jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line));
-  assert.equal(entries.at(-2).outcome.status, "unknown");
+  const entries = archivedEntries(f.data, run);
+  assert.deepEqual(
+    entries.filter((e) => e.managementId === first.managementId).map((e) => e.outcome),
+    [{ status: "relayed" }, { status: "unknown", reason: "Run ended" }],
+  );
 });

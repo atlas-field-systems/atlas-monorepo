@@ -251,10 +251,17 @@ Save the summary to retrieve that exact interval while new work arrives. `desk.a
 
 ## Manage an online Gateway
 
-On the Gateway, register a listener for this connection's management instructions. Supply `applyLocally` in the Gateway. It returns the confirmed value for an edit, success alone for a restart or a failure with a reason. Only advertise nonsecret, remotely editable settings.
+For a Gateway restart, save the Run and `managementId` before stopping. [Reconnect as the same Gateway](#recover-a-connection) and send `managementResult` with that ID if the Run is unchanged. Core keeps the request `relayed` while the Gateway is away, never resends it and accepts one result.
+
+For edits and Fieldlink restarts, report the result on the current connection. A disconnect closes these requests as `unknown`. A Core restart or Run end closes all outstanding requests as `unknown`.
+
+Supply `restartGateway` and `applyLocally` in the Gateway. Return the confirmed value for an edit, success alone for a restart or a failure with a reason. Only advertise nonsecret, remotely editable settings.
 
 ```js
 const stop = gateway.watchManagement(async ({ managementId, action }) => {
+  if (action.type === "restart" && action.target === "gateway") {
+    return restartGateway(gateway.run, managementId)
+  }
   const outcome = await applyLocally(action)
   await gateway.request({ type: "managementResult", requestId: managementId, managementId, outcome })
 })
