@@ -11,7 +11,7 @@ function refuse(reason: string, socket?: TLSSocket) {
   if (socket?.writable) socket.end(JSON.stringify({ refused: reason }) + "\n");
 }
 
-async function serve(socket: TLSSocket, localId: string, gateway: Gateway) {
+async function serve(socket: TLSSocket, localId: string, gateway: Gateway, chunkSize: number) {
   const { messages, send, close } = channel(socket);
   const uploads = new Map<number, { chunks: Buffer[]; offset: number }>();
   const first = await messages.next();
@@ -20,12 +20,13 @@ async function serve(socket: TLSSocket, localId: string, gateway: Gateway) {
   const assignment = await gateway.register(localId, asset, previous);
   if (!assignment) return close();
   await gateway.backlog(localId, fieldlinkPending);
-  send(assignment);
+  send({ ...assignment, chunkSize });
   await gateway.contact(localId, "yes");
   try {
     for await (const message of messages) {
       if (socket.destroyed) break;
-      if ("availableCommands" in message) await gateway.availability(localId, message.availableCommands);
+      if ("ready" in message) await gateway.ready(localId);
+      else if ("availableCommands" in message) await gateway.availability(localId, message.availableCommands);
       else if ("fieldlinkPending" in message) await gateway.backlog(localId, message.fieldlinkPending);
       else if ("chunk" in message) {
         const file = uploads.get(message.sequence) ?? { chunks: [], offset: 0 };
@@ -52,7 +53,28 @@ async function serve(socket: TLSSocket, localId: string, gateway: Gateway) {
 const ip: FieldlinkFactory = ({ trust }) => {
   const active = new Map<string, { socket: TLSSocket; done: Promise<void> }>();
   const identities = new WeakMap<TLSSocket, string>();
+  let server: ReturnType<typeof createServer>;
+  let withdraw: () => void;
+  const chunkSize = {
+    description: "File data sent per round trip", value: 64, unit: "KiB", requiresRestart: true,
+  };
   return {
+    type: "ip",
+    settings: { chunkSize },
+    edit(name, value) {
+      if (name !== "chunkSize" || typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 1024)
+        throw Error("Use a whole number from 1 to 1024 KiB per chunk.");
+      chunkSize.value = value;
+    },
+    diagnostics() {
+      return { connected: { description: "Connected Assets", value: active.size } };
+    },
+    async stop() {
+      withdraw();
+      server.close();
+      this.reset();
+      await Promise.all(Array.from(active.values(), session => session.done));
+    },
     reset() {
       for (const { socket } of active.values()) socket.destroy();
     },
@@ -61,7 +83,8 @@ const ip: FieldlinkFactory = ({ trust }) => {
       if (socket.writable) socket.write(JSON.stringify(work) + "\n");
     },
     async start(gateway) {
-      const server = createServer({
+      const bytes = chunkSize.value * 1024;
+      server = createServer({
         ...tls,
         pskCallback(socket, identity) {
           const rover = trustedRovers(trust).get(identity);
@@ -77,7 +100,7 @@ const ip: FieldlinkFactory = ({ trust }) => {
         if (active.has(localId)) {
           return refuse("Local ID already connected", socket);
         }
-        const done = serve(socket, localId, gateway)
+        const done = serve(socket, localId, gateway, bytes)
           .catch(error => refuse(error instanceof Error ? error.message : String(error), socket))
           .finally(() => active.delete(localId));
         active.set(localId, { socket, done });
@@ -85,7 +108,10 @@ const ip: FieldlinkFactory = ({ trust }) => {
       server.on("tlsClientError", () => refuse("Could not verify rover file"));
       server.listen(0, network);
       await once(server, "listening");
-      await advertise((server.address() as AddressInfo).port, () => gateway.waiting("Waiting for a network."));
+      withdraw = await advertise((server.address() as AddressInfo).port, ready => {
+        if (!ready) this.reset();
+        return gateway.health(ready, ready ? undefined : "Waiting for a network.");
+      });
     },
   };
 };

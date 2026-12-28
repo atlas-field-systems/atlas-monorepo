@@ -3,8 +3,9 @@ import { randomUUID } from "node:crypto";
 import { connect, TransportError, VersionError } from "@atlas-field-systems/client";
 import { join } from "node:path";
 import { readInstance, save, type Instance } from "./instance.js";
-import { storage, temporaryStorage } from "./reports.js";
-import type { Assignment, Declaration, Fieldlink, Work } from "@atlas-field-systems/gateway/sdk";
+import { management } from "./management.js";
+import { storage } from "./reports.js";
+import type { Assignment, Declaration, Fieldlink, Gateway, Work } from "@atlas-field-systems/gateway/sdk";
 
 function mismatch(error: VersionError) {
   const update = error.update === "core" ? "Core" : "Gateway";
@@ -31,10 +32,9 @@ async function connectCore(url: string, name: string, previous?: Instance, key?:
   }
 }
 
-export async function start(url: string, name: string, link: Fieldlink, instance?: string, key?: string, startup?: Startup) {
-  const previous = instance ? readInstance(instance) : undefined;
+export async function start(url: string, name: string, link: Fieldlink, dir: string, key: string | undefined, startup: Startup) {
+  const previous = readInstance(dir);
   const client = await connectCore(url, name, previous, key, startup);
-  const dir = instance ?? temporaryStorage();
   let run = client.run;
   let reports = storage(client, dir);
   const assets = new Map<string, {
@@ -44,7 +44,7 @@ export async function start(url: string, name: string, link: Fieldlink, instance
     unwatch: () => void;
   }>();
   let live = true;
-  const connections = new Map<string, { sent?: string }>();
+  const connections = new Map<string, { sent?: string; ready?: boolean }>();
   const handed = new Set<string>();
   const uncertain = new Set<string>();
   const pending = new Map<string, Promise<void>>();
@@ -56,9 +56,29 @@ export async function start(url: string, name: string, link: Fieldlink, instance
     return buffer;
   }
 
+  let finish: () => void;
+  const stopped = new Promise<void>(resolve => { finish = resolve; });
+  const returning = previous?.run === run && previous.gatewayId === client.session.id;
+  const admin = management(client, link, previous?.remote, returning ? previous.restart : undefined, {
+    persist,
+    connected: () => Array.from(connections.keys(), id => assets.get(id)!.assignment.assetId),
+    ready: () => new Set(Array.from(connections)
+      .filter(([, connection]) => connection.ready)
+      .map(([id]) => assets.get(id)!.assignment.assetId)),
+    async restart(target) {
+      await link.stop();
+      if (target === "fieldlink") await link.start(gateway);
+      else {
+        client.close();
+        finish();
+      }
+    },
+  });
+
   function persist() {
-    if (instance) save(join(dir, "instance.json"), {
-      run: client.run, gatewayId: client.session.id,
+    save(join(dir, "instance.json"), {
+      restart: admin.pending(),
+      remote: admin.values(), run: client.run, gatewayId: client.session.id,
       assets: Array.from(assets, ([id, asset]) => [id, asset.assignment]),
     } satisfies Instance);
   }
@@ -133,6 +153,7 @@ export async function start(url: string, name: string, link: Fieldlink, instance
     live = status === "live";
     console.log(JSON.stringify({ event: live ? "online" : "offline", at: new Date().toISOString() }));
     if (!live) return;
+    admin.online(run !== client.run);
     if (run !== client.run) {
       link.reset();
       for (const asset of assets.values()) asset.unwatch();
@@ -159,7 +180,7 @@ export async function start(url: string, name: string, link: Fieldlink, instance
     }
   });
 
-  if (previous?.run === client.run && previous.gatewayId === client.session.id) {
+  if (returning) {
     for (const [localId, assignment] of previous.assets) {
       const { assetId } = assignment;
       remember(localId, assignment, client.asset(assetId)!.availability).resume();
@@ -169,8 +190,19 @@ export async function start(url: string, name: string, link: Fieldlink, instance
   }
   persist();
 
-  await link.start({
-    async waiting(reason) { await startup?.(reason); },
+  const gateway: Gateway = {
+    async ready(localId) {
+      const connection = connections.get(localId);
+      if (connection) {
+        connection.ready = true;
+        await admin.confirm();
+      }
+    },
+    async health(ready, reason) {
+      await admin.health(ready);
+      if (ready) console.log(JSON.stringify({ event: "listening", at: new Date().toISOString() }));
+      await startup(reason);
+    },
     async register(localId, asset, last) {
       const saved = assets.get(localId);
       const known = last && (last.run !== run || last.assetId !== saved?.assignment.assetId) ? undefined : saved;
@@ -220,7 +252,7 @@ export async function start(url: string, name: string, link: Fieldlink, instance
     async report(localId, report) {
       assets.get(localId)!.buffer.receive(report);
     },
-  });
-  console.log(JSON.stringify({ event: "listening", at: new Date().toISOString() }));
-  await startup?.();
+  };
+  await link.start(gateway);
+  await stopped;
 }

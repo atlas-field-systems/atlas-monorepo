@@ -1,3 +1,4 @@
+import { edit, request, result, untilGateway } from "./management.js";
 import assert from "node:assert/strict";
 import { execFileSync, execFile, spawnSync, spawn } from "node:child_process";
 import { cpSync, globSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -369,4 +370,41 @@ test("A duplicate setup names the existing Gateway", async t => {
     "--fieldlink", "ip", "--trust", f.trust];
   await run(flags);
   await assert.rejects(run(flags), /Gateway North.*already.*set up/);
+});
+
+test("An Admin restarts the saved service and both settings follow it into the next Run", { timeout: 45000 }, async t => {
+  const { run } = install(t);
+  const f = await saved(t, true);
+  const { desk } = f;
+  const { unit } = JSON.parse((await run(["setup", "--name", "North", "--core", f.url,
+    "--ca", join(f.data, "cert"), "--key-file", join(f.dir, "key"), "--fieldlink", "ip",
+    "--trust", f.trust, "--json"])).stdout);
+  await run(["start", "North"]);
+  const pid = () => system("show", unit, "-p", "MainPID", "--value");
+  const first = pid();
+  const rover = f.scout();
+  await rover.wait("assigned");
+  const move = await f.command();
+  await f.asset(a => a.queue?.taskIds.includes(move));
+  await edit(desk, "gateway", "diagnosticInterval", 2);
+  await edit(desk, "fieldlink", "chunkSize", 4);
+  const { managementId } = await request(desk, { type: "restart", target: "gateway" });
+  await rover.wait("looking");
+  await eventually(() => system("show", unit, "-p", "ActiveState", "--value"),
+    state => state === "active" && pid() !== first);
+  rover.child.stdin.write("step");
+  assert.equal((await rover.wait(r => r.frame?.assetId)).frame.assetId, "A1");
+  assert.deepEqual((await rover.wait("queue")).queue.taskIds, [move]);
+  assert.deepEqual(await result(desk, managementId), { status: "succeeded" });
+  function check(gateway) {
+    assert.equal(gateway.settings.diagnosticInterval.value, 2);
+    assert.equal(gateway.fieldlink.settings.chunkSize.value, 4);
+  }
+  check(desk.gateway("G1"));
+  await desk.request({ type: "endRun", requestId: "end", run: desk.run });
+  desk.close();
+  const fresh = await f.openDesk("west");
+  check(await untilGateway(fresh, g => g.health === "healthy", "G2"));
+  await run(["stop", "North"]);
+  assert.equal(pid(), "0");
 });

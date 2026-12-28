@@ -83,6 +83,8 @@ Core tracks each Gateway separately and links it to its registered Assets. The G
 
 Each Fieldlink describes its own diagnostic measurements. The Gateway sends the descriptions and values through Core so the Interface can display them without knowing the radio or network.
 
+IP reports the number of connected Assets. If discovery loses its network, the Gateway stays online with Core and reports unhealthy until discovery works again.
+
 ## Remote management
 
 An Admin can inspect and change settings for an online Gateway and its configured Fieldlink through the Interface. The Admin can request a restart of either. Core relays requests only while the Gateway is online. It never queues changes for later.
@@ -90,3 +92,7 @@ An Admin can inspect and change settings for an online Gateway and its configure
 The Gateway tells Core which settings the Admin can edit remotely. It marks changes that need a restart so the Interface can warn the Admin first. [Installation, setup (including Fieldlink selection) and all Core connection settings](cli.md#configuration) stay local.
 
 The Gateway applies the change and reports the result through Core to the Interfaces. Core records the requester, change, time and outcome in the Run log. The Gateway saves its own configuration according to its [saved or temporary mode](cli.md#saved-and-temporary-gateways).
+
+Two settings are available. The diagnostic interval (1 to 3600 seconds, default 5) takes effect immediately. The IP file chunk size (1 to 1024 KiB, default 64) takes effect when the Fieldlink next starts. Smaller chunks give Positions and heartbeats more frequent turns on a slow link.
+
+A Fieldlink restart leaves Core connected. A Gateway restart opens a fresh Core connection, using the same registration and management request ID. Systemd replaces the saved process. A foreground Gateway starts again in the same terminal and keeps its temporary folder until it stops. Both restarts wait for a healthy link and for each previously connected Asset to return and consume its work before reporting success.

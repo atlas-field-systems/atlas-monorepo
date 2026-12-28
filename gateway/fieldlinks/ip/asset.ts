@@ -35,12 +35,12 @@ async function authenticate(identity: string, psk: Buffer) {
 type Frame = Report & { sequence: number };
 
 // One chunk per round trip leaves room for measurements and heartbeats.
-function transmit(send: (message: unknown) => void, frame: Frame, offset = 0) {
+function transmit(send: (message: unknown) => void, frame: Frame, chunkSize: number, offset = 0) {
   if (!("upload" in frame)) return send(frame);
   const { bytes, ...upload } = frame.upload;
   const { sequence, reportId } = frame;
   if (offset === bytes.length) return send({ sequence, reportId, upload });
-  const chunk = Buffer.from(bytes.subarray(offset, offset + 65536));
+  const chunk = Buffer.from(bytes.subarray(offset, offset + chunkSize));
   send({ chunk: chunk.toString("base64"), sequence });
 }
 
@@ -59,8 +59,9 @@ export async function join(
       const connection = channel(await authenticate(identity, psk));
       const fieldlinkPending = pending.size > 0;
       connection.send({ ...asset, fieldlinkPending, previous });
-      const { value: reply } = await connection.messages.next();
-      if (reply && !reply.refused) {
+      const { value } = await connection.messages.next();
+      const { chunkSize, ...reply } = value ?? {};
+      if (value && !reply.refused) {
         writeFileSync(path + ".tmp", JSON.stringify(reply), { mode: 0o600, flush: true });
         renameSync(path + ".tmp", path);
         highest = Math.max(previous?.run === reply.run ? highest : 0, reply.lastThread);
@@ -78,11 +79,11 @@ export async function join(
         }
         const catchingUp = new Set(pending.keys());
         if (fieldlinkPending !== (catchingUp.size > 0)) connection.send({ fieldlinkPending: catchingUp.size > 0 });
-        for (const report of replay(pending.values())) transmit(connection.send, report);
-        return { ...connection, catchingUp, assignment: reply };
+        for (const report of replay(pending.values())) transmit(connection.send, report, chunkSize);
+        return { ...connection, catchingUp, chunkSize, assignment: reply };
       }
       connection.close();
-      if (reply && (starting || reply.refused !== "Local ID already connected")) throw Error(reply.refused);
+      if (value && (starting || reply.refused !== "Local ID already connected")) throw Error(reply.refused);
       await delay(1000);
     }
   }
@@ -96,12 +97,15 @@ export async function join(
         const { catchingUp } = session;
         for await (const message of session.messages) {
           if ("more" in message) {
-            transmit(session.send, pending.get(message.more)!, message.offset);
+            transmit(session.send, pending.get(message.more)!, session.chunkSize, message.offset);
           } else if ("received" in message) {
             pending.delete(message.received);
             if (catchingUp.delete(message.received) && !catchingUp.size)
               session.send({ fieldlinkPending: false });
-          } else yield message;
+          } else {
+            yield message;
+            session.send({ ready: true });
+          }
         }
         session = await open(session.assignment);
       }
@@ -115,7 +119,7 @@ export async function join(
         highest = Math.max(highest, report.measurement.thread);
       const frame = { ...report, sequence: ++sequence };
       pending.set(sequence, frame);
-      transmit(session.send, frame);
+      transmit(session.send, frame, session.chunkSize);
     },
   };
 }

@@ -4,6 +4,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setDefaultCACertificates } from "node:tls";
 import { parseArgs } from "node:util";
+import { temporaryStorage } from "../src/reports.js";
 import { start } from "../src/gateway.js";
 import { createRoverFile } from "../fieldlinks/ip/files.js";
 import { directory, optionFlags, setup, readKey, trusted, fieldlink, type Settings } from "./setup.js";
@@ -20,8 +21,7 @@ function settings(dir: string): Settings {
 
 async function run(config: Settings, dir?: string, ready?: (reason?: string) => void) {
   if (config.ca) setDefaultCACertificates([config.ca]);
-  const link = fieldlink(config.fieldlink).default(config.options);
-  await start(config.core, config.name, link, dir, config.key, async failure => {
+  async function startup(failure?: string) {
     let reason = failure;
     if (failure) {
       if (failure === "Connection failed.") {
@@ -32,7 +32,14 @@ async function run(config: Settings, dir?: string, ready?: (reason?: string) => 
       console.log(JSON.stringify({ at: new Date().toISOString(), event: "waiting", reason }));
     }
     ready?.(reason);
-  });
+  }
+  const storage = dir ?? temporaryStorage();
+  while (true) {
+    const link = fieldlink(config.fieldlink).default(config.options);
+    await start(config.core, config.name, link, storage, config.key, startup);
+    // systemd replaces the saved process. Keep the foreground terminal and piped key.
+    if (ready) process.exit(75);
+  }
 }
 
 async function command() {

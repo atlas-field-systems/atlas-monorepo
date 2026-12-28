@@ -1,4 +1,4 @@
-import type { Asset, AssetId, Report as Measurement, Availability, ConfirmedQueue, Contact, Task, TaskUpdate } from "@atlas-field-systems/protocol";
+import type { Diagnostic, Setting, Value, Asset, AssetId, Report as Measurement, Availability, ConfirmedQueue, Contact, Task, TaskUpdate } from "@atlas-field-systems/protocol";
 
 export type Declaration = Pick<Asset, "name" | "description"> & { availableCommands: Availability };
 export type Assignment = { run: string; assetId: AssetId; lastThread: number };
@@ -15,7 +15,8 @@ export type Report = { reportId: string } & (
 );
 
 export interface Gateway {
-  waiting(reason: string): Promise<void>;
+  health(ready: boolean, reason?: string): Promise<void>;
+  ready(localId: string): Promise<void>;
   // No assignment yet means retry. A rejected declaration carries a reason.
   register(localId: string, asset: Declaration, previous?: Assignment): Promise<Assignment | undefined>;
   availability(localId: string, availableCommands: Availability): Promise<void>;
@@ -27,6 +28,11 @@ export interface Gateway {
 export type FieldlinkFactory = (options: Record<string, string>) => Fieldlink;
 
 export interface Fieldlink {
+  type: string;
+  settings: Record<string, Setting>;
+  edit(name: string, value: Value): void;
+  diagnostics(): Record<string, Diagnostic>;
+  stop(): Promise<void>;
   reset(): void;
   send(localId: string, work: Work): void;
   start(gateway: Gateway): Promise<void>;

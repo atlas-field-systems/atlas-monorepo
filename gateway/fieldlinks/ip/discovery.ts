@@ -1,5 +1,5 @@
 import { createSocket } from "node:dgram";
-import { setTimeout as delay } from "node:timers/promises";
+import { networkInterfaces } from "node:os";
 import { on, once } from "node:events";
 
 export const network = process.env.ATLAS_IP_INTERFACE ?? "0.0.0.0";
@@ -7,26 +7,39 @@ const group = "239.255.42.31";
 const port = 42310;
 const query = "Atlas IP Fieldlink";
 
-export async function advertise(listenPort: number, waiting: () => Promise<void>) {
-  const udp = createSocket({ type: "udp4", reuseAddr: true });
-  udp.on("message", (message, peer) => {
-    if (message.toString() === query)
-      udp.send(String(listenPort), peer.port, peer.address);
-  });
-  udp.bind(port);
-  await once(udp, "listening");
-  let announced = false;
-  while (true) {
+export async function advertise(listenPort: number, health: (ready: boolean) => Promise<void>) {
+  let socket: ReturnType<typeof createSocket> | undefined;
+  let addresses: string;
+  let ready: boolean | undefined;
+  async function check() {
+    const current = Object.values(networkInterfaces()).flat()
+      .filter(entry => entry?.family === "IPv4").map(entry => entry!.address).join();
+    if (current === addresses && ready) return;
+    addresses = current;
+    socket?.close();
+    const udp = socket = createSocket({ type: "udp4", reuseAddr: true });
+    udp.on("message", (message, peer) => {
+      if (message.toString() === query)
+        udp.send(String(listenPort), peer.port, peer.address);
+    });
+    udp.bind(port);
+    await once(udp, "listening");
+    const previous = ready;
     try {
       udp.addMembership(group, network);
-      return;
+      ready = true;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENODEV") throw error;
-      if (!announced) await waiting();
-      announced = true;
-      await delay(1000);
+      ready = false;
     }
+    if (ready !== previous) await health(ready);
   }
+  await check();
+  const timer = setInterval(check, 1000);
+  return () => {
+    clearInterval(timer);
+    socket?.close();
+  };
 }
 
 export async function* discover() {

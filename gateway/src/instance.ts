@@ -1,8 +1,11 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Value } from "@atlas-field-systems/protocol";
 import type { Assignment } from "@atlas-field-systems/gateway/sdk";
 
 export type Instance = {
+  restart?: { managementId: string; assetIds: string[] };
+  remote?: { diagnosticInterval: number; fieldlink: Record<string, Value> };
   run: string;
   gatewayId: string;
   assets: [string, Assignment][];

@@ -71,7 +71,7 @@ link.report({ reportId, measurement: { ...sighting, sourceId: link.assignment.as
 link.report({ reportId: fileId, upload: { name: "flight.bin", note: "Survey flight", bytes } });
 ```
 
-Supply file content as a `Uint8Array`. The IP link sends one 64 KiB chunk per round trip so Positions and heartbeats can pass between chunks. A broken transfer starts over. The rover keeps the file until the Gateway has saved it on disk. The Gateway uploads it for that Asset separately from live reports.
+Supply file content as a `Uint8Array`. The IP link sends one chunk per round trip (64 KiB by default) so Positions and heartbeats can pass between chunks. A broken transfer starts over. The rover keeps the file until the Gateway has saved it on disk. The Gateway uploads it for that Asset separately from live reports.
 
 ### Local measurements
 
@@ -83,6 +83,8 @@ The full TypeScript SDK tests both ends of a Fieldlink and defines the informati
 | --- | --- |
 | Fieldlink to Gateway | Local ID, previous Run and Asset ID when known, contact verdict, name, fixed Asset description with limits, available Commands, actual queue and Task updates with their event times, applied settings, reports, Observations and files |
 | Gateway to Fieldlink | Active Run, assigned Asset ID and last Observation thread number, wanted queue with Task IDs, Commands and inputs, outstanding cancellations and requested settings |
+
+A Fieldlink reports health changes through `health` and calls `ready` when an Asset has consumed the current work after connecting. The Gateway can `stop` and `start` the Fieldlink without closing its own Core connection.
 
 The Fieldlink declares [configuration options](cli.md#configuration) and [diagnostics](gateway.md#health-and-diagnostics) through the SDK. Adding a Fieldlink requires no changes to the Gateway, Core or Interface.
 
