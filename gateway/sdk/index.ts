@@ -16,7 +16,6 @@ export type Report = { reportId: string } & (
 
 export interface Gateway {
   health(ready: boolean, reason?: string): Promise<void>;
-  ready(localId: string): Promise<void>;
   // No assignment yet means retry. A rejected declaration carries a reason.
   register(localId: string, asset: Declaration, previous?: Assignment): Promise<Assignment | undefined>;
   availability(localId: string, availableCommands: Availability): Promise<void>;

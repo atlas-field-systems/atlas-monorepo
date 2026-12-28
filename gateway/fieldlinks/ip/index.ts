@@ -25,8 +25,7 @@ async function serve(socket: TLSSocket, localId: string, gateway: Gateway, chunk
   try {
     for await (const message of messages) {
       if (socket.destroyed) break;
-      if ("ready" in message) await gateway.ready(localId);
-      else if ("availableCommands" in message) await gateway.availability(localId, message.availableCommands);
+      if ("availableCommands" in message) await gateway.availability(localId, message.availableCommands);
       else if ("fieldlinkPending" in message) await gateway.backlog(localId, message.fieldlinkPending);
       else if ("chunk" in message) {
         const file = uploads.get(message.sequence) ?? { chunks: [], offset: 0 };

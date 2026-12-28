@@ -102,10 +102,7 @@ export async function join(
             pending.delete(message.received);
             if (catchingUp.delete(message.received) && !catchingUp.size)
               session.send({ fieldlinkPending: false });
-          } else {
-            yield message;
-            session.send({ ready: true });
-          }
+          } else yield message;
         }
         session = await open(session.assignment);
       }

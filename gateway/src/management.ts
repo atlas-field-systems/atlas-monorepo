@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type connect, TransportError } from "@atlas-field-systems/client";
-import type { ManagementResult } from "@atlas-field-systems/api";
+import type { Management, ManagementResult } from "@atlas-field-systems/api";
 import type { Fieldlink } from "@atlas-field-systems/gateway/sdk";
 import type { Instance } from "./instance.js";
 
@@ -8,8 +8,6 @@ type Client = Awaited<ReturnType<typeof connect>>;
 
 type Control = {
   persist(): void;
-  connected(): string[];
-  ready(): Set<string>;
   restart(target: "gateway" | "fieldlink"): Promise<void>;
 };
 
@@ -51,34 +49,28 @@ export function management(
     await send({ type: "managementResult", requestId: randomUUID(), managementId, outcome });
   }
 
-  let waiting = pending;
+  const restarts = pending ?? [];
+  let waiting = [...restarts];
   async function confirm() {
-    if (!healthy || !waiting || client.status() !== "live") return;
-    const ready = control.ready();
-    if (!waiting.assetIds.every(id => ready.has(id))) return;
-    const { managementId } = waiting;
-    waiting = undefined;
-    await publish();
-    await result(managementId, { status: "succeeded" });
-    if (pending) {
-      pending = undefined;
-      control.persist();
+    if (!healthy || client.status() !== "live") return;
+    for (const id of waiting.splice(0)) {
+      await result(id, { status: "succeeded" });
+      if (restarts.includes(id)) {
+        restarts.splice(restarts.indexOf(id), 1);
+        control.persist();
+      }
     }
   }
 
-  client.watchManagement(async ({ managementId, action }) => {
+  async function apply({ managementId, action }: Management) {
     if (action.type === "restart") {
       healthy = false;
-      const restart = { managementId, assetIds: control.connected() };
-      if (action.target === "gateway") {
-        pending = restart;
-        control.persist();
-        clearInterval(timer);
-      } else {
-        waiting = restart;
-        await publish();
-      }
+      await publish();
       await control.restart(action.target);
+      if (action.target === "fieldlink") {
+        waiting.push(managementId);
+        await confirm();
+      }
       return;
     }
     const { value, setting } = action;
@@ -102,17 +94,40 @@ export function management(
     }
     if (action.target === "gateway") schedule();
     await result(managementId, { status: "succeeded", value });
+  }
+
+  // The first Gateway restart takes the connection down. Save every ID
+  // received before that happens so the returning instance can answer them all.
+  let serial = Promise.resolve();
+  let stopping = false;
+  client.watchManagement(message => {
+    const { action, managementId } = message;
+    if (action.type === "restart" && action.target === "gateway") {
+      restarts.push(managementId);
+      control.persist();
+      if (stopping) return;
+      stopping = true;
+    }
+    const run = client.run;
+    serial = serial.then(async () => {
+      if (client.run !== run || client.status() !== "live") return;
+      if (action.type === "restart" && action.target === "gateway") clearInterval(timer);
+      await apply(message);
+    });
   });
 
   schedule();
   return {
-    pending: () => pending,
+    pending: () => restarts.length ? restarts : undefined,
     async online(newRun: boolean) {
-      if (newRun) waiting = pending = undefined;
+      if (newRun) {
+        restarts.length = 0;
+        waiting = [];
+        stopping = false;
+      }
       await publish();
       await confirm();
     },
-    confirm,
     async health(ready: boolean) {
       healthy = ready;
       await publish();

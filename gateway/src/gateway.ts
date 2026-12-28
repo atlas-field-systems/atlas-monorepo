@@ -44,7 +44,7 @@ export async function start(url: string, name: string, link: Fieldlink, dir: str
     unwatch: () => void;
   }>();
   let live = true;
-  const connections = new Map<string, { sent?: string; ready?: boolean }>();
+  const connections = new Map<string, { sent?: string }>();
   const handed = new Set<string>();
   const uncertain = new Set<string>();
   const pending = new Map<string, Promise<void>>();
@@ -61,10 +61,6 @@ export async function start(url: string, name: string, link: Fieldlink, dir: str
   const returning = previous?.run === run && previous.gatewayId === client.session.id;
   const admin = management(client, link, previous?.remote, returning ? previous.restart : undefined, {
     persist,
-    connected: () => Array.from(connections.keys(), id => assets.get(id)!.assignment.assetId),
-    ready: () => new Set(Array.from(connections)
-      .filter(([, connection]) => connection.ready)
-      .map(([id]) => assets.get(id)!.assignment.assetId)),
     async restart(target) {
       await link.stop();
       if (target === "fieldlink") await link.start(gateway);
@@ -191,13 +187,6 @@ export async function start(url: string, name: string, link: Fieldlink, dir: str
   persist();
 
   const gateway: Gateway = {
-    async ready(localId) {
-      const connection = connections.get(localId);
-      if (connection) {
-        connection.ready = true;
-        await admin.confirm();
-      }
-    },
     async health(ready, reason) {
       await admin.health(ready);
       if (ready) console.log(JSON.stringify({ event: "listening", at: new Date().toISOString() }));

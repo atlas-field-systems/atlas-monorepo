@@ -84,7 +84,7 @@ The full TypeScript SDK tests both ends of a Fieldlink and defines the informati
 | Fieldlink to Gateway | Local ID, previous Run and Asset ID when known, contact verdict, name, fixed Asset description with limits, available Commands, actual queue and Task updates with their event times, applied settings, reports, Observations and files |
 | Gateway to Fieldlink | Active Run, assigned Asset ID and last Observation thread number, wanted queue with Task IDs, Commands and inputs, outstanding cancellations and requested settings |
 
-A Fieldlink reports health changes through `health` and calls `ready` when an Asset has consumed the current work after connecting. The Gateway can `stop` and `start` the Fieldlink without closing its own Core connection.
+A Fieldlink reports health changes through `health`. The Gateway can `stop` and `start` the Fieldlink without closing its own Core connection.
 
 The Fieldlink declares [configuration options](cli.md#configuration) and [diagnostics](gateway.md#health-and-diagnostics) through the SDK. Adding a Fieldlink requires no changes to the Gateway, Core or Interface.
 

@@ -41,7 +41,7 @@ test("Loss of the IP network changes health while Core stays connected", () => {
   execFileSync("unshare", ["-rn", process.execPath, "test/network.js"], { env: { ...process.env, NODE_TEST_CONTEXT: undefined } });
 });
 
-test("Both restarts wait for Scout and its queue, then a temporary Gateway forgets edits on stop", async t => {
+test("Both restarts finish while Scout is off and preserve its queue until it returns", async t => {
   const f = await saved(t);
   const { desk } = f;
   const gateway = await f.startGateway();
@@ -61,19 +61,18 @@ test("Both restarts wait for Scout and its queue, then a temporary Gateway forge
       assert.ok(managementId);
       await gateway.wait("listening");
       assert.equal(contact.includes("no"), target === "gateway");
-      assert.deepEqual(await outcomes(desk, managementId), [{ status: "relayed" }]);
+      assert.deepEqual(await result(desk, managementId), { status: "succeeded" });
       rover.child.kill("SIGCONT");
       const returned = await rover.wait(r => r.frame?.assetId);
       assert.equal(returned.frame.assetId, "A1");
       assert.equal(returned.frame.chunkSize, 8192);
       assert.deepEqual((await rover.wait("queue")).queue.taskIds, [id]);
-      assert.deepEqual(await result(desk, managementId), { status: "succeeded" });
       const current = desk.gateway("G1");
       assert.deepEqual(current.assetIds, ["A1"]);
       assert.equal(current.health, "healthy");
       assert.equal(current.settings.diagnosticInterval.value, 3);
       assert.equal(current.fieldlink.settings.chunkSize.value, 8);
-      assert.equal(current.fieldlink.diagnostics.connected.value, 1);
+      assert.equal(desk.asset("A1").contact.status, "yes");
     } finally {
       rover.child.kill("SIGCONT");
     }
@@ -123,7 +122,8 @@ test("IP uses the new file chunk size only after restarting, with both Assets ba
   assert.equal(await send("before"), 65536);
   const { managementId } = await request(f.desk, { type: "restart", target: "fieldlink" });
   assert.deepEqual(await result(f.desk, managementId), { status: "succeeded" });
-  assert.equal(f.desk.gateway("G1").fieldlink.diagnostics.connected.value, 2);
+  await f.asset(a => a.contact.status === "yes", "A2");
+  await sensor.wait("work");
   assert.deepEqual(f.desk.gateway("G1").assetIds, ["A1", "A2"]);
   assert.equal(await send("after"), 4096);
 });
@@ -134,6 +134,19 @@ test("An idle Gateway can restart its link and itself before the first rover joi
   for (const target of ["fieldlink", "gateway"]) {
     const { managementId } = await request(f.desk, { type: "restart", target });
     assert.deepEqual(await result(f.desk, managementId), { status: "succeeded" });
+  }
+  assert.equal((await f.scout().wait("assigned")).assetId, "A1");
+});
+
+test("Overlapping restarts give each accepted request one answer", async t => {
+  const f = await saved(t);
+  await f.startGateway();
+  for (const targets of [["fieldlink", "fieldlink"], ["fieldlink", "gateway"], ["gateway", "gateway"]]) {
+    const replies = await Promise.all(targets.map(target => request(f.desk, { type: "restart", target })));
+    for (const { managementId } of replies) {
+      assert.deepEqual(await result(f.desk, managementId), { status: "succeeded" });
+      assert.deepEqual(await outcomes(f.desk, managementId), [{ status: "relayed" }, { status: "succeeded" }]);
+    }
   }
   assert.equal((await f.scout().wait("assigned")).assetId, "A1");
 });
