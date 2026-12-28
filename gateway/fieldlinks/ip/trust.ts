@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
+export function fingerprint(localId: string, key: string) {
+  return createHash("sha256").update(JSON.stringify([localId, key])).digest("hex");
+}
+
 export function credential(record: string) {
   let data;
   try {
@@ -11,7 +15,8 @@ export function credential(record: string) {
   const { localId, key } = data ?? {};
   if (typeof localId !== "string" || !localId || typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key))
     throw Error("Damaged rover file");
-  const identity = createHash("sha256").update(JSON.stringify([localId, key])).digest("hex");
+  const identity = fingerprint(localId, key);
+  if (data.fingerprint !== undefined && data.fingerprint !== identity) throw Error("Damaged rover file");
   return { localId, identity, psk: Buffer.from(key, "hex") };
 }
 

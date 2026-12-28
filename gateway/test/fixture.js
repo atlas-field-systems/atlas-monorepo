@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -15,8 +16,10 @@ export function launch(t, ...args) {
 export function launchFrom(t, address, ...args) {
   const child = spawn(process.execPath, args, {
     env: { ...process.env, ATLAS_IP_INTERFACE: address },
-    stdio: ["pipe", "pipe", "inherit"],
+    stdio: ["pipe", "pipe", "pipe"],
   });
+  let errors = "";
+  child.stderr.on("data", data => { errors += data; });
   const log = [];
   const lines = createInterface({ input: child.stdout });
   lines.on("line", line => log.push(JSON.parse(line)));
@@ -24,16 +27,17 @@ export function launchFrom(t, address, ...args) {
   t.after(async () => {
     child.kill();
     await closed;
+    assert.equal(errors, "", args[0] + " wrote to stderr: " + errors);
   });
   const output = lines[Symbol.asyncIterator]();
-  async function wait(event) {
+  async function wait(...events) {
     while (true) {
       const { value, done } = await output.next();
       if (done) break;
       const record = JSON.parse(value);
-      if (record.event === event) return record;
+      if (events.includes(record.event)) return record;
     }
-    throw Error(`Exited before ${event}`);
+    throw Error(`Exited before ${events}`);
   }
   return { child, wait, log, closed };
 }
@@ -43,7 +47,7 @@ export function issue(trust, file, localId) {
     "--trust", trust, "--id", localId, "--out", file], { encoding: "utf8" });
 }
 
-export async function field(t) {
+export async function field(t, { start = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "atlas-field-"));
   const data = join(dir, "core");
   const desks = [];
@@ -72,8 +76,12 @@ export async function field(t) {
     desks.push(client);
     return client;
   }
-  const gateway = launch(t, "dist/cli/index.js", "start", "--fieldlink", "ip",
-    "--core", core.url, "--ca", ca, "--name", "North", "--trust", trust);
-  await gateway.wait("listening");
-  return { data, gateway, desk, dir, file, trust };
+  async function startGateway(name = "North", registry = trust) {
+    const gateway = launch(t, "dist/cli/index.js", "start", "--fieldlink", "ip",
+      "--core", core.url, "--ca", ca, "--name", name, "--trust", registry);
+    await gateway.wait("listening");
+    return gateway;
+  }
+  const gateway = start ? await startGateway() : undefined;
+  return { data, gateway, desk, dir, file, trust, startGateway };
 }

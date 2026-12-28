@@ -6,13 +6,21 @@ import type { FieldlinkFactory, Gateway } from "@atlas-field-systems/gateway/sdk
 import { advertise, network } from "./discovery.js";
 import { tls, trustedRovers } from "./trust.js";
 
-function refuse(reason: string) {
+function refuse(reason: string, socket?: TLSSocket) {
   console.log(JSON.stringify({ event: "refused", at: new Date().toISOString(), reason }));
+  if (socket?.writable) socket.end(JSON.stringify({ refused: reason }) + "\n");
 }
 
 async function serve(socket: TLSSocket, localId: string, gateway: Gateway) {
-  const lines = createInterface({ input: socket })[Symbol.asyncIterator]();
-  const asset = JSON.parse((await lines.next()).value!);
+  const input = createInterface({ input: socket });
+  input.on("error", error => {
+    refuse(error.message);
+    input.close();
+  });
+  const lines = input[Symbol.asyncIterator]();
+  const first = await lines.next();
+  if (first.done) return refuse("Rover disconnected before its declaration");
+  const asset = JSON.parse(first.value);
   const assignment = await gateway.register(localId, asset);
   await gateway.contact(localId, "yes");
   socket.write(JSON.stringify(assignment) + "\n");
@@ -20,7 +28,6 @@ async function serve(socket: TLSSocket, localId: string, gateway: Gateway) {
 }
 
 const ip: FieldlinkFactory = ({ trust }) => {
-  const rovers = trustedRovers(trust);
   const active = new Set<string>();
   const identities = new WeakMap<TLSSocket, string>();
   return {
@@ -28,7 +35,7 @@ const ip: FieldlinkFactory = ({ trust }) => {
       const server = createServer({
         ...tls,
         pskCallback(socket, identity) {
-          const rover = rovers.get(identity);
+          const rover = trustedRovers(trust).get(identity);
           if (!rover) return null;
           identities.set(socket, rover.localId);
           return rover.psk;
@@ -36,14 +43,13 @@ const ip: FieldlinkFactory = ({ trust }) => {
       }, async socket => {
         const localId = identities.get(socket)!;
         if (active.has(localId)) {
-          const reason = "Local ID already connected";
-          refuse(reason);
-          socket.end(JSON.stringify({ refused: reason }) + "\n");
-          return;
+          return refuse("Local ID already connected", socket);
         }
         active.add(localId);
         try {
           await serve(socket, localId, gateway);
+        } catch (error) {
+          refuse(error instanceof Error ? error.message : String(error), socket);
         } finally {
           active.delete(localId);
         }

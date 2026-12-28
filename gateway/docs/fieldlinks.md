@@ -37,11 +37,13 @@ The Fieldlink recognizes returning Assets and gives each one a stable ID unique 
 
 ### One file per IP rover
 
-Before starting the Gateway, [make one file](../README.md#prepare-a-rover) for each local ID, such as `rover-1` through `rover-20`. The IP Fieldlink creates a random key, writes it with the ID to the rover file and adds the pair to the Gateway's private trust file. Copy only the rover file to that rover, keeping both files readable only by their owner.
+[Make one file](../README.md#prepare-a-rover) for each local ID, such as `rover-1` through `rover-20`. You can do this while the Gateway runs. The IP Fieldlink creates a random key, writes it with the ID to the rover file and adds the pair to the Gateway's private trust file. Copy only the rover file to that rover, keeping both files readable only by their owner.
 
-The rover asks for a Gateway by multicast on its local network. The reply tells it where to connect. Each end must then prove it has the same key in a TLS handshake before either sends Asset data. The handshake uses a fingerprint of the ID and key to select the right key. The IP Fieldlink keeps addresses and keys out of Core.
+The rover checks the file, then asks for a Gateway by multicast once a second on its local network. It tries the replies until it verifies its own Gateway. Each end must then prove it has the same key in a TLS handshake before either sends Asset data. The rover checks a fingerprint of the ID and key for copy errors. During the handshake the Gateway uses this fingerprint to look up the key in its current trust file. The IP Fieldlink keeps addresses and keys out of Core.
 
-One live rover can use each local ID. The file keeps that ID across changes of address or display name. Only the Gateway maps it to Core's Asset ID.
+A replacement file for the same ID takes effect on the next connection. It leaves the current connection alone. One live rover can use each local ID. The file keeps that ID across changes of address or display name. Only the Gateway maps it to Core's Asset ID.
+
+If a rover drops during registration or its declaration is refused, the IP Fieldlink logs why and closes only that connection. A connected rover receives the reason too.
 
 ## Fieldlink SDK
 

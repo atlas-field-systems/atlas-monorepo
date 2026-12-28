@@ -6,21 +6,32 @@ import type { AssetEnd, Declaration } from "@atlas-field-systems/gateway/sdk";
 import { discover } from "./discovery.js";
 import { credential, tls } from "./trust.js";
 
+async function authenticate(identity: string, psk: Buffer) {
+  for await (const address of discover()) {
+    const socket = connect({
+      ...address,
+      ...tls,
+      pskCallback: () => ({ identity, psk }),
+      // The PSK handshake authenticates the Gateway without a hostname or certificate.
+      checkServerIdentity: () => undefined,
+    });
+    try {
+      await once(socket, "secureConnect");
+      return socket;
+    } catch {
+      console.log(JSON.stringify({
+        event: "refused", at: new Date().toISOString(),
+        reason: "Could not verify Gateway with this rover file. Still looking.",
+      }));
+    }
+  }
+  throw Error("Discovery stopped");
+}
+
 export async function join(file: string | undefined, asset: Declaration): Promise<AssetEnd> {
   if (!file) throw Error("Rover file required");
   const { identity, psk } = credential(readFileSync(file, "utf8"));
-  const socket = connect({
-    ...await discover(),
-    ...tls,
-    pskCallback: () => ({ identity, psk }),
-    // The PSK handshake authenticates the Gateway without a hostname or certificate.
-    checkServerIdentity: () => undefined,
-  });
-  try {
-    await once(socket, "secureConnect");
-  } catch {
-    throw Error("Could not verify Gateway with this rover file");
-  }
+  const socket = await authenticate(identity, psk);
   const lines = createInterface({ input: socket })[Symbol.asyncIterator]();
   socket.write(JSON.stringify(asset) + "\n");
   const reply = JSON.parse((await lines.next()).value!);

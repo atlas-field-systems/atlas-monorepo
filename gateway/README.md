@@ -49,7 +49,9 @@ After building, run this command from the repository root. Omit the flags to ans
 node gateway/dist/cli/index.js rover-file --trust "$HOME/north.trust" --id rover-1 --out "$HOME/scout.rover"
 ```
 
-Keep `north.trust` on the Gateway. Transfer only `scout.rover` privately to Scout and keep its permissions at `0600`. For another rover, use the same trust file with a different ID and output path. The IP Fieldlink reads the trust file at startup.
+Keep `north.trust` on the Gateway. Transfer only `scout.rover` privately to Scout and keep its permissions at `0600`. You can add a rover while the Gateway runs. Use the same trust file with a different ID and output path.
+
+To replace a rover file, repeat the command with the same local ID and a fresh output path. Only the new file can join from then on. A rover already connected can finish its drive.
 
 With a local open Core running, start the Gateway and rover in separate terminals. Supply Core's HTTPS URL and public CA path in the first terminal.
 
@@ -58,4 +60,6 @@ node gateway/dist/cli/index.js start --name North --core "$CORE_URL" --ca "$CA_F
 node gateway/dist/rover/index.js --name Scout --file "$HOME/scout.rover"
 ```
 
-Scout discovers the Gateway on the local network, verifies it and reports four Positions one second apart. Both programs stay in the foreground until stopped. The exercise confines discovery to loopback with `ATLAS_IP_INTERFACE=127.0.0.1`.
+Scout logs `looking` and keeps asking until it finds a Gateway that verifies its file. You can start either program first. If another Gateway answers, Scout logs why it skipped that Gateway and keeps looking. A missing or damaged file stops Scout immediately.
+
+Once connected, Scout reports four Positions one second apart. Both programs stay in the foreground until stopped. The exercise confines discovery to loopback with `ATLAS_IP_INTERFACE=127.0.0.1`.
