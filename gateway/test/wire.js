@@ -25,7 +25,8 @@ TLSSocket.prototype.emit = function (event, ...args) {
               console.log(JSON.stringify({ event: "holding" }));
               break;
             case "release":
-              holdReceipts = false;
+            case "release without receipts":
+              holdReceipts = data.toString() === "release without receipts";
               for (const chunk of stream.held) emit.call(this, "data", chunk);
               delete stream.held;
               break;

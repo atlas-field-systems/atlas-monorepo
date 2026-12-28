@@ -23,11 +23,13 @@ export async function start(url: string, name: string, link: Fieldlink, instance
   const previous = instance ? readInstance(instance) : undefined;
   const client = await connectCore(url, name, previous, key);
   const dir = instance ?? temporaryStorage();
-  const reports = storage(client, dir);
+  let run = client.run;
+  let reports = storage(client, dir);
   const assets = new Map<string, {
     assignment: Assignment;
     availableCommands: Declaration["availableCommands"];
     buffer: ReturnType<typeof reports>;
+    unwatch: () => void;
   }>();
   let live = true;
   const connections = new Map<string, { sent?: string }>();
@@ -37,8 +39,8 @@ export async function start(url: string, name: string, link: Fieldlink, instance
 
   function remember(localId: string, assignment: Assignment, availableCommands: Declaration["availableCommands"]) {
     const buffer = reports(assignment.assetId);
-    assets.set(localId, { assignment, availableCommands, buffer });
-    client.watchAsset(assignment.assetId, () => deliver(localId));
+    const unwatch = client.watchAsset(assignment.assetId, () => deliver(localId));
+    assets.set(localId, { assignment, availableCommands, buffer, unwatch });
     return buffer;
   }
 
@@ -51,7 +53,7 @@ export async function start(url: string, name: string, link: Fieldlink, instance
 
   function deliver(localId: string) {
     if (!live) return;
-    const { assetId } = assets.get(localId)!.assignment;
+    const { assetId, run: assignedRun } = assets.get(localId)!.assignment;
     const delivery = client.delivery(assetId);
     if (!delivery) return;
     // Capture every order as it arrives, even while a previous handoff awaits Core.
@@ -60,7 +62,9 @@ export async function start(url: string, name: string, link: Fieldlink, instance
     pending.set(localId, previous.then(async () => {
       // Core records handoffs before delivery. Recover them after a restart or a lost reply.
       if (live && uncertain.has(assetId)) {
-        for (const event of await client.workHistory(assetId)) {
+        const history = await client.workHistory(assetId);
+        if (assignedRun !== client.run) return;
+        for (const event of history) {
           if (event.type === "handedOff") handed.add(event.taskId);
         }
         uncertain.delete(assetId);
@@ -117,6 +121,19 @@ export async function start(url: string, name: string, link: Fieldlink, instance
     live = status === "live";
     console.log(JSON.stringify({ event: live ? "online" : "offline" }));
     if (!live) return;
+    if (run !== client.run) {
+      link.reset();
+      for (const asset of assets.values()) asset.unwatch();
+      assets.clear();
+      connections.clear();
+      handed.clear();
+      uncertain.clear();
+      pending.clear();
+      run = client.run;
+      reports = storage(client, dir);
+      persist();
+      return;
+    }
     for (const [localId, { assignment, availableCommands, buffer }] of assets) {
       const { assetId } = assignment;
       const connected = connections.has(localId);
@@ -170,6 +187,7 @@ export async function start(url: string, name: string, link: Fieldlink, instance
       await notify({ type: "availability", requestId: randomUUID(), assetId: asset.assignment.assetId, availableCommands });
     },
     async contact(localId, status) {
+      if (!assets.has(localId)) return;
       connections.delete(localId);
       const { assetId } = assets.get(localId)!.assignment;
       await notify({ type: "contact", requestId: randomUUID(), assetId, status });

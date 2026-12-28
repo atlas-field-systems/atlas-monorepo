@@ -38,5 +38,5 @@ export async function saved(t, normal = false) {
     return reply.taskId;
   }
   const asset = (matches, id = "A1") => untilAsset(desk, id, matches);
-  return { ...f, desk, instance, key, issueKey, start, spawn, scout, command, asset };
+  return { ...f, openDesk: f.desk, desk, instance, key, issueKey, start, spawn, scout, command, asset };
 }

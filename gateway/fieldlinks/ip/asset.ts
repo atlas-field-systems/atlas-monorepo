@@ -46,9 +46,9 @@ export async function join(
       connection.send({ ...asset, fieldlinkPending });
       const { value: reply } = await connection.messages.next();
       if (reply && !reply.refused) {
-        if (previous && previous.assetId !== reply.assetId) {
+        if (previous && (previous.run !== reply.run || previous.assetId !== reply.assetId)) {
           for (const [id, report] of pending) {
-            if ("measurement" in report) continue;
+            if (previous.run === reply.run && "measurement" in report) continue;
             pending.delete(id);
             console.log(JSON.stringify({ event: "dropped", reportId: report.reportId, reason: "Previous Asset registration" }));
           }

@@ -23,6 +23,7 @@ async function serve(socket: TLSSocket, localId: string, gateway: Gateway) {
   await gateway.contact(localId, "yes");
   try {
     for await (const message of messages) {
+      if (socket.destroyed) break;
       if ("availableCommands" in message) await gateway.availability(localId, message.availableCommands);
       else if ("fieldlinkPending" in message) await gateway.backlog(localId, message.fieldlinkPending);
       else {
@@ -40,6 +41,9 @@ const ip: FieldlinkFactory = ({ trust }) => {
   const active = new Map<string, { socket: TLSSocket; done: Promise<void> }>();
   const identities = new WeakMap<TLSSocket, string>();
   return {
+    reset() {
+      for (const { socket } of active.values()) socket.destroy();
+    },
     send(localId, work) {
       const { socket } = active.get(localId)!;
       if (socket.writable) socket.write(JSON.stringify(work) + "\n");

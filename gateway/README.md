@@ -80,6 +80,8 @@ In an open Run the folder holds the Gateway ID. In a normal Run also supply `--k
 
 North saves the Run, rover assignments and reports awaiting a reply. On restart it forwards those reports and checks Core’s work history for Task handoffs. If you change the key, Scout gets a fresh registration. North discards reports saved for the old registration. Scout brings its unsent measurements, clears its old work and waits for new work.
 
+When a Run ends, both ends discard waiting reports. North joins the next Run automatically and asks each rover to register again with an empty queue.
+
 ## Give Scout work
 
 Use an Interface client to [queue Commands and request pause](../packages/atlas-client/README.md#queue-work-and-request-pause). Scout confirms the order and drives to each destination in two one-second steps. It reports the halfway point and the outcome. Home is its starting point. As a ground rover it reports a failure if asked to set altitude.

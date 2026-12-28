@@ -25,6 +25,7 @@ export interface Gateway {
 export type FieldlinkFactory = (options: Record<string, string>) => Fieldlink;
 
 export interface Fieldlink {
+  reset(): void;
   send(localId: string, work: Work): void;
   start(gateway: Gateway): Promise<void>;
 }
