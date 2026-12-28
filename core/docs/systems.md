@@ -14,6 +14,8 @@ All shared information goes through Core. A Gateway can serve many Assets. Gatew
 
 ### A rover's first Run
 
+The [software rover](../../gateway/README.md#repeat-the-route-and-send-work) can drive this route with a shared client acting for the operator. The browser steps below describe the Interface design.
+
 1. A software rover follows a preset route and reports Positions. Its Gateway registers it with Core and relays the reports.
 2. Core records each accepted change. Every connected Interface and Gateway sees the rover move.
 3. An operator opens a browser five minutes later. The live picture arrives immediately. Selecting the rover requests its earlier Positions from Core. Inspecting a point on the trail leaves the entire map live.
@@ -72,7 +74,7 @@ Certificates should never need the owner's attention.
 - Core always serves with it, hosted or local. The local Interface uses the same certificate, taken from the Core CLI.
 - When Core starts, the Core CLI remakes the certificate if the machine's addresses changed or it is close to expiry. A Core CLI command also remakes it. Devices trust the CA, not the certificate, so nothing needs trusting again.
 - The Interface CLI guides each browser device through trusting the CA once. A local HTTP address and QR code serve only the CA file. Install it, then open the Interface over HTTPS.
-- Copy the CA file to each Gateway machine once and point its configuration at the file. Plugins get the file from the Core CLI.
+- Supply the public CA file during Gateway setup. Each saved instance keeps a private copy. Plugins get the file from the Core CLI.
 - For hosted use, the owner points the Cloudflare Tunnel at Core. Browsers and hosted Gateways see Cloudflare's certificate and need no CA.
 
 ## Clocks
@@ -94,7 +96,7 @@ Report IDs serve only to match log entries. They never determine acceptance, ord
 | [Atlas Protocol](../../protocol/README.md) | Shared Asset meanings, behavior, units and limits |
 | [Atlas Core](../README.md) | Core, its CLI, Atlas API and this system design |
 | [Atlas client](../../packages/atlas-client/README.md) | Shared browser and Node client library |
-| [Atlas Gateway](../../gateway/README.md) | Gateway, its CLI, the Fieldlink SDK and the Fieldlinks maintained by Atlas |
+| [Atlas Gateway](../../gateway/README.md) | Gateway, its CLI, the software rover, the Fieldlink SDK and the Fieldlinks maintained by Atlas |
 | [Atlas Interface](../../interface/README.md) | Operator workspace and the local Interface CLI |
 | [Atlas Simulator](../../simulator/README.md) | External test scenarios and evaluation evidence |
 

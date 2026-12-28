@@ -15,3 +15,10 @@ await build({
   bundle: true,
   outfile: "dist/package/atlas-gateway.mjs",
 });
+await build({
+  entryPoints: ["dist/rover/index.js"],
+  platform: "node",
+  format: "esm",
+  bundle: true,
+  outfile: "dist/atlas-rover.mjs",
+});

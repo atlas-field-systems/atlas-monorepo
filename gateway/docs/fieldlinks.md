@@ -25,7 +25,7 @@ Both ends preserve [Atlas Protocol](../../protocol/README.md) meanings. Only the
 
 A new Command, Report or Setting normally passes through the Gateway unchanged. A Fieldlink may need to update its encoding. For native formats it converts altitude to [standard units](../../protocol/README.md#units-and-coordinates) before forwarding. Any device-specific adapter belongs in Asset software, outside Atlas.
 
-For example, the Gateway hands over the whole wanted Task queue. IP might send it in full. A radio might send only changes and rebuild the complete queue at the Asset end.
+For example, the Gateway hands over the whole wanted Task queue. IP sends it in full. A radio might send only changes and rebuild the complete queue at the Asset end.
 
 In the other direction, the Asset sets its reporting rate. Its responsibility for delivery ends when its local Fieldlink accepts a report, even while disconnected. When contact returns, the Fieldlink forwards the newest reports first, fills earlier gaps and signals when it has caught up for each Asset. On receipt, the Gateway [takes over delivery to Core](gateway.md#when-the-connection-to-core-drops). The Asset's own log is separate from delivery storage.
 
@@ -57,7 +57,7 @@ The IP Asset end keeps its last assignment in a private file beside the rover fi
 
 ## Fieldlink SDK
 
-A package exports a function that takes its own options and returns a [Fieldlink](../sdk/index.ts). Its `start` method receives the Gateway's registration, contact, availability and report callbacks. Registration returns the Run, Asset ID and last Observation thread number. If Core is unavailable, the Gateway can reuse a returning rover’s assignment. For a new rover it returns no assignment yet, so the IP Fieldlink tries again. A rejected declaration still stops the rover and gives a reason. The Asset end exposes that assignment and a stream of work. The Fieldlink tells the Gateway when an Asset has a backlog and when it clears. The Gateway’s report callback finishes once the report is safely on disk. It accepts availability changes, measurements, confirmed queues and Task updates. The Gateway calls `send` with the complete queue, cancellations and requested settings on each change and each connection. On return, the Gateway sends the new available Commands to Core and keeps the original description.
+A package exports a function that takes its own options and returns a [Fieldlink](../sdk/index.ts). Its `start` method receives the Gateway's registration, contact, availability and report callbacks. Registration returns the Run, Asset ID and last Observation thread number. If Core is unavailable, the Gateway can reuse a returning rover’s assignment. For a new rover it returns no assignment yet, so the IP Fieldlink tries again. A rejected declaration still stops the rover and gives a reason. The Asset end exposes that assignment and a stream of work. The Fieldlink tells the Gateway when an Asset has a backlog and when it clears. The Gateway’s report callback finishes once the report is safely on disk. The report callback accepts measurements, files, confirmed queues and Task updates. Report availability changes separately. The Gateway calls `send` with the complete queue, cancellations and requested settings on each change and each connection. On return, the Gateway sends the new available Commands to Core and keeps the original description.
 
 On a new connection the rover includes its previous assignment if it has one. When a Run changes, the Gateway calls `reset()` so the Fieldlink gets fresh declarations and discards pending deliveries from the closed Run.
 
@@ -81,7 +81,7 @@ Supply file content as a `Uint8Array`. The IP link sends one chunk per round tri
 
 The IP Asset end can convert a local fix with `fromLocalFix`. Supply the base elevation in metres above sea level (EGM96). A reading 250 cm above a 120 m base becomes 122.5 m in Core. The rover needs no Atlas version.
 
-The full TypeScript SDK tests both ends of a Fieldlink and defines the information the Gateway and Fieldlink exchange for [registration, work and reports](gateway.md#how-a-rover-appears-in-atlas). The Gateway adds its own ID for Core. Local addresses stay on the link and in the Gateway.
+The TypeScript SDK defines the information the Gateway and Fieldlink exchange for [registration, work and reports](gateway.md#how-a-rover-appears-in-atlas). Core identifies the Gateway by its connection. Local addresses stay on the link and in the Gateway.
 
 | Direction | Complete information exchanged |
 | --- | --- |
@@ -98,7 +98,7 @@ The Gateway does not automatically forward its full picture to Assets. How Asset
 
 Each Fieldlink is an independent package with both ends developed and tested together. Atlas keeps the bundled IP reference implementation in `fieldlinks/ip/` and plans `fieldlinks/lora/` and `fieldlinks/frlc/` later.
 
-Third parties can build and distribute packages from their own repos. All Fieldlinks use the same SDK and load the same way.
+Third parties can build and distribute packages from their own repos. The bundled IP Fieldlink and installed packages use the same SDK.
 
 ## Write a Fieldlink
 

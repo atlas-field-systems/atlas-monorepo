@@ -4,7 +4,7 @@ Each [Gateway instance](cli.md) uses the shared Atlas client library to connect 
 
 ## The shared picture
 
-In a normal Run, Core authenticates the Gateway by API key and assigns it a Gateway ID. The Gateway includes that ID in its requests to Core. The rover never needs it. Core trusts the Gateway to register Assets.
+In a normal Run, Core authenticates the Gateway by API key and assigns it a Gateway ID. Core identifies the Gateway from its authenticated connection. The rover never needs it. Core trusts the Gateway to register Assets.
 
 Core owns shared state. On each connection, Core sends the complete picture the client is allowed to see. It then sends changes in batches, with each changed record in full.
 
@@ -12,7 +12,7 @@ The shared client connects, reconnects, validates data and sends requests. It ca
 
 Every Gateway sees the full live operation, including all Gateways, their Assets, reports, Tasks, queues, Observations, shared map features, file details and Plugin Job status.
 
-The Gateway can request any shared operational data from Core. It fetches active Run history, file contents, map tiles, terrain and detailed Plugin Job results on demand. Core excludes operator identities and administrative data from the initial picture, changes and replies.
+The Gateway can request any shared operational data from Core. The shared client offers active Run history, file contents, map tiles, terrain and detailed Plugin Job results on demand. Core excludes operator identities and administrative data from the initial picture, changes and replies.
 
 Gateways need no direct connection to one another or to Interfaces. Every Gateway sees a Task for rover `A7`, but only the Gateway that registered the rover acts on it.
 
@@ -37,7 +37,7 @@ The rover owns its actual queue. Only it can confirm that work was queued or sta
 
 ### Cancelling a Task
 
-A pending Task may already be on its way. The Gateway records each handoff with Core before giving the Task to the Fieldlink. It remembers those IDs for the life of the temporary Gateway. The last known handoff determines who can confirm cancellation.
+A pending Task may already be on its way. The Gateway records each handoff with Core before giving the Task to the Fieldlink. It remembers those IDs while running and checks Core’s work history on return. The last known handoff determines who can confirm cancellation.
 
 | Where the Task reached | Who confirms |
 | --- | --- |
@@ -69,9 +69,9 @@ A Gateway started before Core retries every second. Once connected, the shared c
 
 Before acknowledging a report to the Fieldlink, the Gateway writes and flushes a private JSON file, then renames it into place. Each file records the Run, Gateway ID, Asset ID, receipt time and original report. The temporary Gateway keeps these files in its own system temporary directory and removes it when stopped. The Gateway deletes each file after Core accepts the report. If the client rejects a reading or Core refuses it, the Gateway logs the report ID, source and reason, drops that report and continues.
 
-On reconnect, the client refreshes its cache from Core. The Gateway [sends current work](#when-a-rover-returns) to connected Assets. It sends the newest reports first, then fills gaps in the same Run. Core keeps measurement and receipt times, tracks catch-up per Asset and adds late reports to history without moving live state backwards.
+On reconnect, the client refreshes its cache from Core. It sends the newest reports first, then fills gaps in the same Run. Core keeps measurement and receipt times, tracks catch-up per Asset and adds late reports to history without moving live state backwards.
 
-The Gateway also refreshes each connected rover’s available Commands and sends the full wanted queue, outstanding cancellations and requested settings again. If a handoff reply was lost, it checks Core’s work history before deciding who can confirm a cancellation.
+The Gateway refreshes each connected rover’s available Commands and [sends current work](#when-a-rover-returns) again. If a handoff reply was lost, it checks Core’s work history before deciding who can confirm a cancellation.
 
 An unanswered report stays in storage. Core may have accepted it just before the connection broke, so a retry can appear twice. Report IDs are for tracing only. For equal event times the Gateway keeps the original order because Core keeps the last arrival.
 

@@ -20,10 +20,11 @@ The Gateway runs on Debian and Ubuntu. It ships with both ends of the TypeScript
 
 Start with the [Atlas blueprint](../core/docs/systems.md) for how the systems work together.
 
-| Planned folder within Gateway | Responsibility |
+| Folder within Gateway | Responsibility |
 | --- | --- |
 | `src/` | [Register Assets, relay work and reports, and manage the Gateway](docs/gateway.md) |
 | `cli/` | [Install, configure, run and update Gateways locally](docs/cli.md) |
+| `rover/` | Run Scout with the IP Asset end |
 | `sdk/` | [Define and test what the Gateway exchanges with a Fieldlink](docs/fieldlinks.md#fieldlink-sdk) |
 | `fieldlinks/` | [Keep both ends of each Atlas-maintained Fieldlink together](docs/fieldlinks.md#one-project-per-fieldlink) |
 
@@ -53,6 +54,12 @@ In `switch.json`, Scout moves from North to South and back. Each switch starts a
 
 Surveyor sends all five Observation location forms in `sightings.json`. In `file.json`, compare the matching file hashes, the Asset credit and the Positions recorded during the transfer.
 
+## Check a routed connection
+
+After the [build](docs/cli.md#pack-the-command), run `bash gateway/test/routed.sh` from the repository root on Linux with user namespaces, util-linux, iproute2, procps and OpenSSL. It packs and installs the CLI offline. Core and the signed-in desk share one network. North and Scout share another. A third namespace routes between them.
+
+The check verifies certificate and key refusal, registers Scout, sends a move, cuts forwarding and compares Core’s recovered trail with Scout’s measurements. It restarts North and checks both IDs and the Task outcome. Exiting removes the networks and temporary installation.
+
 ## Install and set up
 
 On Debian or Ubuntu use Node 24.5 or newer with npm. Install the packed file in a user-owned prefix. Use the same account for each command.
@@ -80,12 +87,17 @@ atlas-gateway rover-file North --id rover-1 --out scout.rover
 atlas-gateway start North
 atlas-gateway logs North
 atlas-gateway logs North --json
-atlas-gateway stop North
 ```
 
 Keep `north.trust` on the Gateway. Transfer only `scout.rover` privately to Scout and keep its permissions at `0600`. Use a distinct ID and path for each additional rover. Repeat an ID with a fresh path to replace its file. Only the new file can join from then on. A connected rover can finish its drive.
 
-To try Scout from a built checkout, run `node gateway/dist/rover/index.js --name Scout --file scout.rover` while North runs. Scout keeps asking until a Gateway verifies its file. A missing or damaged file stops Scout immediately. Scout reports four Positions one second apart unless given work.
+The [build](docs/cli.md#pack-the-command) also produces `gateway/dist/atlas-rover.mjs`. Copy that one program to Scout’s computer. With Node 24.5 or newer and the private rover file on the same local network as North, run
+
+```sh
+node atlas-rover.mjs --name Scout --file scout.rover
+```
+
+Scout keeps asking until a Gateway verifies its file. A missing or damaged file stops Scout immediately. Scout reports four Positions one second apart unless given work. Stop Scout with Ctrl+C and North with `atlas-gateway stop North`.
 
 For a temporary open Run, keep the Gateway in the foreground and press Ctrl+C to stop it.
 

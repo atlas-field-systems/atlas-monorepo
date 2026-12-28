@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { field, launch, untilAsset } from "./fixture.js";
 import { move } from "./work.js";
 
-export async function saved(t, normal = false) {
-  const f = await field(t, { start: false, normal });
+export async function saved(t, normal = false, options = {}) {
+  const f = await field(t, { start: false, normal, ...options });
   const desk = await f.desk("east");
   const instance = join(f.dir, "instance");
   const keyFile = join(f.dir, "key");

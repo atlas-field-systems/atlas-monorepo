@@ -16,7 +16,11 @@ export function launch(t, ...args) {
 }
 
 export function launchFrom(t, address, ...args) {
-  const child = spawn(process.execPath, args, {
+  return launchProgram(t, address, process.execPath, ...args);
+}
+
+export function launchProgram(t, address, command, ...args) {
+  const child = spawn(command, args, {
     env: { ...process.env, ATLAS_IP_INTERFACE: address, TMPDIR: programs.get(t).dir },
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -44,12 +48,13 @@ export function launchFrom(t, address, ...args) {
   return { child, wait, log, closed };
 }
 
-export function issue(trust, file, localId) {
-  return execFileSync(process.execPath, ["dist/cli/index.js", "rover-file",
+export function issue(trust, file, localId, cli) {
+  const [program, ...args] = cli ? [cli] : [process.execPath, "dist/cli/index.js"];
+  return execFileSync(program, [...args, "rover-file",
     "--trust", trust, "--id", localId, "--out", file], { encoding: "utf8" });
 }
 
-export async function field(t, { start = true, normal = false } = {}) {
+export async function field(t, { start = true, normal = false, network, cli } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "atlas-field-"));
   const data = join(dir, "core");
   const desks = [];
@@ -65,12 +70,12 @@ export async function field(t, { start = true, normal = false } = {}) {
   });
   const trust = join(dir, "north");
   const file = join(dir, "rover");
-  issue(trust, join(dir, "original"), "rover-1");
+  issue(trust, join(dir, "original"), "rover-1", cli);
   copyFileSync(join(dir, "original"), file);
   mkdirSync(data);
   execFileSync("openssl", [
     "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
-    "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
+    "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1" + (network ? ",IP:" + network : ""),
     "-keyout", "key", "-out", "cert",
   ], { cwd: data, stdio: "ignore" });
   const ca = join(data, "cert");
@@ -78,7 +83,7 @@ export async function field(t, { start = true, normal = false } = {}) {
   setDefaultCACertificates([cert]);
   const initialAdmin = { username: "chief", password: "private-password" };
   const options = { data, cert, key: readFileSync(join(data, "key")),
-    ...normal && { mode: "normal", initialAdmin } };
+    ...normal && { mode: "normal", initialAdmin, listenOnNetwork: !!network } };
   core = await startCore(options);
   const url = core.url;
   async function stopCore() {

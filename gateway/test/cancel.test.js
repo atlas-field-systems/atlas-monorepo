@@ -33,12 +33,19 @@ test("After handoff a running Task stays requested until Scout confirms cancella
   assert.ok(handoff.receivedAt <= frame.at);
   rover.child.stdin.write("step");
   await asset(a => a.running?.reason);
+  const inspect = async () => {
+    const { inspection } = await east.request({ type: "inspectRun", requestId: crypto.randomUUID() });
+    assert.equal(inspection.run, east.run);
+    return inspection.unfinished;
+  };
+  assert.deepEqual(await inspect(), [east.task(id)]);
   rover.child.stdin.write("hold");
   await rover.wait("holding");
   await send("cancel", { taskId: id });
   await rover.wait(row => row.frame?.cancellations?.includes(id));
   assert.equal(east.task(id).execution.state, "running");
   assert.equal(east.task(id).execution.cancelRequested, true);
+  assert.deepEqual(await inspect(), [east.task(id)]);
   assert.ok(!wire("gateway").some(r => r.update?.state === "cancelled"));
   await evidence("requested");
   rover.child.stdin.write("release");
@@ -46,6 +53,7 @@ test("After handoff a running Task stays requested until Scout confirms cancella
   assert.equal(result.cancellation.confirmedBy, "A1");
   await asset(a => !a.queue.taskIds.length);
   assert.ok(wire("gateway").some(r => r.update?.taskId === id && r.update.state === "cancelled"));
+  assert.deepEqual(await inspect(), []);
   await evidence("after-handoff");
 });
 

@@ -135,7 +135,7 @@ The [work checks](test/work.test.js) compare live watches, new clients and HTTPS
 
 For a normal Run pass `mode: "normal"` to `startCore`. The first normal start also requires `initialAdmin: { username, password }` from trusted local setup. Supply it once. SQLite stores lowercase usernames, roles and independently salted scrypt hashes. Repeating startup cannot reset or recreate an account. Local Admin recovery belongs to the CLI.
 
-Core still listens on loopback. Omitting the mode starts an open Run for local tests. Each new `Started` entry records the mode and Core refuses a different mode until Run end. Earlier logs without a mode are open. Open Interfaces retain device attribution and Run administration. Only signed-in users can change accounts. Normal Runs require each Gateway to supply its own key.
+Core listens on loopback by default. A normal Run can listen on the network with `listenOnNetwork: true`. Omitting the mode starts an open Run for local tests. Each new `Started` entry records the mode and Core refuses a different mode until Run end. Earlier logs without a mode are open. Open Interfaces retain device attribution and Run administration. Only signed-in users can change accounts. Normal Runs require each Gateway to supply its own key.
 
 [API version 1](../packages/atlas-api/api.json) adds the following [client flow](../packages/atlas-client/README.md#sign-in-to-a-normal-run).
 
