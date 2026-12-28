@@ -63,7 +63,7 @@ On a new connection the rover includes its previous assignment if it has one. Wh
 
 ### Check both ends
 
-Run `node --test test/fieldlink.test.js` from the built Gateway folder to check IP without starting Core or a Gateway. The [shared check](../sdk/check.ts) takes the Fieldlink module, its local options and a function that connects its Asset end. It supplies a declaration and exercises the real transport through registration, work, cancellation, reports, disconnection, recovery and a change of Run. The check advances on callbacks and received work.
+Run `node --test test/fieldlink.test.js` from the built Gateway folder to check IP without starting Core or a Gateway. The [shared check](../sdk/check.ts) takes the Fieldlink module, its local options, a function that connects its Asset end and sample setting edits. It supplies a declaration and exercises the real transport through registration, work, cancellation, reports, disconnection, recovery and a change of Run. Each wait names the missing event and times out after six seconds.
 
 ### Sightings and files
 
@@ -116,8 +116,8 @@ Start with [index.js](../../examples/fieldlink-cable/index.js). Keep the exports
 
 1. Export a unique `type` and an `options` array. Each option has a flag name and prompt label. Mark paths with `path: true` so setup saves an absolute path.
 2. The default function takes those options and returns the [Gateway end](../sdk/index.ts). Start the connection in `start`, report health changes, and close connections on `reset` so Assets register again. Release the listener and timers on `stop`. Only put remotely editable values in `settings`. Validate edits before changing the value.
-3. Connect the Asset end with a declaration. Pass the local ID and previous assignment on registration. Deliver the entire work order to the Asset. Keep each report until the Gateway has saved it, replay the latest values first, and clear catch-up once the receipts arrive.
-4. In [check.js](../../examples/fieldlink-cable/check.js), supply your module, local options and a function that joins the Asset. Re-run the same check against the copy.
+3. Connect the Asset end with a declaration. Pass the local ID and previous assignment on registration. Retry when no assignment is ready. Deliver the entire work order to the Asset. Keep each report until the Gateway has saved it, replay the latest values first, and clear catch-up once the receipts arrive.
+4. In [check.js](../../examples/fieldlink-cable/check.js), supply your module, local options and a function that joins the Asset. Use its abort signal to end retries when the check finishes. For each setting, give a valid change and an invalid value. The author knows the allowed range.
 
 To drive the example, use an open Core with its address in `CORE_URL` and local CA in `CA_FILE`. Give this instance its own private directory.
 

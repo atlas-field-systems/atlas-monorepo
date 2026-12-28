@@ -46,6 +46,7 @@ function transmit(send: (message: unknown) => void, frame: Frame, chunkSize: num
 
 export async function join(
   file: string | undefined, asset: Declaration, reassigned?: (next: Assignment) => void,
+  { signal, retryMs = 1000 }: { signal?: AbortSignal; retryMs?: number } = {},
 ): Promise<AssetEnd> {
   if (!file) throw Error("Rover file required");
   const { identity, psk } = credential(readFileSync(file, "utf8"));
@@ -56,6 +57,7 @@ export async function join(
   const pending = new Map<number, Frame>();
   async function open(previous?: Assignment, starting = false) {
     while (true) {
+      signal?.throwIfAborted();
       const connection = channel(await authenticate(identity, psk));
       const fieldlinkPending = pending.size > 0;
       connection.send({ ...asset, fieldlinkPending, previous });
@@ -84,7 +86,7 @@ export async function join(
       }
       connection.close();
       if (value && (starting || reply.refused !== "Local ID already connected")) throw Error(reply.refused);
-      await delay(1000);
+      await delay(retryMs);
     }
   }
   let session = await open(saved, true);
@@ -104,6 +106,7 @@ export async function join(
               session.send({ fieldlinkPending: false });
           } else yield message;
         }
+        if (signal?.aborted) return;
         session = await open(session.assignment);
       }
     })(),

@@ -18,7 +18,8 @@ function check(t, change = link => link) {
   const record = JSON.stringify({ localId: "scout", key: randomBytes(32).toString("hex") });
   for (const path of [trust, file]) writeFileSync(path, record, { mode: 0o600 });
   return checkFieldlink({ ...ip, default: options => change(ip.default(options)) },
-    { trust }, asset => connect(file, asset));
+    { trust }, (asset, signal) => connect(file, asset, undefined, { signal, retryMs: 0 }),
+    { chunkSize: { valid: 8, invalid: 0 } });
 }
 
 test("Both IP ends pass the shared Fieldlink check", t => check(t));
@@ -51,4 +52,17 @@ test("The shared check identifies a premature end to catch-up", async t => {
       } });
     },
   })), /catch-up too early/);
+});
+
+test("The shared check requires remote edits to take effect", async t => {
+  await assert.rejects(check(t, link => ({ ...link, edit() {} })), /Ignored edit to chunkSize/);
+});
+
+test("The shared check rejects confirmation before the report is saved", async t => {
+  await assert.rejects(check(t, link => ({
+    ...link,
+    start(gateway) {
+      return link.start({ ...gateway, async report(id, report) { void gateway.report(id, report); } });
+    },
+  })), /confirmed before/);
 });

@@ -125,7 +125,7 @@ function newestFirst(pending) {
   return [...latest.values()].map(x => x.entry).concat(older);
 }
 
-export async function connect(folder, asset) {
+export async function connect(folder, asset, signal) {
   const pending = new Map();
   let sequence = 0;
   let highest = 0;
@@ -133,6 +133,7 @@ export async function connect(folder, asset) {
 
   async function open() {
     while (true) {
+      signal?.throwIfAborted();
       const socket = dial(address(folder));
       try {
         await once(socket, "connect");
@@ -182,6 +183,7 @@ export async function connect(folder, asset) {
             if (catchingUp.delete(frame.receipt) && !catchingUp.size) session.send({ pending: false });
           }
         }
+        if (signal?.aborted) return;
         await open();
       }
     })(),
