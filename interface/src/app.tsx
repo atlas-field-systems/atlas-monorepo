@@ -1,5 +1,5 @@
 import { Activity as Pulse, Box, Eye, Layers as Stack, List, MapPin, Maximize, Minus, Navigation2, Plus, Radar, RadioTower } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Bar } from "./bar";
 import { useAsset } from "./core";
 import { meters, place, useZone } from "./format";
@@ -16,7 +16,7 @@ import { Layers } from "./panels/layers";
 import { Observations, Tracks } from "./panels/observations";
 import { SendTask } from "./send";
 import { Timeline } from "./timeline";
-import { menuOn, panelNames, useUi, type Panel } from "./ui";
+import { menuOn, panelNames, useUi, usualWidth, type Panel } from "./ui";
 
 const icons: Record<Panel, typeof List> = {
   assets: List, observations: Eye, tracks: Radar, features: MapPin, activity: Pulse, gateways: RadioTower, layers: Stack,
@@ -24,6 +24,19 @@ const icons: Record<Panel, typeof List> = {
 const menus: Record<Panel, () => ReactNode> = {
   assets: Assets, observations: Observations, tracks: Tracks, features: Features, activity: Activity, gateways: Gateways, layers: Layers,
 };
+
+/** The sidebar's right edge. Drag it, or double-click it to go back to the usual width. */
+function Edge() {
+  const width = useUi(u => u.width);
+  const size = (width: number) => useUi.setState({ width: Math.round(Math.min(innerWidth / 2, Math.max(240, width))) });
+  return (
+    <div className="edge" role="separator" aria-orientation="vertical" aria-label="Sidebar width" aria-valuenow={width} tabIndex={0} title="Drag to resize"
+      onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)}
+      onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) size(e.clientX - e.currentTarget.parentElement!.getBoundingClientRect().left + 3); }}
+      onDoubleClick={() => size(usualWidth)}
+      onKeyDown={e => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") size(width + (e.key === "ArrowLeft" ? -20 : 20)); }} />
+  );
+}
 
 /** One menu at a time. Opening something in it slides over the list, in the same space. */
 function Sidebar({ view }: { view: MapView }) {
@@ -43,6 +56,7 @@ function Sidebar({ view }: { view: MapView }) {
         <div className="pane" key={shown} inert={open}>{Menu && <Menu />}</div>
         <div className="pane" inert={!open}>{item && <Details key={item.type + item.id} item={item} view={view} />}</div>
       </div>
+      <Edge />
     </aside>
   );
 }
@@ -117,7 +131,7 @@ export function App() {
   }, []);
 
   return (
-    <div className="app" data-panel={!!panel} data-timeline={!!asset}>
+    <div className="app" data-panel={!!panel} data-timeline={!!asset} style={{ "--sidebar": ui.width + "px" } as CSSProperties}>
       <Bar />
       <main>
         <div className="map" ref={container} />

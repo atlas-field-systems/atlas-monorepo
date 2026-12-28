@@ -23,6 +23,8 @@ type Ui = {
   panel?: Panel; selected?: Selected; at?: number; follow?: string;
   /** The sidebar shows the selection instead of the menu's list. */
   open: boolean;
+  /** How wide the sidebar is, in pixels. */
+  width: number;
   draft?: Point & { assetId: string }; picking?: string;
   menu?: Point & { x: number; y: number }; palette: boolean;
   /** Only Observations seen in this stretch of time show. An open end means the start of the Run, or now. */
@@ -34,11 +36,13 @@ type Ui = {
   tell(notice: Omit<Notice, "id">): void;
   dismiss(id: number): void;
 };
+export const usualWidth = 280;
 let notice = 0;
 const saved = JSON.parse(localStorage.getItem("atlas-view") ?? "{}");
 export const useUi = create<Ui>((set, get) => ({
   panel: "assets",
   open: false,
+  width: usualWidth,
   palette: false,
   notices: [],
   seen: {},
@@ -65,4 +69,4 @@ export const useUi = create<Ui>((set, get) => ({
   },
   dismiss: id => set(({ notices }) => ({ notices: notices.filter(n => n.id !== id) })),
 }));
-useUi.subscribe(({ panel, layers }) => localStorage.setItem("atlas-view", JSON.stringify({ panel: panel ?? null, layers })));
+useUi.subscribe(({ panel, layers, width }) => localStorage.setItem("atlas-view", JSON.stringify({ panel: panel ?? null, layers, width })));

@@ -13,7 +13,7 @@ What the owner likes and dislikes, learned page by page. Read it before you buil
 
 ## Menus
 
-- Every menu opens on the left, in the sidebar. Never open a second panel on the right.
+- Every menu opens on the left, in the sidebar. Never open a second panel on the right. Dragging the sidebar's edge changes its width.
 - Opening an item slides it over the list it came from, in the same space.
 - Clicking something on the map opens its details. Clicking a line in Activity only highlights it.
 - Show items as tabs that carry information, like T3 Code's thread tabs. No thin one-line rows.
@@ -22,10 +22,10 @@ What the owner likes and dislikes, learned page by page. Read it before you buil
 
 ## Map
 
-- One symbol per real thing. The sightings behind a Track show once you select the Track, one of them or the Asset that made them.
+- One symbol per real thing. Selecting a Track shows every report it was built from. Its sightings also show when you select one of them or the Asset that made them.
 - Never fade old things on the map. Lists show their age, and a time filter hides them.
 - Strong color means friend or foe. Drawn areas are a little quieter.
-- Draw what the sensor really knows. A camera's direction is a cone through the air, and the ground it lands on is where the thing is.
+- Draw what the sensor really knows. A camera's direction is a four-sided beam through the air, and the box where it meets the ground is where the thing is.
 - A 3D shape keeps its shape at every zoom and reaches the ground.
 
 ## Commands

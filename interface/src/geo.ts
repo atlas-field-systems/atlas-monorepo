@@ -27,6 +27,14 @@ export function areaOf([outer, ...holes]: readonly Coordinates[]) {
   const ring = (points: Coordinates) => Math.abs(points.slice(1).reduce((sum, [x, y], i) => sum + points[i][0] * y - x * points[i][1], 0) / 2) * M * east(outer[0][1]);
   return holes.reduce((sum, hole) => sum - ring(hole), ring(outer));
 }
+export function inside({ latitude, longitude }: Point, rings: readonly Coordinates[]) {
+  let odd = false;
+  for (const ring of rings) ring.slice(1).forEach(([x, y], i) => {
+    const [fromX, fromY] = ring[i];
+    if (y > latitude !== fromY > latitude && longitude < fromX + ((x - fromX) * (latitude - fromY)) / (y - fromY)) odd = !odd;
+  });
+  return odd;
+}
 /** The middle of a shape's outline, for centering the map on it. */
 export function middleOf(geometry: { type: "Point"; coordinates: readonly number[] } | { type: "LineString"; coordinates: Coordinates } | { type: "Polygon"; coordinates: readonly Coordinates[] }): Point {
   if (geometry.type === "Point") return point(geometry.coordinates);

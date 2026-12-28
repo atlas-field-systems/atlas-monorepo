@@ -2,15 +2,15 @@ import { ChevronLeft, Crosshair, LocateFixed } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { desk, report, useAsset, useEvents, useMotion, useNow, usePicture, useTrails, type Asset, type Task } from "../core";
 import { describe } from "../describe";
-import { age, clock, degrees, distance, meters, place, speed } from "../format";
+import { age, clock, degrees, distance, meters, place, speed, whole } from "../format";
 import { areaOf, lengthOf, metres, middleOf } from "../geo";
 import { fixAt, type MapView } from "../map";
-import { coneOf } from "../map/cone";
+import { beamOf } from "../map/beam";
 import { assetSymbol, sightingSymbol, symbolUrl } from "../map/symbols";
 import { useHeights } from "../map/tiles";
-import { useSeen } from "../seen";
+import { openReports, useReports, useSeen } from "../seen";
 import { battery, doing, taskName, typeName } from "../state";
-import { idOf, sensorName, size, spotOf, titleOf } from "../sightings";
+import { idOf, sensorName, size, spotOf, timeOf as seenAt, titleOf } from "../sightings";
 import { useTracks } from "../tracks";
 import { menuOn, panelNames, useUi, type Selected } from "../ui";
 import { appliedPause, ask, assetOf, jobsOf, timeOf, type Job } from "../work";
@@ -255,17 +255,13 @@ function AssetDetails({ asset, view }: { asset: Asset; view: MapView }) {
 function SightingDetails({ id, view }: { id: string; view: MapView }) {
   const latest = usePicture(p => p.sightings.find(s => idOf(s) === id));
   const sighting = useSeen(seen => seen.find(s => idOf(s) === id)) ?? latest;
-  useHeights(); // A cone needs the ground under it.
-  const cone = sighting && coneOf(sighting);
+  useHeights(); // A beam needs the ground under it.
+  const beam = sighting && beamOf(sighting);
   const source = useAsset(sighting?.measurement.sourceId);
   const names = useNames();
   const now = useNow();
-  const [count, setCount] = useState<{ count: number; first: number }>();
-  const observedAt = sighting?.measurement.observedAt;
-  useEffect(() => {
-    const [sourceId, thread] = id.split(".");
-    desk.sightings(sourceId, Number(thread)).then(all => setCount({ count: all.length, first: Date.parse(all[0].measurement.observedAt) }), () => {});
-  }, [id, observedAt]);
+  const reports = useReports(all => all[id]);
+  useEffect(() => { if (latest) openReports(latest); }, [id, !latest]);
   if (!sighting) return null;
   const { sourceId, classification, location, confidence, sensor, velocity, note } = sighting.measurement;
   const spot = spotOf(location);
@@ -276,10 +272,10 @@ function SightingDetails({ id, view }: { id: string; view: MapView }) {
     ["Sensor", sensorName[sensor]],
     ["Confidence", confidence !== undefined && Math.round(confidence * 100) + "%"],
     ["Bearing", "bearing" in location && `${degrees(location.bearing)} ± ${location.uncertainty.bearingError}°`],
-    ["Elevation", cone && `${Math.abs(cone.tilt)}° ${cone.tilt < 0 ? "down" : "up"} ± ${"bearingError" in location.uncertainty && location.uncertainty.bearingError}°`],
-    ["Meets ground", cone && cone.landing.length > 0 && distance(cone.reach) + " away"],
-    ["Ground area", cone && cone.landing.length > 0 && size(areaOf([cone.landing]))],
-    ["Reach", !cone && location.form === "bearing" && "Up to " + distance(location.maxRange)],
+    ["Elevation", beam && `${Math.abs(beam.tilt)}° ${beam.tilt < 0 ? "down" : "up"} ± ${beam.tiltError}°`],
+    ["Meets ground", beam && beam.landing.length > 0 && distance(beam.reach) + " away"],
+    ["Ground area", beam && beam.landing.length > 0 && size(areaOf([beam.landing]))],
+    ["Reach", !beam && location.form === "bearing" && "Up to " + distance(location.maxRange)],
     ["Distance", "distance" in location && `${distance(location.distance)} ± ${location.uncertainty.distanceError} m`],
     ["Area", location.form === "area" && size(areaOf(location.geometry.coordinates))],
     ["Edge", location.form === "area" && `± ${location.uncertainty.boundaryError} m`],
@@ -289,9 +285,9 @@ function SightingDetails({ id, view }: { id: string; view: MapView }) {
     ["Speed", velocity && speed(Math.hypot(velocity.east, velocity.north))],
     ["Heading", velocity && degrees((Math.atan2(velocity.east, velocity.north) * 180) / Math.PI + 360)],
     ["Climb", velocity?.up !== undefined && speed(velocity.up)],
-    ["First seen", count && clock(count.first)],
-    ["Last seen", clock(Date.parse(observedAt!)) + ", " + age(now - Date.parse(observedAt!)) + " ago"],
-    ["Reports", count?.count],
+    ["First seen", reports && clock(seenAt(reports[0]))],
+    ["Last seen", clock(seenAt(sighting)) + ", " + age(now - seenAt(sighting)) + " ago"],
+    ["Reports", reports && whole(reports.length)],
     ["Note", note !== titleOf(sighting) && note],
   ];
   return (
@@ -307,18 +303,22 @@ function SightingDetails({ id, view }: { id: string; view: MapView }) {
 function TrackDetails({ id, view }: { id: string; view: MapView }) {
   const track = useTracks().find(t => t.id === id);
   const now = useNow();
+  const all = useReports();
   if (!track) return null;
+  const reports = track.from.flatMap(sighting => all[idOf(sighting)] ?? []);
   return (
     <>
       <Head mark={<img src={symbolUrl(sightingSymbol(track.from[0]).sidc)} alt="" />} name={track.kind}
         state={<span className="cap">{track.from[0].measurement.classification.affiliation ?? "unknown"}</span>} kind={track.name}
-        tools={<button className="icon-button" title="Center on map" onClick={() => view.look(track.position, 700, Math.max(view.map.getZoom(), track.from.length > 1 ? 16.5 : 14.5))}><Crosshair /></button>} />
+        tools={<button className="icon-button" title="Center on map" onClick={() => view.look(track.position, 700, Math.max(view.map.getZoom(), 14.5))}><Crosshair /></button>} />
       <div className="scroll">
         <Facts rows={[
           ["Position", place(track.position)],
           ["Accuracy", `± ${track.accuracy} m`],
           ["Speed", track.speed !== undefined && speed(track.speed)],
-          ["Estimated", clock(track.time) + ", " + age(now - track.time) + " ago"],
+          ["First seen", reports.length > 0 && clock(Math.min(...reports.map(seenAt)))],
+          ["Last seen", clock(track.time) + ", " + age(now - track.time) + " ago"],
+          ["Reports", whole(reports.length)],
         ]} />
         <h3>Built from</h3>
         {track.from.map(sighting => <ObservationTab key={idOf(sighting)} sighting={sighting} />)}

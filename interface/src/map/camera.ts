@@ -11,7 +11,7 @@ type Move = { center?: Point; zoom?: number; pitch?: number; bearing?: number; p
 /** The space the sidebar and timeline leave free, in pixels. */
 function free() {
   const ui = useUi.getState();
-  return { left: 40 + (menuOn(ui) ? 280 : 0), bottom: ui.selected?.type === "asset" ? 116 : 0 };
+  return { left: 40 + (menuOn(ui) ? ui.width : 0), bottom: ui.selected?.type === "asset" ? 116 : 0 };
 }
 
 export function cameraOf(map: Map) {

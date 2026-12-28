@@ -5,23 +5,23 @@ import { createViewport, type MapFeature } from "ridgeline-map";
 import { attachEntities } from "ridgeline-map/entities";
 import "ridgeline-map/style.css";
 import { desk, openTrail, report, useMotion, usePicture, useTrails, type Asset, type Fix, type Sighting } from "../core";
-import { useSeen } from "../seen";
+import { openReports, useReports, useSeen } from "../seen";
 import { clock, speed, useZone } from "../format";
 import { between, metres, middleOf, point as pointOf, type Point } from "../geo";
-import { aimOf, anchorOf, idOf, spotOf } from "../sightings";
+import { aimOf, anchorOf, idOf, spotOf, timeOf } from "../sightings";
 import { tracksOf } from "../tracks";
 import { useUi } from "../ui";
 import { basemap, nameLayers, roadLayers } from "./basemap";
 import { assetSymbol, colors, draw, everySymbol, featureColors, headingIcon, sightingSymbol, stopIcon, targetIcon, type Variant } from "./symbols";
 import { cameraOf } from "./camera";
-import { coneOf, conePieces } from "./cone";
+import { beamOf, beamPieces } from "./beam";
 import { blockOf, solidLayer, type Piece } from "./solids";
 import { sampler, useHeights } from "./tiles";
 import tzlookup from "@photostructure/tz-lookup";
 
 setWorkerUrl(workerUrl);
 type Properties = { name: string; icon: string; color?: string; rotation?: number; label?: string };
-type Line = { type: "Feature"; properties: Record<string, unknown>; geometry: { type: "Point"; coordinates: number[] } | { type: "LineString"; coordinates: [number, number][] } | { type: "Polygon"; coordinates: number[][][] } };
+type Line = { type: "Feature"; properties: Record<string, unknown>; geometry: { type: "Point"; coordinates: number[] } | { type: "LineString" | "MultiPoint"; coordinates: [number, number][] } | { type: "Polygon"; coordinates: number[][][] } };
 const at = ({ latitude, longitude }: Point): [number, number] => [longitude, latitude];
 const lineOf = (points: Point[]): Line => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: points.map(at) } });
 const label = { font: ["Archivo"], size: 12.5, color: "#f2f5f5", haloColor: "#0b0d0e", haloWidth: 1.6, anchor: "left", offset: [1.55, 0] } as const;
@@ -59,7 +59,7 @@ export async function openMap(container: HTMLElement) {
     if (of === "asset") for (const variant of ["plain", "selected", "lost", "ghost"] as const) symbol(sidc, variant);
     else {
       for (const variant of ["plain", "selected", "hollow", "hollow-selected"] as const) symbol(sidc, variant, 17);
-      symbol(sidc, "plain", 10); // One of several behind a Track.
+      for (const variant of ["plain", "hollow"] as const) symbol(sidc, variant, 10); // One of several behind a Track.
     }
   }
   for (let number = 1; number < 10; number++) for (const confirmed of [true, false]) stop(number, confirmed);
@@ -84,7 +84,7 @@ export async function openMap(container: HTMLElement) {
 
   // Lines that belong to the Interface sit under every symbol.
   const under = map.getStyle().layers.find(l => l.id.startsWith("rl:") && l.type !== "hillshade")?.id;
-  const sources = ["features", "regions", "trail", "tail", "plan", "draft"] as const;
+  const sources = ["features", "regions", "reports", "trail", "tail", "plan", "draft"] as const;
   for (const id of sources)
     map.addSource(id, { type: "geojson", lineMetrics: id === "trail", tolerance: 0.2, data: { type: "FeatureCollection", features: [] } });
   const put = (id: typeof sources[number], ...features: Line[]) =>
@@ -105,6 +105,7 @@ export async function openMap(container: HTMLElement) {
   map.addLayer({ id: "feature-line-name", type: "symbol", source: "features", filter: shape("LineString"), layout: { ...name, "symbol-placement": "line-center", "text-rotation-alignment": "viewport", "text-max-angle": 180, "text-anchor": "right", "text-offset": [-0.8, 0] }, paint: named }, under);
   map.addLayer({ id: "region-fill", type: "fill", source: "regions", paint: { "fill-color": ["get", "color"], "fill-opacity": ["case", ["get", "selected"], 0.2, 0.07] } }, under);
   map.addLayer({ id: "region-line", type: "line", source: "regions", paint: { "line-color": ["get", "color"], "line-opacity": ["case", ["get", "selected"], 1, 0.55], "line-width": ["case", ["get", "selected"], 1.75, 1] } }, under);
+  map.addLayer({ id: "report", type: "circle", source: "reports", paint: { "circle-color": ["get", "color"], "circle-opacity": 0.85, "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 1.25, 16, 2.5] } }, under);
   map.addLayer({ id: "trail-case", type: "line", source: "trail", layout: round, paint: { "line-color": "#07090a", "line-width": 5.5, "line-opacity": 0.55 } }, under);
   map.addLayer({
     id: "trail", type: "line", source: "trail", layout: round,
@@ -197,13 +198,13 @@ export async function openMap(container: HTMLElement) {
     put("draft", ...(draft ? [lineOf([targets.at(-1) ?? from, draft])] : []));
   }
 
-  /** Where the thing could be, on the ground and in the air. Core gives the outline and heights, a camera's cone finds its own ground. */
+  /** Where the thing could be, on the ground and in the air. Core gives the outline and heights, a camera's beam finds its own ground. */
   function regionOf(sighting: Sighting, selected: boolean): { ground: Line[]; air: Piece[] } {
     const { outline, height } = sighting.region;
     const color = colors[sightingSymbol(sighting).affiliation];
     const area = (coordinates: unknown): Line => ({ type: "Feature", properties: { color, selected }, geometry: { type: "Polygon", coordinates: coordinates as number[][][] } });
-    const cone = coneOf(sighting);
-    if (cone) return { ground: cone.landing.length ? [area([cone.landing])] : [], air: conePieces(cone, color, selected) };
+    const beam = beamOf(sighting);
+    if (beam) return { ground: beam.landing.length ? [area([beam.landing])] : [], air: beamPieces(beam, color, selected) };
     const aim = aimOf(sighting);
     const ground = [area(outline.coordinates), ...(aim ? [{ ...lineOf(aim), properties: { color, selected } }] : [])];
     if (height === "ground") return { ground, air: [] };
@@ -211,6 +212,20 @@ export async function openMap(container: HTMLElement) {
     const lowest = () => Math.min(...outline.coordinates[0].map(([lng, lat]) => map.queryTerrainElevation([lng, lat]) ?? height.minimum));
     const down = sighting.measurement.location.form === "area" ? lowest() - 50 : undefined;
     return { ground, air: blockOf(outline.coordinates, height.minimum, height.maximum, color, selected, down) };
+  }
+
+  /** Every report behind the selected Track or Observation, as a dot where it was seen. */
+  function reports() {
+    const { selected, seen: { from = -Infinity, to = Infinity } } = useUi.getState();
+    const seen = useSeen.getState();
+    const behind = selected?.type === "track" ? tracksOf(seen).find(t => t.id === selected.id)?.from ?? []
+      : selected?.type === "sighting" ? seen.filter(s => idOf(s) === selected.id) : [];
+    behind.forEach(openReports);
+    put("reports", ...behind.flatMap((sighting): Line[] => {
+      const all = (useReports.getState()[idOf(sighting)] ?? []).filter(report => timeOf(report) >= from && timeOf(report) <= to);
+      const spots = all.flatMap(report => spotOf(report.measurement.location)?.position ?? []);
+      return [{ type: "Feature", properties: { color: colors[sightingSymbol(sighting).affiliation] }, geometry: { type: "MultiPoint", coordinates: spots.map(at) } }];
+    }));
   }
 
   function selection() {
@@ -262,7 +277,7 @@ export async function openMap(container: HTMLElement) {
       const altitude = location.form === "point" ? location.position.altitude : location.form === "area" ? location.altitude : undefined;
       const variant = (spotOf(location) ? marked(sighting) ? "selected" : "plain" : marked(sighting) ? "hollow-selected" : "hollow");
       return {
-        type: "Feature", id, geometry: { type: "Point", coordinates: at(coneOf(sighting)?.middle ?? anchorOf(sighting)) },
+        type: "Feature", id, geometry: { type: "Point", coordinates: at(beamOf(sighting)?.middle ?? anchorOf(sighting)) },
         properties: { name: id, icon: symbol(sightingSymbol(sighting).sidc, variant, track && !marked(sighting) ? 10 : 17) },
         ...(altitude !== undefined && { entity: { altitude: { meters: altitude, reference: "sea-level" } } }),
       };
@@ -286,9 +301,9 @@ export async function openMap(container: HTMLElement) {
   /** Goes to a sighting. One without a spot shows its whole outline. */
   function lookAt(sighting: Sighting) {
     const spot = spotOf(sighting.measurement.location);
-    const cone = coneOf(sighting);
+    const beam = beamOf(sighting);
     const { outline, height } = sighting.region;
-    if (cone) camera.show([cone.lens, ...cone.rim]);
+    if (beam) camera.look(beam.middle, 700, Math.max(map.getZoom(), 14));
     else if (spot) camera.look(spot.position, 700, Math.max(map.getZoom(), 14.5));
     else camera.show(outline.coordinates[0].map(corner => ({ ...pointOf(corner), ...(height !== "ground" && { altitude: height.maximum }) })));
   }
@@ -305,11 +320,14 @@ export async function openMap(container: HTMLElement) {
   show();
   moved();
   selection();
+  reports();
   if (!saved) frameAll(0);
 
   useMotion.subscribe(moved);
   useTrails.subscribe(selection);
   useSeen.subscribe(selection);
+  useSeen.subscribe(reports);
+  useReports.subscribe(reports);
   useHeights.subscribe(selection);
   usePicture.subscribe((now, old) => {
     if (now.run !== old.run) shown.clear();
@@ -324,6 +342,7 @@ export async function openMap(container: HTMLElement) {
       moved();
     }
     if (now.selected !== old.selected || now.at !== old.at || now.draft !== old.draft || now.picking !== old.picking || now.layers !== old.layers) selection();
+    if (now.selected !== old.selected || now.seen !== old.seen) reports();
   });
   function settle() {
     const { lng, lat } = map.getCenter().wrap();

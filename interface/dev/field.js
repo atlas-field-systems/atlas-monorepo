@@ -232,7 +232,7 @@ const fleet = {
     // Sees the same pickup as Lookout whenever it is within reach, a little off to one side.
     sight({ position, due }) {
       const found = [];
-      if (metres(position, seen) < 2500 && due("vehicle", 5000)) found.push({
+      if (metres(position, seen) < 6000 && due("vehicle", 5000)) found.push({
         thread: 1, sensor: "camera", classification: { kind: "vehicle", affiliation: "unknown" }, confidence: 0.71,
         location: { form: "point", position: { latitude: seen[0] + 1e-4, longitude: seen[1] - 1e-4 }, uncertainty: { latitudeError: 22, longitudeError: 22 } },
       });
@@ -250,13 +250,16 @@ const fleet = {
       settings: ["pause"], limits: { maxAltitude: 3000 },
     },
     own: route(oval([35.912, -81.898], 3400, 1100, 12), true), home: [35.912, -81.898], speed: 24, altitude: 1780, charge: 54, drain: 1 / 200,
-    sight: ({ due }) => due("smoke", 20_000) ? [{
+    sight: ({ due }) => [...due("smoke", 20_000) ? [{
       thread: 1, sensor: "thermal", classification: { kind: "other", affiliation: "unknown" }, confidence: 0.58, note: "Smoke above the trees",
       location: {
         form: "area", altitude: 1240, uncertainty: { altitudeError: 90, boundaryError: 25 },
         geometry: { type: "Polygon", coordinates: [[[-81.8925, 35.9225], [-81.8872, 35.9214], [-81.8851, 35.9241], [-81.8878, 35.9262], [-81.8921, 35.9254], [-81.8925, 35.9225]]] },
       },
-    }] : [],
+    }] : [], ...due("person", 15_000) ? [{
+      thread: 2, sensor: "camera", classification: { kind: "person", affiliation: "unknown" }, confidence: 0.52,
+      location: { form: "point", position: at(offset([35.9134, -81.8864], jitter(30), jitter(30))), uncertainty: { latitudeError: 45, longitudeError: 45 } },
+    }] : []],
     camera: ({ heading }) => ({ orientation: { bearing: round(heading, 1) % 360, elevation: -55 }, horizontalFov: 48, verticalFov: 32 }),
   },
   Lookout: {
