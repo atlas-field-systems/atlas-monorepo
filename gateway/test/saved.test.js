@@ -6,7 +6,7 @@ import { saved } from "./saved.js";
 import { connect } from "@atlas-field-systems/client";
 import { move } from "./work.js";
 import { relay } from "./core-relay.js";
-import { issue } from "./fixture.js";
+import { issue, launch } from "./fixture.js";
 
 for (const mode of ["open", "normal"]) {
   test("A saved Gateway returns for waiting work (" + mode + " Run)", async t => {
@@ -258,4 +258,47 @@ test("Scout moves North to South and back without taking old work along", async 
       measurement: rover.log.find(r => r.measurement).measurement });
     assert.equal(reply.type, "refused");
   }
+});
+
+test("Malformed reports are receipted but never saved during a Core outage", async t => {
+  const { start, instance, file, dir, trust, stopCore, restartCore, openDesk } = await saved(t);
+  const north = await start();
+  const other = join(dir, "other");
+  issue(trust, other, "other");
+  const sensors = [];
+  for (const rover of [file, other]) {
+    const sensor = launch(t, "--import", "./test/wire.js", "test/sensor.js", rover, "test/sensor.js");
+    await sensor.wait("work");
+    sensors.push(sensor);
+  }
+  await stopCore();
+  await north.wait("offline");
+  async function send(sensor, sequence, report) {
+    sensor.child.stdin.write(JSON.stringify(report) + "\n");
+    await sensor.wait(r => r.frame?.received === sequence);
+  }
+  const invalid = [
+    { reportId: "missing" }, { reportId: "empty", measurement: null },
+    { reportId: "queue", queue: null }, { reportId: "task", update: {} },
+    { reportId: "file", upload: { name: null } },
+    { reportId: "mixed", measurement: null, queue: { effectiveAt: new Date().toISOString(), taskIds: [] } },
+  ];
+  for (const [index, report] of invalid.entries()) {
+    await send(sensors[0], index + 1, report);
+    assert.deepEqual(readdirSync(instance), ["instance.json"]);
+    const skip = await north.wait("skipped");
+    assert.deepEqual([skip.assetId, skip.reportId, skip.source], ["A1", report.reportId, "client"]);
+    assert.ok(skip.reason);
+  }
+  const measurement = { report: "position", measuredAt: new Date().toISOString(), position: { latitude: 35, longitude: -81 } };
+  await send(sensors[0], invalid.length + 1, { reportId: "one", measurement });
+  await send(sensors[1], 1, { reportId: "two", measurement });
+  north.child.kill();
+  await north.closed;
+  await restartCore();
+  const desk = await openDesk("west");
+  const back = await start();
+  const arrivals = [await back.wait("forwarded"), await back.wait("forwarded")];
+  assert.deepEqual(arrivals.map(r => r.reportId).sort(), ["one", "two"]);
+  for (const id of ["A1", "A2"]) assert.deepEqual((await desk.trail(id)).points.map(p => p.measurement), [measurement]);
 });

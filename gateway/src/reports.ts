@@ -3,11 +3,13 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type connect, TransportError, ValidationError } from "@atlas-field-systems/client";
+import { invalidRequest, isRequest, isUpload } from "@atlas-field-systems/api";
 import type { Report } from "@atlas-field-systems/gateway/sdk";
 import { save } from "./instance.js";
 import { replay } from "../sdk/replay.js";
 
 type Client = Awaited<ReturnType<typeof connect>>;
+type FileReport = Extract<Report, { upload: unknown }>;
 type Saved = Report & { receivedAt: string; file: string };
 
 export function temporaryStorage() {
@@ -77,18 +79,34 @@ function reports(client: Client, assetId: string, waiting: Set<Saved>, nextFile:
     console.log(JSON.stringify({ event: "backlog", at: new Date().toISOString(), ...flags }));
   }
 
-  function send(report: Saved) {
-    const requestId = randomUUID();
+  function request(report: Exclude<Report, FileReport>) {
+    const base = { requestId: randomUUID(), assetId };
+    if ("queue" in report) return { ...report, ...base, type: "queue" as const };
+    if ("update" in report) return { ...report, ...base, type: "task" as const };
+    return { ...report, ...base, type: "report" as const };
+  }
+
+  function upload({ bytes, ...metadata }: FileReport["upload"]) {
+    return { ...metadata, assetId, requestId: randomUUID() };
+  }
+
+  function invalid(report: Report) {
+    if (!report || typeof report !== "object") return "Invalid report";
     if ("upload" in report) {
-      const { bytes, ...metadata } = report.upload;
-      return client.upload({ ...metadata, assetId, requestId }, bytes);
+      // Only upload metadata reaches the API. Check the surrounding report here.
+      if (Object.keys(report).length !== 2 || typeof report.reportId !== "string" || !report.reportId ||
+          !(report.upload?.bytes instanceof Uint8Array) || !isUpload(upload(report.upload)))
+        return "Invalid upload";
+    } else {
+      const input = request(report);
+      if (!isRequest(input)) return invalidRequest(input);
     }
-    const base = { requestId, assetId, reportId: report.reportId };
-    return client.request("queue" in report
-      ? { ...base, type: "queue", queue: report.queue }
-      : "update" in report
-        ? { ...base, type: "task", update: report.update }
-        : { ...base, type: "report", measurement: report.measurement });
+  }
+
+  function send({ file, receivedAt, ...report }: Saved) {
+    return "upload" in report
+      ? client.upload(upload(report.upload), report.upload.bytes)
+      : client.request(request(report));
   }
 
   async function forward(report: Saved) {
@@ -116,8 +134,14 @@ function reports(client: Client, assetId: string, waiting: Set<Saved>, nextFile:
   return {
     get lastThread() { return lastThread; },
     receive(report: Report) {
-      const file = nextFile();
       const receivedAt = new Date().toISOString();
+      const reason = invalid(report);
+      if (reason) {
+        console.log(JSON.stringify({ event: "skipped", at: receivedAt, receivedAt, assetId,
+          reportId: report?.reportId, source: "client", reason }));
+        return;
+      }
+      const file = nextFile();
       const entry = { run: client.run, gatewayId: client.session.id, assetId, receivedAt, report };
       if ("upload" in report) {
         const bytes = Buffer.from(report.upload.bytes).toString("base64");

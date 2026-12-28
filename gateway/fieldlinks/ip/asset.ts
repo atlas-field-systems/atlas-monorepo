@@ -115,7 +115,7 @@ export async function join(
       session.send({ availableCommands });
     },
     report(report) {
-      if ("measurement" in report && report.measurement.report === "observation")
+      if ("measurement" in report && report.measurement?.report === "observation")
         highest = Math.max(highest, report.measurement.thread);
       const frame = { ...report, sequence: ++sequence };
       pending.set(sequence, frame);
