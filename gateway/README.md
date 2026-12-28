@@ -49,36 +49,45 @@ In `outage.json`, Scout drives through five seconds of silence. Compare the one-
 
 In `restart.json`, compare the two assignments for Scout. North stops, a desk queues work while it is away, and Scout returns as A1 and confirms the waiting Task.
 
+## Install and set up
+
+On Debian or Ubuntu use Node 24.5 or newer with npm. Install the packed file in a user-owned prefix. Use the same account for each command.
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+npm install -g --offline --prefix "$HOME/.local" ./atlas-field-systems-gateway-cli-0.0.0-dev.tgz
+atlas-gateway setup
+```
+
+Enter `North`, Core's HTTPS address and, if asked, the path to Core's public CA file. Enter the Gateway key at the hidden prompt or press Enter for a local open Run. Choose `ip` and enter `north.trust`. The IP Fieldlink creates that file when you prepare your first rover.
+
+For a scripted setup use the equivalent flags. Replace `--key-file north.key` with `--open` for an open Run. Omit `--ca` for a hosted Core.
+
+```sh
+atlas-gateway setup --name North --core "$CORE_URL" --ca "$CA_FILE" --key-file north.key --fieldlink ip --trust north.trust
+```
+
 ## Prepare a rover
 
-After building, run this command from the repository root. Omit the flags to answer prompts.
-
 ```sh
-node gateway/dist/cli/index.js rover-file --trust "$HOME/north.trust" --id rover-1 --out "$HOME/scout.rover"
+atlas-gateway rover-file North --id rover-1 --out scout.rover
+atlas-gateway start North
+atlas-gateway logs North
+atlas-gateway logs North --json
+atlas-gateway stop North
 ```
 
-Keep `north.trust` on the Gateway. Transfer only `scout.rover` privately to Scout and keep its permissions at `0600`. You can add a rover while the Gateway runs. Use the same trust file with a different ID and output path.
+Keep `north.trust` on the Gateway. Transfer only `scout.rover` privately to Scout and keep its permissions at `0600`. Use a distinct ID and path for each additional rover. Repeat an ID with a fresh path to replace its file. Only the new file can join from then on. A connected rover can finish its drive.
 
-To replace a rover file, repeat the command with the same local ID and a fresh output path. Only the new file can join from then on. A rover already connected can finish its drive.
+To try Scout from a built checkout, run `node gateway/dist/rover/index.js --name Scout --file scout.rover` while North runs. Scout keeps asking until a Gateway verifies its file. A missing or damaged file stops Scout immediately. Scout reports four Positions one second apart unless given work.
 
-With a local open Core running, start the Gateway and rover in separate terminals. Supply Core's HTTPS URL and public CA path in the first terminal.
+For a temporary open Run, keep the Gateway in the foreground and press Ctrl+C to stop it.
 
 ```sh
-node gateway/dist/cli/index.js start --name North --core "$CORE_URL" --ca "$CA_FILE" --fieldlink ip --trust "$HOME/north.trust"
-node gateway/dist/rover/index.js --name Scout --file "$HOME/scout.rover"
+atlas-gateway start --name Test --core "$CORE_URL" --ca "$CA_FILE" --fieldlink ip --trust north.trust
 ```
 
-Scout logs `looking` and keeps asking until it finds a Gateway that verifies its file. You can start either program first. If another Gateway answers, Scout logs why it skipped that Gateway and keeps looking. A missing or damaged file stops Scout immediately.
-
-Once connected, Scout reports four Positions one second apart unless given work. Both programs stay in the foreground until stopped. The exercise confines discovery to loopback with `ATLAS_IP_INTERFACE=127.0.0.1`.
-
-## Restart a Gateway
-
-Add `--instance "$HOME/north"` to the start command to save North. Use a separate private folder for each instance. Omit the flag to run a temporary Gateway.
-
-In an open Run the folder holds the Gateway ID. In a normal Run also supply `--key-file "$HOME/north.key"` with the Core key alone in a private file (mode `0600`). Use the same folder, key and trust file on each start.
-
-North saves the Run, rover assignments and reports awaiting a reply. On restart it forwards those reports and checks Core’s work history for Task handoffs. If you change the key, Scout gets a fresh registration. North discards reports saved for the old registration. Scout brings its unsent measurements, clears its old work and waits for new work.
+A saved Gateway keeps its Run, rover assignments and reports awaiting a reply. On restart it forwards those reports and checks Core’s work history for Task handoffs. See [the CLI guide](docs/cli.md) for storage, logs and packaging.
 
 ## Give Scout work
 

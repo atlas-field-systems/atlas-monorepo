@@ -3,11 +3,12 @@ import { open, rename, writeFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { fingerprint } from "./trust.js";
 
-export async function createRoverFile(flags: { trust?: string; id?: string; out?: string }) {
-  const input = createInterface({ input: process.stdin, output: process.stdout });
+export async function createRoverFile(flags: { trust?: string; id?: string; out?: string; json?: boolean }) {
+  const output = flags.json ? process.stderr : process.stdout;
+  const input = createInterface({ input: process.stdin, output });
   const lines = input[Symbol.asyncIterator]();
   async function ask(label: string) {
-    process.stdout.write(label + ": ");
+    output.write(label + ": ");
     return (await lines.next()).value?.trim();
   }
   try {
@@ -30,7 +31,7 @@ export async function createRoverFile(flags: { trust?: string; id?: string; out?
       await writeFile(next, [...others, record].join("\n"), { flag: "wx", mode: 0o600 });
       await rename(next, trust);
     }
-    console.log("Rover file created.");
+    console.log(flags.json ? JSON.stringify({ created: true }) : "Rover file created.");
   } finally {
     input.close();
   }

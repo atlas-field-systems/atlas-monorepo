@@ -32,7 +32,7 @@ export function storage(client: Client, dir: string) {
     const file = join(dir, name);
     const { run, gatewayId, assetId, receivedAt, report } = JSON.parse(readFileSync(file, "utf8"));
     if (run !== client.run || gatewayId !== client.session.id) {
-      console.log(JSON.stringify({ event: "dropped", reason: "Previous Gateway registration" }));
+      console.log(JSON.stringify({ event: "dropped", at: new Date().toISOString(), reason: "Previous Gateway registration" }));
       unlinkSync(file);
       continue;
     }
@@ -76,7 +76,7 @@ function reports(client: Client, assetId: string, waiting: Set<Saved>, nextFile:
         });
     unlinkSync(report.file);
     waiting.delete(report);
-    const trace = { receivedAt, forwardedAt, assetId, reportId };
+    const trace = { at: new Date().toISOString(), receivedAt, forwardedAt, assetId, reportId };
     if (reply.type === "invalid" || reply.type === "refused") {
       const source = reply.type === "invalid" ? "client" : "core";
       console.log(JSON.stringify({ event: "skipped", ...trace, source, reason: reply.reason }));
