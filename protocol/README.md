@@ -59,7 +59,7 @@ Each component shows a reusable piece of JSON. Each example includes its values 
 | [Contact](components/contact.json) | Assets, Gateways and Plugins share `contact.status`. Core also tracks `lastContactAt` for direct connections. |
 | [Position](components/position.json) | The Asset Position report, move destination, sensor origin and point locations all use the same coordinates. Heading belongs to the report. |
 | [Geometry](components/geometry.json) | Geo Features, area locations and geographic Plugin Job targets use GeoJSON. |
-| [Uncertainty](components/uncertainty.json) | Each [location form](examples/locations.json) groups its errors under `uncertainty`. Bearing error uses degrees. Distance and coordinate errors use meters. |
+| [Uncertainty](components/uncertainty.json) | Each [location form](examples/locations.json) groups its errors under `uncertainty`. Bearing and elevation errors use degrees. Distance and coordinate errors use meters. |
 | [Orientation](components/orientation.json) | A camera reports bearing and elevation independently of Asset heading. |
 | [Velocity](components/velocity.json) | Each sighting can give its own velocity and speed error. |
 | [Classification](components/classification.json) | Both forms allow affiliation. Only an Asset description carries a SIDC. An Observation gives its kind. |
@@ -151,15 +151,17 @@ Fusion decides how much weight to give each sighting. Operators configure how th
 
 Each source groups sightings of the same thing into a thread. Even a one-off sighting has a thread. The source numbers its own threads, including offline, and starts fresh each Run. See [thread IDs](../core/docs/api.md#ids). Core will combine sightings from different sources into [Tracks](../core/docs/core.md#tracks).
 
-Each location includes a margin of error in meters for distances and degrees for bearings. Relative forms (`bearing`, `bearing-range` and `range`) carry the sensor's measurement origin (latitude, longitude and optional EGM96 altitude) so Core can compute regions and terrain sight lines accurately for moving Assets and Plugins.
+Each location includes a margin of error in meters for distances and degrees for bearings and elevations. Relative forms (`bearing`, `bearing-range` and `range`) carry the sensor's measurement origin (latitude, longitude and optional EGM96 altitude) so Core can compute regions and terrain sight lines accurately for moving Assets and Plugins.
 
 | Form | Location |
 | --- | --- |
 | `point` | A WGS-84 spot with `latitudeError` (± meters north/south) and `longitudeError` (± meters east/west) |
-| `bearing` | Sensor origin, bearing with margin and the sensor's maximum range |
+| `bearing` | Sensor origin, bearing with margin, optional elevation with margin and the sensor's maximum range |
 | `bearing-range` | Sensor origin, bearing with margin and distance with margin |
 | `range` | Sensor origin and distance with margin |
 | `area` | A **GeoJSON (RFC 7946)** `Polygon` with a `boundaryError` in meters |
+
+A `bearing` can include `elevation` from −90° to 90° relative to the horizon, negative down. Supply it together with `uncertainty.elevationError`, the margin in degrees. If the sensor only knows the bearing, omit both. With elevation, maximum range is the distance along the line of sight.
 
 `point` and `area` allow an optional EGM96 altitude and `altitudeError` (± meters). Core adds the [Observation region](../core/docs/core.md#observation-region), one outline showing where the detection could be. Without a height range it lies on the ground. With a lowest and highest altitude it occupies that block of air.
 

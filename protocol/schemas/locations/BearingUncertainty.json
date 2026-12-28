@@ -6,6 +6,7 @@
     "bearingError": {
       "type": "number",
       "minimum": 0
-    }
+    },
+    "elevationError": false
   }
 }

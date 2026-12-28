@@ -132,6 +132,32 @@ export type HeightAt = (
   point: Pick<Position, "latitude" | "longitude">,
 ) => Promise<number | undefined>;
 
+function slope(degrees: number) {
+  return Math.tan((Math.max(-90, Math.min(90, degrees)) * Math.PI) / 180);
+}
+
+// Between samples the ground is a line z = m*x + b relative to the sensor.
+// Clip its visible part to the two elevation limits and the range circle.
+function visibleGround(
+  start: number,
+  end: number,
+  z0: number,
+  z1: number,
+  lower: number,
+  upper: number,
+  range: number,
+) {
+  const m = (z1 - z0) / (end - start);
+  const b = z0 - m * start;
+  const scale = 1 + m * m;
+  const discriminant = scale * range * range - b * b;
+  if (discriminant < 0) return;
+  const root = Math.sqrt(discriminant);
+  const near = Math.max(start, (-m * b - root) / scale, m > lower ? -b / (m - lower) : 0);
+  const far = Math.min(end, (-m * b + root) / scale, m > upper ? -b / (m - upper) : end);
+  if (near <= far) return { near, far };
+}
+
 export async function terrainRegion(
   location: Extract<Location, { form: "bearing" }>,
   heightAt: HeightAt,
@@ -150,11 +176,22 @@ export async function terrainRegion(
   if (ground === undefined) return;
   const altitude = origin.altitude ?? ground;
   const margin = Math.min(180, location.uncertainty.bearingError);
-  const ring: Coordinate[] = margin === 180 ? [] : [centre];
+  const cone =
+    location.elevation === undefined
+      ? undefined
+      : {
+          lower: slope(location.elevation - location.uncertainty.elevationError),
+          upper: slope(location.elevation + location.uncertainty.elevationError),
+        };
+  const inner: Coordinate[] = [];
+  const ring: Coordinate[] = cone || margin === 180 ? [] : [centre];
   let changed = false;
   let samples = 0;
   for (const angle of bearings(location.bearing, margin)) {
     let previous = ground;
+    let horizon = -Infinity;
+    let near: number | undefined;
+    let far: number | undefined;
     let range = ground > altitude ? 0 : maxRange;
     for (let start = 0; start < range; start += 10) {
       // Cached heights can resolve without yielding to incoming reports.
@@ -163,18 +200,51 @@ export async function terrainRegion(
       const end = Math.min(start + 10, maxRange);
       const next = await sample(offset(origin, angle, end));
       if (next === undefined) return;
-      if (next > altitude) {
+      if (cone) {
+        const sight = (next - altitude) / end;
+        const lower = Math.max(horizon, cone.lower);
+        if (sight > horizon && sight >= lower) {
+          const visible = visibleGround(
+            start,
+            end,
+            previous - altitude,
+            next - altitude,
+            lower,
+            cone.upper,
+            maxRange,
+          );
+          if (visible) {
+            near ??= visible.near;
+            far = visible.far;
+          }
+        }
+        horizon = Math.max(horizon, sight);
+        if (horizon >= cone.upper) break;
+      } else if (next > altitude) {
         range = start + ((altitude - previous) / (next - previous)) * (end - start);
         break;
       }
       previous = next;
     }
+    if (cone) {
+      if (near === undefined || far === undefined) continue;
+      inner.push(offset(origin, angle, near));
+      ring.push(offset(origin, angle, far));
+      continue;
+    }
     if (range < maxRange) changed = true;
     ring.push(range === 0 ? centre : offset(origin, angle, range));
   }
-  if (!changed) return;
-  if (margin === 180) ring[ring.length - 1] = ring[0];
-  else ring.push(centre);
+  if (cone) {
+    if (!ring.length) return;
+    ring.push(...inner.reverse(), ring[0]);
+    // A single visible bearing still needs four coordinates for a closed ring.
+    if (ring.length === 3) ring.push(ring[0]);
+  } else {
+    if (!changed) return;
+    if (margin === 180) ring[ring.length - 1] = ring[0];
+    else ring.push(centre);
+  }
   return {
     height: "ground",
     outline: { type: "Polygon", coordinates: [ring as Region["outline"]["coordinates"][0]] },

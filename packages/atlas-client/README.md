@@ -323,7 +323,7 @@ The watch follows replacements of the current sighting. The HTTPS read returns a
 
 After reconnecting, a Gateway can request `{ type: "resumeAsset", requestId: "resume", assetId: "A1" }` for its own Asset. The accepted reply includes the Asset ID and highest thread number Core has seen. See the [Core contract](../../core/README.md#follow-observation-threads).
 
-Terrain can shorten a bearing after the full wedge arrives. Replace the outline for that source, thread and observed time when the updated sighting reaches `watchObservation` (current) or `watchLateReport` (earlier). The measurement and receipt time stay the same.
+After the full wedge arrives, terrain can shorten it or, when the sighting includes elevation and its margin, narrow it to the ground the sensor could see. Replace the outline for that source, thread and observed time when the updated sighting reaches `watchObservation` (current) or `watchLateReport` (earlier). The measurement and receipt time stay the same.
 
 ## Shared map features
 

@@ -40,5 +40,13 @@
     },
     "altitude": 21,
     "uncertainty": {"altitudeError": 2, "boundaryError": 5}
+  },
+  {
+    "form": "bearing",
+    "origin": {"latitude": 38.8977, "longitude": -77.0365, "altitude": 80},
+    "bearing": 51,
+    "elevation": -12,
+    "maxRange": 500,
+    "uncertainty": {"bearingError": 4, "elevationError": 3}
   }
 ]

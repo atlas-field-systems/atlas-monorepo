@@ -7,6 +7,9 @@
       "$ref": "#/$defs/BearingUncertainty"
     },
     {
+      "$ref": "#/$defs/ElevationUncertainty"
+    },
+    {
       "$ref": "#/$defs/BearingRangeUncertainty"
     },
     {
