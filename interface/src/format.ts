@@ -22,6 +22,15 @@ export function zoneOffset(time: number) {
   const [, sign, hours, minutes] = /([+-])(\d+):(\d+)/.exec(zonePart(formats.offset, time)) ?? ["", "+", "0", "0"];
   return Number(sign + 1) * (Number(hours) * 60 + Number(minutes)) * 60_000;
 }
+const steps = [15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200].map(s => s * 1000);
+/** Round local times between two moments, at least `apart` milliseconds from each other. */
+export function ticksOf(from: number, to: number, apart: number) {
+  const step = steps.find(s => s > apart) ?? steps.at(-1)!;
+  const zone = -zoneOffset(to);
+  const ticks: number[] = [];
+  for (let t = Math.ceil((from - zone) / step) * step + zone; t < to; t += step) ticks.push(t);
+  return { step, ticks };
+}
 export const zulu = (time: number) => new Date(time).toISOString().slice(11, 19) + "Z";
 export const meters = (value: number) => whole.format(value) + " m";
 export const degrees = (value: number) => String(Math.round(value) % 360).padStart(3, "0") + "°";

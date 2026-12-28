@@ -205,9 +205,9 @@ const drone = (time = Date.now()) => {
   return offset([35.888, -81.856], Math.cos(turn) * 650, Math.sin(turn) * 650);
 };
 const sentry = [35.8965, -81.87], listener = [35.9105, -81.876];
-const overlook = [35.903831, -81.904757];
+const overlook = [35.903831, -81.904757], spotter = [35.909224, -81.912036];
 const mast = async point => (await heightAt({ latitude: point[0], longitude: point[1] })) + 4;
-const [overlookEyes, sentryEyes, listenerEyes] = await Promise.all([overlook, sentry, listener].map(mast));
+const [spotterEyes, sentryEyes, listenerEyes] = await Promise.all([spotter, sentry, listener].map(mast));
 const tableRock = [35.89096, -81.882886];
 const trailhead = roads.tableRock.at(-1);
 const rover = { type: "rover", reports: ["position", "battery", "setting"], commands: ["move-to", "return-home"], settings: ["pause"], limits: {} };
@@ -220,7 +220,7 @@ const fleet = {
     description: { ...rover, reports: [...rover.reports, "observation"] }, home: trailhead, speed: 5, charge: 100, drain: 1 / 400,
     sight: ({ position, due }) => metres(position, trailhead) < 80 && due("tree", 30_000) ? [{
       thread: 1, sensor: "lidar", classification: { kind: "other", affiliation: "neutral" }, confidence: 0.97, note: "Fallen tree across the trail",
-      location: { form: "point", position: at(offset(trailhead, 60, -420)), uncertainty: { latitudeError: 1, longitudeError: 1 } },
+      location: { form: "point", position: at(offset(trailhead, 190, -690)), uncertainty: { latitudeError: 1, longitudeError: 1 } },
     }] : [],
   },
   Pilot: {
@@ -291,12 +291,18 @@ const fleet = {
         note: "Two people near the summit",
         location: { form: "point", position: { latitude: 35.91318 + Math.random() * 1e-4, longitude: -81.88622 + Math.random() * 1e-4 }, uncertainty: { latitudeError: 25, longitudeError: 30 } },
       });
-      if (due("glint", 45_000)) found.push({
-        thread: 3, sensor: "camera", classification: { kind: "other" }, confidence: 0.35, note: "Glint on Hawksbill",
-        location: { form: "bearing", origin: at(overlook, overlookEyes), bearing: 63, maxRange: 5000, uncertainty: { bearingError: 2.5 } },
-      });
       return found;
     },
+  },
+  // A long lens on the west rim, held on the far mountainside.
+  Spotter: {
+    description: { type: "sensor", reports: ["position", "battery", "camera", "observation"], commands: [], settings: [], limits: {} },
+    home: spotter, charge: 88, drain: 1 / 1500,
+    camera: () => ({ orientation: { bearing: 85.6, elevation: -6 }, horizontalFov: 6, verticalFov: 4 }),
+    sight: ({ due }) => due("glint", 30_000) ? [{
+      thread: 1, sensor: "camera", classification: { kind: "other" }, confidence: 0.35, note: "Glint on Hawksbill",
+      location: { form: "bearing", origin: at(spotter, spotterEyes), bearing: 85.6, maxRange: 5000, uncertainty: { bearingError: 2 } },
+    }] : [],
   },
   Sentry: {
     description: { type: "sensor", reports: ["position", "battery", "observation"], commands: [], settings: [], limits: {} },

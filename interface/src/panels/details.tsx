@@ -1,11 +1,14 @@
 import { ChevronLeft, Crosshair, LocateFixed } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { desk, report, useAsset, useEvents, useMotion, useNow, usePicture, useTrails, type Asset, type Task } from "../core";
 import { describe } from "../describe";
 import { age, clock, degrees, distance, meters, place, speed } from "../format";
 import { areaOf, lengthOf, metres, middleOf } from "../geo";
 import { fixAt, type MapView } from "../map";
+import { coneOf } from "../map/cone";
 import { assetSymbol, sightingSymbol, symbolUrl } from "../map/symbols";
+import { useHeights } from "../map/tiles";
+import { useSeen } from "../seen";
 import { battery, doing, taskName, typeName } from "../state";
 import { idOf, sensorName, size, spotOf, titleOf } from "../sightings";
 import { useTracks } from "../tracks";
@@ -45,15 +48,31 @@ function useGround(point?: { latitude: number; longitude: number }) {
   return height;
 }
 
+/** Land asks first, because the Asset comes down wherever it is. */
+function Land({ asset, close }: { asset: Asset; close(): void }) {
+  const live = useOnline();
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => cancel.current!.focus(), []);
+  return (
+    <div className="commands" role="alertdialog" aria-label="Land" onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); close(); } }}>
+      <p>Land {asset.name} right where it is?</p>
+      <button ref={cancel} onClick={close}>Cancel</button>
+      <button className="primary" disabled={!live} onClick={() => { close(); void ask({ type: "command", assetId: asset.id, action: { command: "land" } }); }}>Land</button>
+    </div>
+  );
+}
+
 function Commands({ asset }: { asset: Asset }) {
   const live = useOnline();
   const picking = useUi(u => u.picking);
+  const [landing, setLanding] = useState(false);
   const { commands, settings } = asset.description;
   const paused = appliedPause(asset);
   const wanted = asset.requestedSettings.pause ?? paused;
   const waiting = wanted !== paused;
   const ready = (command: typeof commands[number]) => (asset.availability as string[]).includes(command);
   if (!commands.length && !settings.length) return null;
+  if (landing) return <Land asset={asset} close={() => setLanding(false)} />;
   return (
     <div className="commands">
       {commands.map(command => (
@@ -61,6 +80,7 @@ function Commands({ asset }: { asset: Asset }) {
           title={ready(command) ? undefined : asset.name + " says it cannot do this right now"}
           onClick={() => {
             if (command === "move-to") useUi.setState({ picking: picking ? undefined : asset.id, draft: undefined });
+            else if (command === "land") setLanding(true);
             else void ask({ type: "command", assetId: asset.id, action: { command } });
           }}>
           {{ "move-to": picking ? "Pick a point" : "Move", takeoff: "Take off", "return-home": "Return home", land: "Land" }[command]}
@@ -233,7 +253,10 @@ function AssetDetails({ asset, view }: { asset: Asset; view: MapView }) {
 }
 
 function SightingDetails({ id, view }: { id: string; view: MapView }) {
-  const sighting = usePicture(p => p.sightings.find(s => idOf(s) === id));
+  const latest = usePicture(p => p.sightings.find(s => idOf(s) === id));
+  const sighting = useSeen(seen => seen.find(s => idOf(s) === id)) ?? latest;
+  useHeights(); // A cone needs the ground under it.
+  const cone = sighting && coneOf(sighting);
   const source = useAsset(sighting?.measurement.sourceId);
   const names = useNames();
   const now = useNow();
@@ -253,7 +276,10 @@ function SightingDetails({ id, view }: { id: string; view: MapView }) {
     ["Sensor", sensorName[sensor]],
     ["Confidence", confidence !== undefined && Math.round(confidence * 100) + "%"],
     ["Bearing", "bearing" in location && `${degrees(location.bearing)} ± ${location.uncertainty.bearingError}°`],
-    ["Reach", location.form === "bearing" && "Up to " + distance(location.maxRange)],
+    ["Elevation", cone && `${Math.abs(cone.tilt)}° ${cone.tilt < 0 ? "down" : "up"} ± ${"bearingError" in location.uncertainty && location.uncertainty.bearingError}°`],
+    ["Meets ground", cone && cone.landing.length > 0 && distance(cone.reach) + " away"],
+    ["Ground area", cone && cone.landing.length > 0 && size(areaOf([cone.landing]))],
+    ["Reach", !cone && location.form === "bearing" && "Up to " + distance(location.maxRange)],
     ["Distance", "distance" in location && `${distance(location.distance)} ± ${location.uncertainty.distanceError} m`],
     ["Area", location.form === "area" && size(areaOf(location.geometry.coordinates))],
     ["Edge", location.form === "area" && `± ${location.uncertainty.boundaryError} m`],
@@ -286,7 +312,7 @@ function TrackDetails({ id, view }: { id: string; view: MapView }) {
     <>
       <Head mark={<img src={symbolUrl(sightingSymbol(track.from[0]).sidc)} alt="" />} name={track.kind}
         state={<span className="cap">{track.from[0].measurement.classification.affiliation ?? "unknown"}</span>} kind={track.name}
-        tools={<button className="icon-button" title="Center on map" onClick={() => view.look(track.position)}><Crosshair /></button>} />
+        tools={<button className="icon-button" title="Center on map" onClick={() => view.look(track.position, 700, Math.max(view.map.getZoom(), track.from.length > 1 ? 16.5 : 14.5))}><Crosshair /></button>} />
       <div className="scroll">
         <Facts rows={[
           ["Position", place(track.position)],

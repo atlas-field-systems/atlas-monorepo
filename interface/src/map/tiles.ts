@@ -1,6 +1,7 @@
 // Map tiles and terrain come from Core through the shared client.
 import { addProtocol } from "maplibre-gl";
 import type { ElevationSampler } from "ridgeline-map";
+import { create } from "zustand";
 import { desk } from "../core";
 
 const kept = new Map<string, Promise<ArrayBuffer>>();
@@ -24,29 +25,42 @@ addProtocol("atlas", async ({ url }) => {
 const zoom = 12;
 const size = 512;
 const heights = new Map<string, Float32Array>();
+/** Goes up whenever more ground is known. */
+export const useHeights = create(() => 0);
 function locate(lng: number, lat: number) {
   const n = 2 ** zoom;
   const x = ((lng + 180) / 360) * n;
   const y = ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * n;
-  return { x: Math.floor(x), y: Math.floor(y), px: Math.floor((x % 1) * size), py: Math.floor((y % 1) * size) };
+  return { x: Math.floor(x), y: Math.floor(y), px: (x % 1) * size - 0.5, py: (y % 1) * size - 0.5 };
 }
 /** Ground heights for drawing aircraft above the terrain. */
 export const sampler: ElevationSampler = {
   sample(lng, lat) {
     const { x, y, px, py } = locate(lng, lat);
-    return heights.get(x + "/" + y)?.[py * size + px] ?? null;
+    const known = heights.get(x + "/" + y);
+    if (!known) return null;
+    const inside = (value: number) => Math.min(size - 1, Math.max(0, value));
+    const left = Math.floor(px), top = Math.floor(py);
+    const row = (line: number) => {
+      const a = known[inside(line) * size + inside(left)], b = known[inside(line) * size + inside(left + 1)];
+      return a + (b - a) * (px - left);
+    };
+    return row(top) + (row(top + 1) - row(top)) * (py - top);
   },
   async prepare(positions) {
     const wanted = new Map(positions.map(([lng, lat]) => {
       const { x, y } = locate(lng, lat);
       return [x + "/" + y, [x, y]] as const;
     }));
-    await Promise.all([...wanted].filter(([key]) => !heights.has(key)).map(async ([key, [x, y]]) => {
+    const missing = [...wanted].filter(([key]) => !heights.has(key));
+    if (!missing.length) return;
+    await Promise.all(missing.map(async ([key, [x, y]]) => {
       const bitmap = await createImageBitmap(new Blob([await tile("terrain", zoom, x, y)]), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
       const context = new OffscreenCanvas(size, size).getContext("2d")!;
       context.drawImage(bitmap, 0, 0);
       const { data } = context.getImageData(0, 0, size, size);
       heights.set(key, Float32Array.from({ length: size * size }, (_, i) => data[i * 4] * 256 + data[i * 4 + 1] + data[i * 4 + 2] / 256 - 32768));
     }));
+    useHeights.setState(known => known + 1, true);
   },
 };

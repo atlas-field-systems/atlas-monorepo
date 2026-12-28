@@ -9,7 +9,7 @@ export function useSearch() {
   return { text, setText, matches: (...words: (string | undefined)[]) => words.join(" ").toLowerCase().includes(wanted) };
 }
 
-export function PanelHead({ name, search }: { name: string; search: ReturnType<typeof useSearch> }) {
+export function PanelHead({ name, search, children }: { name: string; search: ReturnType<typeof useSearch>; children?: ReactNode }) {
   return (
     <>
       <header className="panel-head"><h2>{name}</h2></header>
@@ -17,6 +17,7 @@ export function PanelHead({ name, search }: { name: string; search: ReturnType<t
         <Search />
         <input type="search" aria-label={"Search " + name} placeholder="Search" value={search.text} onChange={e => search.setText(e.target.value)} />
       </label>
+      {children}
     </>
   );
 }

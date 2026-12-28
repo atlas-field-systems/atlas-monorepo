@@ -47,7 +47,7 @@ function Sidebar({ view }: { view: MapView }) {
   );
 }
 
-function MapTools({ view: { map, frameAll, zoom } }: { view: MapView }) {
+function MapTools({ view: { map, ease, frameAll, zoom } }: { view: MapView }) {
   const [camera, setCamera] = useState({ bearing: map.getBearing(), pitch: map.getPitch() });
   useEffect(() => {
     const read = () => setCamera({ bearing: map.getBearing(), pitch: map.getPitch() });
@@ -59,8 +59,8 @@ function MapTools({ view: { map, frameAll, zoom } }: { view: MapView }) {
     <div className="map-tools">
       <button title="Zoom in" onClick={() => zoom(1)}><Plus /></button>
       <button title="Zoom out" onClick={() => zoom(-1)}><Minus /></button>
-      <button title="Face north" onClick={() => map.easeTo({ bearing: 0 })}><Navigation2 style={{ transform: `rotate(${-camera.bearing}deg)` }} /></button>
-      <button title="Tilt" aria-pressed={camera.pitch > 5} onClick={() => map.easeTo({ pitch: camera.pitch > 5 ? 0 : 58, duration: 600 })}><Box /></button>
+      <button title="Face north" onClick={() => ease({ bearing: 0 })}><Navigation2 style={{ transform: `rotate(${-camera.bearing}deg)` }} /></button>
+      <button title="Tilt" aria-pressed={camera.pitch > 5} onClick={() => ease({ pitch: camera.pitch > 5 ? 0 : 58 })}><Box /></button>
       <button title="Show all Assets" onClick={() => frameAll()}><Maximize /></button>
     </div>
   );
@@ -124,7 +124,9 @@ export function App() {
         <nav className="rail" aria-label="Panels">
           {(Object.keys(panelNames) as Panel[]).map(id => {
             const Icon = icons[id];
-            return <button key={id} title={panelNames[id]} aria-label={panelNames[id]} aria-pressed={panel === id} onClick={() => useUi.getState().toggle(id)}><Icon /></button>;
+            const { layers, seen } = ui;
+            const less = id !== "observations" ? "" : !layers.sightings ? ", hidden on the map" : seen.from ?? seen.to ? ", filtered by time" : "";
+            return <button key={id} title={panelNames[id] + less} aria-label={panelNames[id]} aria-pressed={panel === id} data-less={!!less} onClick={() => useUi.getState().toggle(id)}><Icon /></button>;
           })}
         </nav>
         {view && <>

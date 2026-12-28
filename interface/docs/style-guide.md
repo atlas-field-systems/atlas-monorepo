@@ -17,8 +17,20 @@ What the owner likes and dislikes, learned page by page. Read it before you buil
 - Opening an item slides it over the list it came from, in the same space.
 - Clicking something on the map opens its details. Clicking a line in Activity only highlights it.
 - Show items as tabs that carry information, like T3 Code's thread tabs. No thin one-line rows.
-- Put a full-width search bar at the top of a list. No small filter box.
+- Put a full-width search bar at the top of a list. No small filter box. Other filters sit right under it.
 - A right-click offers actions for the selection only. With nothing selected, show just the general tools.
+
+## Map
+
+- One symbol per real thing. The sightings behind a Track show once you select the Track, one of them or the Asset that made them.
+- Never fade old things on the map. Lists show their age, and a time filter hides them.
+- Strong color means friend or foe. Drawn areas are a little quieter.
+- Draw what the sensor really knows. A camera's direction is a cone through the air, and the ground it lands on is where the thing is.
+- A 3D shape keeps its shape at every zoom and reaches the ground.
+
+## Commands
+
+- Send on one click. Ask first only when it can't be undone, like Land.
 
 ## Top bar
 

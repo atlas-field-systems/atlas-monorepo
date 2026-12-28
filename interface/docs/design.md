@@ -33,8 +33,8 @@ Local presentation preferences change how values appear while preserving [Protoc
 - Airborne Assets appear at their reported altitude above sea level. Lines to the ground are optional.
 - Use **MIL-STD-2525D/E** symbols. Use an Asset’s `sidc` when supplied, otherwise its type. Use Observation `kind` for sightings. Respect reported affiliation, defaulting to friendly for Assets and unknown for Observations.
 - For each Asset, independently toggle camera coverage on the terrain and numbered destinations connected in queue order. Planned stops look distinct from the trail of reported Positions.
-- [Tracks](../../core/docs/core.md#tracks) appear alongside Observations once fusion is built. Select a Track to see the Observations behind it and how it changed.
-- Operators configure how the Interface fades or filters older sightings based on observed time. They stay in the shared picture. Filters also let you hide finished work. Files appear in a list.
+- One symbol stands for each [Track](../../core/docs/core.md#tracks). The Observations behind it show when you select the Track, one of them or the Asset that made them. Observations without a Track show on their own.
+- Operators hide Observations or show only those seen between two times. Older sightings never fade, and they stay in the shared picture. Filters also let you hide finished work. Files appear in a list.
 - Search by coordinates in the first build. Place names need a later Core service.
 
 ### Finding actions

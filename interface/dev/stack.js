@@ -34,7 +34,7 @@ console.log("Core", core.url);
 const env = { ...process.env, ATLAS_IP_INTERFACE: "127.0.0.1" };
 const cli = join(root, "gateway/dist/cli/index.js");
 const trust = join(field, "north.trust");
-const vehicles = ["Scout", "Mule", "Pilot", "Osprey", "Lookout", "Sentry", "Listener", "Drover"];
+const vehicles = ["Scout", "Mule", "Pilot", "Osprey", "Lookout", "Spotter", "Sentry", "Listener", "Drover"];
 for (const name of vehicles)
   execFileSync(process.execPath, [cli, "rover-file", "--trust", trust, "--id", name.toLowerCase(), "--out", join(field, name + ".rover")], { env });
 

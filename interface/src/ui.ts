@@ -15,7 +15,7 @@ export const menuOn = ({ panel, open, selected }: { panel?: Panel; open: boolean
 export type Notice = { id: number; tone?: "bad" | "warn"; text: string; detail?: string; asset?: string };
 export const layerNames = {
   terrain: "3D terrain", hillshade: "Relief shading", roads: "Roads and trails", names: "Place names",
-  sightings: "Observations", features: "Geo features", cameras: "Camera coverage", groundLines: "Lines to the ground",
+  tracks: "Tracks", sightings: "Observations", features: "Geo features", cameras: "Camera coverage", groundLines: "Lines to the ground",
 };
 export type Layer = keyof typeof layerNames;
 
@@ -25,6 +25,8 @@ type Ui = {
   open: boolean;
   draft?: Point & { assetId: string }; picking?: string;
   menu?: Point & { x: number; y: number }; palette: boolean;
+  /** Only Observations seen in this stretch of time show. An open end means the start of the Run, or now. */
+  seen: { from?: number; to?: number };
   layers: Record<Layer, boolean>; notices: Notice[]; hovered?: string;
   /** Marks something on the map and opens it in the sidebar. */
   select(selected?: Selected, open?: boolean): void;
@@ -39,8 +41,9 @@ export const useUi = create<Ui>((set, get) => ({
   open: false,
   palette: false,
   notices: [],
+  seen: {},
   ...saved,
-  layers: { terrain: true, hillshade: true, roads: true, names: true, sightings: true, features: true, cameras: false, groundLines: true, ...saved.layers },
+  layers: { terrain: true, hillshade: true, roads: true, names: true, tracks: true, sightings: true, features: true, cameras: false, groundLines: true, ...saved.layers },
   select(selected, open = true) {
     const { selected: old } = get();
     const same = old?.id === selected?.id && old?.type === selected?.type;
