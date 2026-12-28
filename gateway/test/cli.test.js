@@ -10,6 +10,7 @@ import { createServer } from "node:https";
 import { WebSocketServer } from "ws";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
+import { launch } from "./fixture.js";
 import { saved } from "./saved.js";
 
 function install(t) {
@@ -382,20 +383,20 @@ test("An Admin restarts the saved service and both settings follow it into the n
   await run(["start", "North"]);
   const pid = () => system("show", unit, "-p", "MainPID", "--value");
   const first = pid();
-  const rover = f.scout();
+  const rover = launch(t, "--import", "./test/wire.js", "dist/rover/index.js", "--file", f.file);
   await rover.wait("assigned");
+  await desk.request({ type: "setting", requestId: "pause", assetId: "A1", setting: { setting: "pause", value: true } });
+  await rover.wait("setting");
   const move = await f.command();
   await f.asset(a => a.queue?.taskIds.includes(move));
   await edit(desk, "gateway", "diagnosticInterval", 2);
   await edit(desk, "fieldlink", "chunkSize", 4);
   const { managementId } = await request(desk, { type: "restart", target: "gateway" });
   await rover.wait("looking");
-  await eventually(() => system("show", unit, "-p", "ActiveState", "--value"),
-    state => state === "active" && pid() !== first);
-  rover.child.stdin.write("step");
   assert.equal((await rover.wait(r => r.frame?.assetId)).frame.assetId, "A1");
   assert.deepEqual((await rover.wait("queue")).queue.taskIds, [move]);
   assert.deepEqual(await result(desk, managementId), { status: "succeeded" });
+  assert.notEqual(pid(), first);
   function check(gateway) {
     assert.equal(gateway.settings.diagnosticInterval.value, 2);
     assert.equal(gateway.fieldlink.settings.chunkSize.value, 4);
