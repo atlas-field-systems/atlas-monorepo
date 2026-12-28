@@ -153,9 +153,10 @@ input[type="checkbox"]:checked::after { content: ""; width: 8px; height: 4px; bo
 .commands button:hover:enabled { background: var(--hover); }
 .commands p { flex: 1 1 100%; height: 32px; line-height: 32px; padding: 0 12px; background: var(--panel); font-weight: 550; }
 .commands .primary:enabled, .commands .primary:hover:enabled { background: var(--text); color: var(--sunk); }
-.commands button[data-off="true"] { color: var(--off); }
-.commands button[aria-pressed="true"] { background: var(--text); color: var(--sunk); }
-.commands button[data-waiting="true"] { background: var(--panel); color: var(--warn); }
+.commands .note { height: auto; line-height: inherit; padding: 6px 12px; color: var(--key); font-weight: inherit; }
+.commands button[data-off="true"] { color: var(--key); }
+.commands button[aria-pressed="true"], .commands button[aria-pressed="true"]:hover:enabled { background: var(--text); color: var(--sunk); }
+.commands button[data-waiting="true"], .commands button[data-waiting="true"]:hover:enabled { background: var(--panel); color: var(--warn); }
 .readings { width: 100%; border-collapse: collapse; }
 .readings th, .readings td { padding: 3px 0; font-weight: inherit; text-align: left; vertical-align: top; }
 .readings tr > :first-child { padding-left: 12px; width: 94px; color: var(--key); }
@@ -211,6 +212,7 @@ input[type="checkbox"]:checked::after { content: ""; width: 8px; height: 4px; bo
 .trail-tip::before { content: ""; position: absolute; width: 9px; height: 9px; left: -4.5px; top: -4.5px; background: #fff; border: 1.5px solid #0b0d0e; border-radius: 50%; }
 .trail-tip::after { content: attr(data-text); position: absolute; left: 12px; top: -9px; padding: 0 6px; background: var(--text); color: var(--sunk); font-weight: 600; white-space: pre; }
 .hint { position: absolute; top: 12px; left: calc(var(--left) + (100% - var(--left)) / 2); transform: translateX(-50%); padding: 6px 12px; background: var(--text); color: var(--sunk); font-weight: 600; animation: appear .15s; }
+.past { position: absolute; top: 12px; left: calc(var(--left) + 12px); padding: 5px 12px; display: flex; gap: 12px; background: var(--panel); border: 1px solid var(--warn); animation: appear .15s; transition: left .22s var(--ease); }
 @keyframes appear { from { opacity: 0; } }
 .send { position: absolute; left: 0; top: 0; width: 268px; background: var(--panel); border: 1px solid var(--line-strong); box-shadow: 0 8px 28px #000a; z-index: 1; animation: appear .15s; }
 .send h2 { padding: 9px 12px 6px; }

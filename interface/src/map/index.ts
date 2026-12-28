@@ -9,6 +9,7 @@ import { openReports, useReports, useSeen } from "../seen";
 import { clock, speed, useZone } from "../format";
 import { between, metres, middleOf, point as pointOf, type Point } from "../geo";
 import { aimOf, anchorOf, idOf, spotOf, timeOf } from "../sightings";
+import { endOf } from "../state";
 import { tracksOf } from "../tracks";
 import { useUi } from "../ui";
 import { basemap, nameLayers, roadLayers } from "./basemap";
@@ -179,7 +180,7 @@ export async function openMap(container: HTMLElement) {
         if (trail?.length) put("tail", lineOf([trail.at(-2) ?? position, position]));
         route(asset, position);
       }
-      if (follow === asset.id && !camera.moving() && !map.isZooming() && !map.isRotating()) gliding = camera.chase(position) || gliding;
+      if (follow === asset.id && !camera.moving() && !map.isZooming() && !map.isRotating()) gliding = camera.chase({ ...position, altitude: to.altitude }) || gliding;
     }
     assets.set(features);
     headings.set(ticks);
@@ -188,8 +189,7 @@ export async function openMap(container: HTMLElement) {
 
   const destination = (asset: Asset, id: string): Point | undefined => {
     const action = desk.task(id)?.action;
-    if (action?.command === "move-to") return action.position;
-    if (action?.command === "return-home") return useTrails.getState()[asset.id]?.[0];
+    return action && endOf(action, useTrails.getState()[asset.id]);
   };
   function route(asset: Asset, from: Point) {
     const targets = asset.wantedQueue.map(id => destination(asset, id)).filter(p => p !== undefined);
@@ -294,6 +294,10 @@ export async function openMap(container: HTMLElement) {
     painting ||= requestAnimationFrame(paint);
   }
 
+  /** The selected symbol is drawn, and clicked, above everything it overlaps. */
+  function lift() {
+    map.setLayoutProperty("rl:icons", "symbol-sort-key", ["case", ["==", ["get", "_rl_feature_id"], useUi.getState().selected?.id ?? ""], 1, 0]);
+  }
   function frameAll(duration?: number) {
     const spots = Object.values(useMotion.getState()).map(m => m.last);
     if (spots.length) camera.show(spots, true, duration);
@@ -321,6 +325,7 @@ export async function openMap(container: HTMLElement) {
   moved();
   selection();
   reports();
+  lift();
   if (!saved) frameAll(0);
 
   useMotion.subscribe(moved);
@@ -336,11 +341,13 @@ export async function openMap(container: HTMLElement) {
   useUi.subscribe((now, old) => {
     if (now.layers !== old.layers) show();
     if (now.follow !== old.follow) {
+      if (!now.follow) camera.land();
       // While following, the wheel zooms on the Asset. Zooming on the pointer would drag the map off it and snap back.
       map.scrollZoom.disable();
       map.scrollZoom.enable(now.follow ? { around: "center" } : undefined);
       moved();
     }
+    if (now.selected !== old.selected) lift();
     if (now.selected !== old.selected || now.at !== old.at || now.draft !== old.draft || now.picking !== old.picking || now.layers !== old.layers) selection();
     if (now.selected !== old.selected || now.seen !== old.seen) reports();
   });
@@ -377,15 +384,22 @@ export async function openMap(container: HTMLElement) {
   });
   map.on("mouseout", () => { tip.hidden = true; });
 
+  /** Whether this is the middle of the selected symbol. Its picture is 52 pixels wide, so only there do all four corners hit it. */
+  function onSelected({ x, y }: { x: number; y: number }) {
+    const { selected } = useUi.getState();
+    const corners: [number, number][] = [[x - 14, y - 14], [x + 14, y - 14], [x + 14, y + 14], [x - 14, y + 14]];
+    return corners.every(corner => map.queryRenderedFeatures(corner, { layers: ["rl:icons"] }).some(f => f.properties._rl_feature_id === selected?.id)) ? selected : undefined;
+  }
   viewport.on("click", ({ features, point, lngLat }) => {
     const { picking, menu, select } = useUi.getState();
     const spot = { latitude: lngLat.lat, longitude: lngLat.lng };
     if (menu) return useUi.setState({ menu: undefined });
     if (picking) return useUi.setState({ picking: undefined, draft: { ...spot, assetId: picking } });
     const [hit] = features;
-    if (hit) {
-      const group = viewport.getGroupName(hit.id);
-      select({ type: group === "sightings" ? "sighting" : group === "tracks" ? "track" : "asset", id: hit.id });
+    const group = hit && viewport.getGroupName(hit.id);
+    const target = onSelected(point) ?? (hit && { type: group === "sightings" ? "sighting" : group === "tracks" ? "track" : "asset", id: hit.id });
+    if (target) {
+      select(target);
       return camera.uncover(point);
     }
     const fix = onTrail({ point, lngLat });
@@ -403,7 +417,9 @@ export async function openMap(container: HTMLElement) {
     useUi.setState({ menu: { x: originalEvent.clientX, y: originalEvent.clientY, latitude: lngLat.lat, longitude: lngLat.lng } });
   });
 
-  return { map, look: camera.look, ease: camera.ease, zoom: camera.zoom, lookAt, frameAll };
+  /** Asking for another place ends Follow. */
+  const leave = <A extends unknown[]>(go: (...where: A) => void) => (...where: A) => { useUi.setState({ follow: undefined }); go(...where); };
+  return { map, look: camera.look, goTo: leave(camera.look), showAll: leave(() => frameAll()), ease: camera.ease, zoom: camera.zoom, lookAt };
 }
 export type MapView = Awaited<ReturnType<typeof openMap>>;
 

@@ -1,7 +1,7 @@
 // Every camera move the page makes. MapLibre's own animations keep the ground height they started from, which swings a
 // tilted map off its target and can end inside a mountain, so moves here carry the height along.
 import type { Map } from "maplibre-gl";
-import { point, type Point } from "../geo";
+import { metres, point, type Point } from "../geo";
 import { menuOn, useUi } from "../ui";
 
 const at = ({ latitude, longitude }: Point): [number, number] => [longitude, latitude];
@@ -28,10 +28,25 @@ export function cameraOf(map: Map) {
     (1.5 * container.clientHeight * Math.cos((latitude * Math.PI) / 180) * 40_075_016) / (512 * 2 ** zoom);
 
   let frame = 0;
+  // While it follows something in the air, the map centers on that height instead of the ground below.
+  let aloft = false;
   function stop() {
     if (!frame) return;
     cancelAnimationFrame(frame);
     frame = 0;
+    map.setCenterClampedToGround(!aloft);
+  }
+  /** Goes back to centering on the ground. The view itself stays where it is. */
+  function land() {
+    if (!aloft) return;
+    if (held) return void map.once("moveend", land);
+    aloft = false;
+    const { left = 0, bottom = 0 } = map.getPadding();
+    const { lng, lat } = map.unproject([(left + container.clientWidth) / 2, (container.clientHeight - bottom) / 2]);
+    const elevation = groundAt({ latitude: lat, longitude: lng });
+    const zoom = map.getZoom(), down = Math.cos((map.getPitch() * Math.PI) / 180);
+    const height = map.getCenterElevation() + away(zoom, map.getCenter().lat) * down;
+    map.jumpTo({ center: [lng, lat], zoom: Math.log2((away(0, lat) * down) / (height - elevation)), elevation });
     map.setCenterClampedToGround(true);
   }
   let held = false;
@@ -45,7 +60,7 @@ export function cameraOf(map: Map) {
     const start = { center: point(map.getCenter().toArray()), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), height: map.getCenterElevation(), padding: map.getPadding() };
     const center = to.center ?? (useUi.getState().follow ? start.center : middle());
     const { zoom = start.zoom, pitch = start.pitch, bearing = start.bearing, padding = free() } = to;
-    const height = groundAt(center);
+    const height = aloft ? start.height : groundAt(center);
     const turn = ((bearing - start.bearing + 540) % 360) - 180;
     const reach = zoom > start.zoom ? Math.min(2, 2 ** (zoom - start.zoom)) : Math.max(0.5, 2 ** (zoom - start.zoom));
     const began = performance.now();
@@ -61,7 +76,7 @@ export function cameraOf(map: Map) {
         zoom: mix(start.zoom, zoom), pitch: mix(start.pitch, pitch), bearing: start.bearing + turn * k, elevation: mix(start.height, height),
         padding: { left: mix(start.padding.left ?? 0, padding.left ?? 0), bottom: mix(start.padding.bottom ?? 0, padding.bottom ?? 0) },
       });
-      if (!frame) map.setCenterClampedToGround(true);
+      if (!frame) map.setCenterClampedToGround(!aloft);
     }
     step(began);
   }
@@ -70,20 +85,29 @@ export function cameraOf(map: Map) {
     // On a tilted map something high up is drawn far above its spot, so stay far enough out to see it.
     const height = position.altitude === undefined ? 0 : position.altitude - groundAt(position);
     const rise = height * Math.sin((map.getPitch() * Math.PI) / 180);
-    const closest = rise > 0 ? Math.log2((0.12 * away(0, position.latitude)) / rise) : Infinity;
+    const closest = rise > 0 && !aloft ? Math.log2((0.12 * away(0, position.latitude)) / rise) : Infinity;
     ease({ center: position, zoom: Math.min(zoom, closest) }, duration);
   }
   /** Moves part of the way to a followed Asset. Says whether there is still a way to go. */
-  function chase(position: Point) {
+  function chase(position: Spot) {
     if (held) return true; // Moving now would turn the drag under the pointer into a click.
-    const center = map.getCenter(), padding = map.getPadding(), wanted = free();
-    const { x, y } = map.project(at(position)), middle = map.project(center);
+    const center = map.getCenter(), padding = map.getPadding(), wanted = free(), height = map.getCenterElevation();
+    aloft = position.altitude !== undefined;
+    map.setCenterClampedToGround(!aloft);
     const step = (from: number, to: number) => from + (to - from) * 0.3;
+    // MapLibre only draws something in the air while the ground below it is in view, so do not get closer than that.
+    const zoom = map.getZoom(), pitch = (map.getPitch() * Math.PI) / 180;
+    const above = (position.altitude ?? 0) - groundAt(position), room = (container.clientHeight - wanted.bottom) / 2 - 30;
+    const nearest = (1.5 * container.clientHeight * above * Math.sin(pitch)) / room - above * Math.cos(pitch);
+    const closest = aloft && nearest > 0 ? Math.log2(away(0, position.latitude) / nearest) : Infinity;
     map.jumpTo({
       center: [step(center.lng, position.longitude), step(center.lat, position.latitude)],
       padding: { left: step(padding.left ?? 0, wanted.left), bottom: step(padding.bottom ?? 0, wanted.bottom) },
+      ...(zoom > closest && { zoom: step(zoom, closest) }),
+      ...(position.altitude !== undefined && { elevation: step(height, position.altitude) }),
     });
-    return Math.hypot(x - middle.x, y - middle.y) > 1;
+    const left = metres(point([center.lng, center.lat]), position) + Math.abs((position.altitude ?? height) - height);
+    return left > away(zoom, center.lat) / 1000 || zoom > closest + 0.01;
   }
   /** Slides the map just enough that the sidebar and timeline do not open over what was clicked. */
   function uncover({ x, y }: { x: number; y: number }) {
@@ -114,5 +138,5 @@ export function cameraOf(map: Map) {
     const distance = away(fits, center.latitude);
     ease({ center, zoom: fits - Math.log2((distance + rise) / distance), bearing, ...(level && { pitch: 0 }) }, duration);
   }
-  return { ease, look, chase, uncover, zoom, show, moving: () => frame > 0 };
+  return { ease, look, land, chase, uncover, zoom, show, moving: () => frame > 0 };
 }

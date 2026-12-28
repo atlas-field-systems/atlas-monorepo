@@ -1,20 +1,21 @@
 import { ChevronLeft, Crosshair, LocateFixed } from "lucide-react";
+import { actionsFor, queueFor } from "../commands";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { desk, report, useAsset, useEvents, useMotion, useNow, usePicture, useTrails, type Asset, type Task } from "../core";
 import { describe } from "../describe";
 import { age, clock, degrees, distance, meters, place, speed, whole } from "../format";
-import { areaOf, lengthOf, metres, middleOf } from "../geo";
+import { areaOf, lengthOf, metres, middleOf, type Point } from "../geo";
 import { fixAt, type MapView } from "../map";
 import { beamOf } from "../map/beam";
 import { assetSymbol, sightingSymbol, symbolUrl } from "../map/symbols";
 import { useHeights } from "../map/tiles";
 import { openReports, useReports, useSeen } from "../seen";
-import { battery, doing, taskName, typeName } from "../state";
+import { battery, doing, endOf, taskName, typeName } from "../state";
 import { idOf, sensorName, size, spotOf, timeOf as seenAt, titleOf } from "../sightings";
 import { useTracks } from "../tracks";
 import { menuOn, panelNames, useUi, type Selected } from "../ui";
 import { appliedPause, ask, assetOf, jobsOf, timeOf, type Job } from "../work";
-import { useNames } from "./activity";
+import { useNames, useTaskNames } from "./activity";
 import { FeatureMark, shapeName, sizeOf } from "./features";
 import { ObservationTab } from "./observations";
 
@@ -49,49 +50,42 @@ function useGround(point?: { latitude: number; longitude: number }) {
 }
 
 /** Land asks first, because the Asset comes down wherever it is. */
-function Land({ asset, close }: { asset: Asset; close(): void }) {
+function Land({ asset }: { asset: Asset }) {
   const live = useOnline();
+  const tasks = usePicture(p => p.tasks);
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current!.focus(), []);
+  const { count, replace, note } = queueFor(asset, tasks);
+  const before = count > 0 && tasks.find(t => t.id === asset.wantedQueue.at(-1));
+  const close = () => useUi.setState({ landing: undefined });
+  const land = (doItNow: boolean) => {
+    close();
+    void ask({ type: "command", assetId: asset.id, action: { command: "land" }, ...(doItNow && { doItNow: true as const }) });
+  };
   return (
     <div className="commands" role="alertdialog" aria-label="Land" onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); close(); } }}>
-      <p>Land {asset.name} right where it is?</p>
+      <p>Land {asset.name} {before ? `after ${taskName(before.action)} ${before.id}` : "right where it is"}?</p>
       <button ref={cancel} onClick={close}>Cancel</button>
-      <button className="primary" disabled={!live} onClick={() => { close(); void ask({ type: "command", assetId: asset.id, action: { command: "land" } }); }}>Land</button>
+      <button className="primary" disabled={!live} onClick={() => land(false)}>{before ? "Add to queue" : "Land"}</button>
+      {before && <button disabled={!live} onClick={() => land(true)}>{replace}</button>}
+      {note && <p className="note">{note}</p>}
     </div>
   );
 }
 
 function Commands({ asset }: { asset: Asset }) {
   const live = useOnline();
-  const picking = useUi(u => u.picking);
-  const [landing, setLanding] = useState(false);
-  const { commands, settings } = asset.description;
-  const paused = appliedPause(asset);
-  const wanted = asset.requestedSettings.pause ?? paused;
-  const waiting = wanted !== paused;
-  const ready = (command: typeof commands[number]) => (asset.availability as string[]).includes(command);
-  if (!commands.length && !settings.length) return null;
-  if (landing) return <Land asset={asset} close={() => setLanding(false)} />;
+  useUi(u => u.picking);
+  const landing = useUi(u => u.landing === asset.id);
+  const actions = actionsFor(asset);
+  if (!actions.length) return null;
+  if (landing) return <Land asset={asset} />;
   return (
     <div className="commands">
-      {commands.map(command => (
-        <button key={command} disabled={!live} data-off={!ready(command)} aria-pressed={command === "move-to" && picking === asset.id}
-          title={ready(command) ? undefined : asset.name + " says it cannot do this right now"}
-          onClick={() => {
-            if (command === "move-to") useUi.setState({ picking: picking ? undefined : asset.id, draft: undefined });
-            else if (command === "land") setLanding(true);
-            else void ask({ type: "command", assetId: asset.id, action: { command } });
-          }}>
-          {{ "move-to": picking ? "Pick a point" : "Move", takeoff: "Take off", "return-home": "Return home", land: "Land" }[command]}
-        </button>
+      {actions.map(({ text, pressed, waiting, off, run }, i) => (
+        <button key={i} disabled={!live} data-off={off} data-waiting={waiting} aria-pressed={pressed}
+          title={off ? `${asset.name} says it cannot do this right now. You can still send it.` : undefined} onClick={run}>{text}</button>
       ))}
-      {settings.includes("pause") && (
-        <button disabled={!live} aria-pressed={wanted} data-waiting={waiting}
-          onClick={() => ask({ type: "setting", assetId: asset.id, setting: { setting: "pause", value: !wanted } })}>
-          {waiting ? "Awaiting Asset" : paused ? "Resume" : "Pause"}
-        </button>
-      )}
     </div>
   );
 }
@@ -173,16 +167,17 @@ function Queue({ asset, jobs }: { asset: Asset; jobs: Job[] }) {
   const fix = useMotion(m => m[asset.id]?.last);
   const queue = asset.wantedQueue.map(id => tasks.find(t => t.id === id)).filter(t => t !== undefined);
   const cancelling = tasks.filter(t => t.assetId === asset.id && t.execution.cancelRequested && !asset.wantedQueue.includes(t.id));
-  let from = fix;
+  const trail = useTrails(t => t[asset.id]);
+  let from: Point | undefined = fix;
   return (
     <section>
       <h3>Queue</h3>
       {!queue.length && !cancelling.length && <p className="quiet-line">Empty</p>}
       {[...queue, ...cancelling].map((task, i) => {
         const { action, execution } = task;
-        const target = action.command === "move-to" ? action.position : undefined;
+        const target = endOf(action, trail);
         const gap = from && target ? metres(from, target) : undefined;
-        if (target && from) from = { ...from, ...target };
+        from = target ?? from;
         const job = jobs.find(j => j.id === task.id);
         return (
           <div className="task" key={task.id}>
@@ -203,18 +198,20 @@ function Queue({ asset, jobs }: { asset: Asset; jobs: Job[] }) {
 function History({ asset }: { asset: Asset }) {
   const events = useEvents();
   const at = useUi(u => u.at);
+  const taskOf = useTaskNames();
+  const [picked, setPicked] = useState<number>();
   const lines = useMemo(() => events
     .filter(e => assetOf(e) === asset.id)
-    .map((event, index) => ({ index, time: timeOf(event), line: (event.type === "registered" ? { text: "Registered" } : describe(event, () => "")) as { text: string; tone?: "bad" | "warn" } }))
+    .map((event, index) => ({ index, time: timeOf(event), line: (event.type === "registered" ? { text: "Registered" } : describe(event, () => "", taskOf)) as { text: string; tone?: "bad" | "warn" } }))
     .filter(({ line }) => line)
-    .reverse().slice(0, 200), [events, asset.id]);
+    .reverse().slice(0, 200), [events, asset.id, taskOf]);
   return (
     <section className="history">
       <h3>History</h3>
       {lines.map(({ index, time, line }) => {
-        const text = line.text.trim().replace(/^\. /, "").replace(/ (to|for)  by/, " by").replace(/ (to|for) +by/, " by");
+        const text = line.text.trim().replace(/^\. /, "").replace(/ to +(?=by|for)/, " ");
         return (
-          <button className="row event-row" key={index} aria-pressed={at === time} onClick={() => useUi.setState({ at: time })}>
+          <button className="row event-row" key={index} aria-pressed={at === time && picked === index} onClick={() => { setPicked(index); useUi.setState({ at: time }); }}>
             <time>{clock(time)}</time>
             <span data-tone={line.tone}>{text[0].toUpperCase() + text.slice(1)}</span>
           </button>

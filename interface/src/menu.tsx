@@ -29,7 +29,7 @@ export function MapMenu({ view }: { view: MapView }) {
       {items.map(([text, run, off]) => <button role="menuitem" key={text} disabled={off} onClick={() => { close(); run(); }}>{text}</button>)}
       {items.length > 0 && <hr />}
       <button role="menuitem" onClick={() => { close(); void navigator.clipboard.writeText(place(menu)); }}>Copy position</button>
-      <button role="menuitem" onClick={() => { close(); view.look(menu); }}>Center here</button>
+      <button role="menuitem" onClick={() => { close(); view.goTo(menu); }}>Center here</button>
     </div>
   );
 }

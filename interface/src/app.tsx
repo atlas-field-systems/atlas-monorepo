@@ -1,8 +1,9 @@
 import { Activity as Pulse, Box, Eye, Layers as Stack, List, MapPin, Maximize, Minus, Navigation2, Plus, Radar, RadioTower } from "lucide-react";
+import type { MapMouseEvent } from "maplibre-gl";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Bar } from "./bar";
 import { useAsset } from "./core";
-import { meters, place, useZone } from "./format";
+import { meters, place, stretch, useZone } from "./format";
 import { openMap, type MapView } from "./map";
 import { MapMenu } from "./menu";
 import { Notices } from "./notices";
@@ -61,7 +62,7 @@ function Sidebar({ view }: { view: MapView }) {
   );
 }
 
-function MapTools({ view: { map, ease, frameAll, zoom } }: { view: MapView }) {
+function MapTools({ view: { map, ease, showAll, zoom } }: { view: MapView }) {
   const [camera, setCamera] = useState({ bearing: map.getBearing(), pitch: map.getPitch() });
   useEffect(() => {
     const read = () => setCamera({ bearing: map.getBearing(), pitch: map.getPitch() });
@@ -75,7 +76,7 @@ function MapTools({ view: { map, ease, frameAll, zoom } }: { view: MapView }) {
       <button title="Zoom out" onClick={() => zoom(-1)}><Minus /></button>
       <button title="Face north" onClick={() => ease({ bearing: 0 })}><Navigation2 style={{ transform: `rotate(${-camera.bearing}deg)` }} /></button>
       <button title="Tilt" aria-pressed={camera.pitch > 5} onClick={() => ease({ pitch: camera.pitch > 5 ? 0 : 58 })}><Box /></button>
-      <button title="Show all Assets" onClick={() => frameAll()}><Maximize /></button>
+      <button title="Show all Assets" onClick={showAll}><Maximize /></button>
     </div>
   );
 }
@@ -83,10 +84,15 @@ function MapTools({ view: { map, ease, frameAll, zoom } }: { view: MapView }) {
 function Pointer({ view: { map } }: { view: MapView }) {
   const text = useRef<HTMLSpanElement>(null), ruler = useRef<HTMLElement>(null);
   useEffect(() => {
-    const move = map.on("mousemove", ({ lngLat }) => {
-      const ground = map.queryTerrainElevation(lngLat);
-      text.current!.textContent = place({ latitude: lngLat.lat, longitude: lngLat.lng }) + (ground === null ? "" : "   " + meters(ground));
-    });
+    let pointer: MapMouseEvent["point"] | undefined;
+    function read() {
+      if (!pointer) return void (text.current!.textContent = "");
+      const spot = map.unproject(pointer);
+      const ground = map.queryTerrainElevation(spot);
+      text.current!.textContent = place({ latitude: spot.lat, longitude: spot.lng }) + (ground === null ? "" : "   " + meters(ground));
+    }
+    const over = map.on("mousemove", ({ point }) => { pointer = point; read(); });
+    const out = map.on("mouseout", () => { pointer = undefined; read(); });
     function measure() {
       const perPixel = (Math.cos((map.getCenter().lat * Math.PI) / 180) * 40_075_016) / (512 * 2 ** map.getZoom());
       const most = perPixel * 110, unit = 10 ** Math.floor(Math.log10(most));
@@ -95,8 +101,8 @@ function Pointer({ view: { map } }: { view: MapView }) {
       ruler.current!.textContent = length >= 1000 ? length / 1000 + " km" : length + " m";
     }
     measure();
-    const zoom = map.on("move", measure);
-    return () => { move.unsubscribe(); zoom.unsubscribe(); };
+    const move = map.on("move", () => { measure(); read(); }); // The ground can move under a pointer that stays still.
+    return () => { for (const listener of [over, out, move]) listener.unsubscribe(); };
   }, [map]);
   return <div className="pointer"><i ref={ruler} /><span ref={text} /></div>;
 }
@@ -148,6 +154,9 @@ export function App() {
           {asset && <Timeline key={asset.id} asset={asset} />}
           <MapTools view={view} />
           <Pointer view={view} />
+          {(ui.seen.from ?? ui.seen.to) !== undefined && (
+            <p className="past">Observations and Tracks seen {stretch(ui.seen)}<button className="text-button" onClick={() => useUi.setState({ seen: {} })}>Any time</button></p>
+          )}
           {target && <p className="hint">Click where {target.name} should go. Esc cancels.</p>}
           {draft && <SendTask key={draft.assetId} view={view} />}
           {menu && <MapMenu view={view} />}

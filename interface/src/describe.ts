@@ -1,21 +1,21 @@
 import type { Event } from "./core";
-import { commandName } from "./format";
 
 /** One plain line per event, or nothing for bookkeeping between systems. */
-export function describe(event: Event, name: (id?: string) => string): { text: string; tone?: "bad" | "warn" } | undefined {
+export function describe(event: Event, name: (id?: string) => string, task: (id: string) => string): { text: string; tone?: "bad" | "warn" } | undefined {
   const asset = "assetId" in event && typeof event.assetId === "string" ? name(event.assetId) : name(event.source);
   switch (event.type) {
     case "started": return { text: "Run started" };
     case "registered": return { text: event.asset.name + " registered" };
-    case "taskRequested": return { text: `${commandName[event.task.action.command]} sent to ${name(event.task.assetId)} by ${event.actor.name}` };
+    case "taskRequested": return { text: `${task(event.task.id)} sent to ${name(event.task.assetId)} by ${event.actor.name}` };
     case "commandRefused": return { text: `${asset} command refused. ${event.reason}`, tone: "bad" };
-    case "cancelRequested": return { text: `Cancel requested for ${asset} by ${event.actor.name}` };
+    case "cancelRequested": return { text: `Cancel sent to ${asset} for ${event.targets.map(t => task(t.taskId)).join(", ")} by ${event.actor.name}` };
     case "reordered": return { text: `${asset} queue reordered by ${event.actor.name}` };
     case "task": {
-      const { state, reason } = event.update;
-      if (state === "running") return { text: reason ? `${asset}. ${reason}` : asset + " started its Task" };
-      if (state === "failed") return { text: `${asset} failed its Task. ${reason}`, tone: "bad" };
-      return { text: asset + (state === "done" ? " finished its Task" : " cancelled its Task") };
+      const { taskId, state, reason } = event.update;
+      const what = task(taskId);
+      if (state === "running") return { text: reason ? `${asset}. ${reason}` : `${asset} started ${what}` };
+      if (state === "failed") return { text: `${asset} failed ${what}. ${reason}`, tone: "bad" };
+      return { text: `${asset} ${state === "done" ? "finished" : "cancelled"} ${what}` };
     }
     case "contact": return event.status === "no" ? { text: asset + " lost contact", tone: "bad" } : { text: asset + " in contact" };
     case "settingRequested": return { text: `${event.setting.value ? "Pause" : "Resume"} sent to ${asset} by ${event.actor.name}` };

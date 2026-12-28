@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useEvents, usePicture } from "../core";
 import { describe } from "../describe";
 import { clock } from "../format";
+import { taskName } from "../state";
 import { useUi } from "../ui";
 import { assetOf, timeOf } from "../work";
 import { PanelHead, useSearch } from "./list";
@@ -14,14 +15,24 @@ export function useNames() {
   }, [assets, gateways, plugins]);
 }
 
+/** Names a Task the same way everywhere, by its Command and number. */
+export function useTaskNames() {
+  const events = useEvents();
+  return useMemo(() => {
+    const names = new Map(events.flatMap(e => e.type === "taskRequested" ? [[e.task.id as string, taskName(e.task.action) + " " + e.task.id]] : []));
+    return (id: string) => names.get(id) ?? id;
+  }, [events]);
+}
+
 export function Activity() {
   const events = useEvents();
   const names = useNames();
+  const taskOf = useTaskNames();
   const search = useSearch();
   const lines = useMemo(() => events
-    .map((event, index) => ({ event, index, line: describe(event, names) }))
+    .map((event, index) => ({ event, index, line: describe(event, names, taskOf) }))
     .filter(({ line }) => line && search.matches(line.text))
-    .reverse().slice(0, 400), [events, names, search.text]);
+    .reverse().slice(0, 400), [events, names, taskOf, search.text]);
   function open(event: typeof events[number]) {
     const id = assetOf(event);
     if (!id) return;

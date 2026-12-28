@@ -15,6 +15,9 @@ const zonePart = (format: Intl.DateTimeFormat, time: number) => format.formatToP
 export const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format;
 
 export const clock = (time: number) => formats.clock.format(time);
+/** A stretch of time in words. An open end means the start of the Run, or now. */
+export const stretch = ({ from, to }: { from?: number; to?: number }) =>
+  from === undefined ? "until " + clock(to!) : `${clock(from)} to ${to === undefined ? "now" : clock(to)}`;
 export const minute = (time: number) => formats.minute.format(time);
 export const zoneName = (time: number) => zonePart(formats.name, time);
 /** How far the map's local time is ahead of UTC, in milliseconds. */

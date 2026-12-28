@@ -1,32 +1,36 @@
 import { useEffect, useRef, useState } from "react";
-import { useMotion, usePicture } from "./core";
+import { actionsFor } from "./commands";
+import { useAsset, useMotion, usePicture } from "./core";
 import type { MapView } from "./map";
 import { assetSymbol, symbolUrl } from "./map/symbols";
-import { doing } from "./state";
+import { doing, typeName } from "./state";
 import { layerNames, menuOn, panelNames, useUi, type Layer, type Panel } from "./ui";
 
-type Entry = { text: string; note?: string; image?: string; run(): void };
+type Entry = { text: string; note?: string; image?: string; /** More words that find it. */ also?: string; run(): void };
 
 export function Palette({ view }: { view: MapView }) {
   const { assets, tasks } = usePicture();
   const motion = useMotion();
   const layers = useUi(u => u.layers);
+  const live = usePicture(p => p.status === "live");
+  const selected = useAsset(useUi(u => u.selected?.type === "asset" ? u.selected.id : undefined));
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => dialog.current!.showModal(), []);
   const close = () => useUi.setState({ palette: false });
 
-  const entries: Entry[] = assets.map(asset => ({
-    text: asset.name, note: doing(asset, tasks, motion[asset.id]?.last).text, image: symbolUrl(assetSymbol(asset).sidc),
+  const entries: Entry[] = !selected || !live ? [] : actionsFor(selected).filter(action => !action.waiting).map(({ text, run }) => ({ text, note: selected.name, run }));
+  entries.push(...assets.map((asset): Entry => ({
+    text: asset.name, note: doing(asset, tasks, motion[asset.id]?.last).text, image: symbolUrl(assetSymbol(asset).sidc), also: typeName[asset.description.type] + " " + asset.id,
     run() {
       useUi.setState({ panel: "assets" });
       useUi.getState().select({ type: "asset", id: asset.id });
       const fix = motion[asset.id]?.last;
       if (fix) view.look(fix, 800, Math.max(view.map.getZoom(), 14));
     },
-  }));
-  entries.push({ text: "Show all Assets", run: () => view.frameAll() });
+  })));
+  entries.push({ text: "Show all Assets", run: () => view.showAll() });
   for (const [panel, name] of Object.entries(panelNames) as [Panel, string][])
     entries.push({ text: "Open " + name, run: () => { if (menuOn(useUi.getState()) !== panel) useUi.getState().toggle(panel); } });
   for (const layer of Object.keys(layerNames) as Layer[])
@@ -34,8 +38,8 @@ export function Palette({ view }: { view: MapView }) {
   const found = /^\s*(-?\d{1,2}(?:\.\d+)?)[\s,]+(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(query);
   const words = query.trim().toLowerCase();
   const results = found
-    ? [{ text: `Go to ${found[1]}, ${found[2]}`, run: () => view.look({ latitude: Number(found[1]), longitude: Number(found[2]) }, 900, Math.max(12, view.map.getZoom())) }] as Entry[]
-    : entries.filter(e => e.text.toLowerCase().includes(words)).slice(0, 12);
+    ? [{ text: `Go to ${found[1]}, ${found[2]}`, run: () => view.goTo({ latitude: Number(found[1]), longitude: Number(found[2]) }, 900, Math.max(12, view.map.getZoom())) }] as Entry[]
+    : entries.filter(e => [e.text, e.note, e.also].join(" ").toLowerCase().includes(words)).slice(0, 12);
   const pick = (entry?: Entry) => { if (entry) { close(); entry.run(); } };
 
   return (

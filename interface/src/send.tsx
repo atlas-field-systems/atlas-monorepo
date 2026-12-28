@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { desk, useAsset, useMotion, usePicture } from "./core";
+import { queueFor } from "./commands";
+import { desk, useAsset, useMotion, usePicture, useTrails } from "./core";
 import { degrees, distance, meters, place } from "./format";
 import { bearing, metres, type Point } from "./geo";
 import type { MapView } from "./map";
+import { endOf } from "./state";
 import { useUi } from "./ui";
 import { send } from "./work";
 
@@ -44,9 +46,10 @@ export function SendTask({ view }: { view: MapView }) {
   }, [draft]);
   useEffect(() => form.current?.querySelector<HTMLElement>("input, .primary")?.focus(), []);
 
-  const unfinished = tasks.filter(t => t.assetId === asset.id && ["pending", "queued", "running"].includes(t.execution.state));
-  const last = unfinished.findLast(t => t.action.command === "move-to")?.action;
-  const start = last?.command === "move-to" ? last.position : fix;
+  const trail = useTrails(t => t[asset.id]);
+  const { count, replace, note } = queueFor(asset, tasks);
+  const last = asset.wantedQueue.flatMap(id => endOf(tasks.find(t => t.id === id)!.action, trail) ?? []).at(-1);
+  const start = last ?? fix;
   const altitude = flies && ground !== undefined ? ground + Number(height) : undefined;
   const { maxAltitude } = asset.description.limits;
   const ready = live && (!flies || altitude !== undefined && height.trim() !== "");
@@ -65,7 +68,7 @@ export function SendTask({ view }: { view: MapView }) {
       <h2>Move {asset.name} here</h2>
       <dl className="facts">
         <dt>Position</dt><dd>{place(draft)}</dd>
-        {start && <><dt>{unfinished.length ? "From last stop" : "Distance"}</dt><dd>{distance(metres(start, draft))} at {degrees(bearing(start, draft))}</dd></>}
+        {start && <><dt>{last ? "From last stop" : "Distance"}</dt><dd>{distance(metres(start, draft))} at {degrees(bearing(start, draft))}</dd></>}
         <dt>Ground</dt><dd>{ground === undefined ? "Reading" : meters(ground)}</dd>
         {flies && <>
           <dt><label htmlFor="height">Above ground</label></dt>
@@ -78,11 +81,11 @@ export function SendTask({ view }: { view: MapView }) {
       </dl>
       {refusal && <p data-tone="bad">{refusal}</p>}
       <footer>
-        <button className="primary" disabled={!ready}>{unfinished.length ? "Add to queue" : "Send"}</button>
-        {unfinished.length > 0 && <button type="button" disabled={!ready} onClick={() => submit(true)}>Do it now</button>}
+        <button className="primary" disabled={!ready}>{count ? "Add to queue" : "Send"}</button>
+        {count > 0 && <button type="button" disabled={!ready} onClick={() => submit(true)}>{replace}</button>}
         <button type="button" onClick={close}>Cancel</button>
       </footer>
-      {unfinished.length > 0 && <p>Do it now cancels {unfinished.length === 1 ? "1 Task" : unfinished.length + " Tasks"}.</p>}
+      {note && <p>{note}</p>}
     </form>
   );
 }

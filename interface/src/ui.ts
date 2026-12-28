@@ -25,7 +25,7 @@ type Ui = {
   open: boolean;
   /** How wide the sidebar is, in pixels. */
   width: number;
-  draft?: Point & { assetId: string }; picking?: string;
+  draft?: Point & { assetId: string }; picking?: string; landing?: string;
   menu?: Point & { x: number; y: number }; palette: boolean;
   /** Only Observations seen in this stretch of time show. An open end means the start of the Run, or now. */
   seen: { from?: number; to?: number };
@@ -54,7 +54,7 @@ export const useUi = create<Ui>((set, get) => ({
     set({
       selected, menu: undefined,
       open: !!selected && open,
-      ...(!same && { at: undefined, draft: undefined, picking: undefined, follow: undefined }),
+      ...(!same && { at: undefined, draft: undefined, picking: undefined, landing: undefined, follow: undefined }),
     });
   },
   toggle(panel) {

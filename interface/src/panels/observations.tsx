@@ -1,5 +1,5 @@
 import { useEvents, useNow, type Sighting } from "../core";
-import { age, clock, minute, speed, ticksOf } from "../format";
+import { age, clock, minute, speed, stretch, ticksOf } from "../format";
 import { sightingSymbol, symbolUrl } from "../map/symbols";
 import { useSeen } from "../seen";
 import { idOf, sensorName, timeOf, titleOf, whereabouts } from "../sightings";
@@ -30,7 +30,6 @@ function Filter() {
   const part = (time: number) => ((time - start) / Math.max(1, now - start)) * 100 + "%";
   const { ticks } = ticksOf(start, now - (now - start) * 0.1, (now - start) / 5);
   const range = { type: "range", min: start, max: now, step: 1000 } as const;
-  const say = (time?: number) => time === undefined ? "now" : clock(time);
   return (
     <div className="filter">
       <label className="row check-row" title="When off, the map only shows Observations that belong to what you select">
@@ -41,14 +40,14 @@ function Filter() {
         <span>Seen</span>
         {seen.from === undefined && seen.to === undefined
           ? <b>any time</b>
-          : <><b>{seen.from === undefined ? "until " + say(seen.to) : say(seen.from) + " to " + say(seen.to)}</b><button className="text-button end" onClick={() => useUi.setState({ seen: {} })}>Any time</button></>}
+          : <><b>{stretch(seen)}</b><button className="text-button end" onClick={() => useUi.setState({ seen: {} })}>Any time</button></>}
       </div>
       <div className="stretch">
         <i style={{ left: part(from), right: `calc(100% - ${part(to)})` }} />
         {ticks.map(t => <time key={t} style={{ left: part(t) }}>{minute(t)}</time>)}
-        <input {...range} aria-label="Seen after" aria-valuetext={say(from)} value={from}
+        <input {...range} aria-label="Seen after" aria-valuetext={clock(from)} value={from}
           onChange={e => { const from = Math.min(e.target.valueAsNumber, to); useUi.setState({ seen: { ...seen, from: from - start < 1000 ? undefined : from } }); }} />
-        <input {...range} aria-label="Seen before" aria-valuetext={say(seen.to)} value={to}
+        <input {...range} aria-label="Seen before" aria-valuetext={seen.to === undefined ? "now" : clock(seen.to)} value={to}
           onChange={e => { const to = Math.max(e.target.valueAsNumber, from); useUi.setState({ seen: { ...seen, to: now - to < 1500 ? undefined : to } }); }} />
       </div>
     </div>

@@ -54,7 +54,7 @@ function route(points, loop, start = 0) {
   };
 }
 
-async function vehicle({ name, description, own, home, speed = 0, altitude, charge, drain = 0, camera, sight, start }) {
+async function vehicle({ name, description, own, home, speed = 0, altitude, charge, drain = 0, camera, sight }) {
   const airborne = altitude !== undefined;
   const commands = description.commands;
   let flying = airborne;
@@ -63,7 +63,7 @@ async function vehicle({ name, description, own, home, speed = 0, altitude, char
     : commands;
   const link = await join(path(files, name + ".rover"), { name, description, availableCommands: available() }, () => reset());
 
-  let position = start ?? own?.target ?? home;
+  let position = home;
   let height = altitude, floor, heading = 0, moving = false;
   let tasks = [], running, startAt = 0, resumeAt = 0, paused, away = false;
   let battery = charge;
