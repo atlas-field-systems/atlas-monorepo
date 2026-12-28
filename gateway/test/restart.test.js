@@ -80,7 +80,7 @@ test("Scout starts the unfinished Task from home twice, then restarts while Nort
   }
   const point = await halfway();
   for (let i = 0; i < 2; i++) {
-    rover.child.stdin.write("limit");
+    rover.child.stdin.write("clear commands");
     await asset(a => !a.availability.length);
     rover.child.kill("SIGKILL");
     await rover.closed;
