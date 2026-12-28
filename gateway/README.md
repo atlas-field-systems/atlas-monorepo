@@ -84,4 +84,6 @@ North saves the Run, rover assignments and reports awaiting a reply. On restart 
 
 Use an Interface client to [queue Commands and request pause](../packages/atlas-client/README.md#queue-work-and-request-pause). Scout confirms the order and drives to each destination in two one-second steps. It reports the halfway point and the outcome. Home is its starting point. As a ground rover it reports a failure if asked to set altitude.
 
-Pause holds the current Position and queue. Resume continues from there. A link reconnect keeps Scout running and refreshes its work. Restarting the rover program starts it at home with an empty memory, then loads the current queue and requested settings from its Gateway.
+Pause holds the current Position and queue. Resume continues from there. A link reconnect keeps Scout running and refreshes its work. If Core restarts, Scout keeps driving and the Gateway fills in the trail when Core returns.
+
+If Scout itself restarts, it starts at home and loses any reports it had yet to send. It takes the current queue and settings from its Gateway and starts the unfinished Task again from the beginning. The Gateway waits for Scout to report what happened.

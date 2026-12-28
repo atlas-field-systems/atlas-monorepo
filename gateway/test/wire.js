@@ -14,6 +14,7 @@ TLSSocket.prototype.emit = function (event, ...args) {
       if (!this.server) {
         const control = data => {
           switch (data.toString()) {
+            case "limit": this.write(JSON.stringify({ availableCommands: [] }) + "\n"); break;
             case "disconnect": this.end(); break;
             case "hold receipts":
               holdReceipts = true;
