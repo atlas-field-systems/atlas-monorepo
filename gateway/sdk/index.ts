@@ -24,6 +24,11 @@ export interface Gateway {
   report(localId: string, report: Report): Promise<void>;
 }
 
+export interface FieldlinkModule {
+  options: { name: string; label: string; path?: boolean }[];
+  default: FieldlinkFactory;
+}
+
 export type FieldlinkFactory = (options: Record<string, string>) => Fieldlink;
 
 export interface Fieldlink {

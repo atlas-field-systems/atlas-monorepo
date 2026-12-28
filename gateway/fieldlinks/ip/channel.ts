@@ -14,6 +14,7 @@ export function channel(socket: TLSSocket) {
   }
   let pulse = setTimeout(beat, 1000);
   socket.on("data", () => silence.refresh());
+  socket.on("error", () => socket.destroy());
   input.on("error", () => socket.destroy());
   socket.on("close", () => {
     clearTimeout(pulse);

@@ -61,6 +61,10 @@ A package exports a function that takes its own options and returns a [Fieldlink
 
 On a new connection the rover includes its previous assignment if it has one. When a Run changes, the Gateway calls `reset()` so the Fieldlink gets fresh declarations and discards pending deliveries from the closed Run.
 
+### Check both ends
+
+Run `node --test test/fieldlink.test.js` from the built Gateway folder to check IP without starting Core or a Gateway. The [shared check](../sdk/check.ts) takes the Fieldlink module, its local options and a function that connects its Asset end. It supplies a declaration and exercises the real transport through registration, work, cancellation, reports, disconnection, recovery and a change of Run. The check advances on callbacks and received work.
+
 ### Sightings and files
 
 Declare `observation` in the rover’s reports. Use `link.nextThread()` for a new sighting thread and keep its number for later sightings of the same thing. The rover counts above its own highest number and the registration reply, which includes sightings still waiting at the Gateway. Thread numbers start fresh each Run.

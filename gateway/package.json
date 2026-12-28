@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./sdk": "./dist/sdk/index.js",
+    "./sdk/check": "./dist/sdk/check.js",
     "./ip": "./dist/fieldlinks/ip/index.js",
     "./ip/asset": "./dist/fieldlinks/ip/asset.js"
   },
