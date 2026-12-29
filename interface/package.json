@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc && vite build",
+    "test": "node --test --test-timeout=30000 test/*.test.js",
     "up": "dev/up.sh",
     "down": "dev/down.sh"
   },

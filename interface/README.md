@@ -9,6 +9,7 @@ This folder contains the browser app, its blueprint and the blueprint for the In
 ```sh
 npm run up    # build, then start Core, a Gateway, a small moving fleet and the page
 npm run down  # stop all of it
+npm test      # check an open trail against its own Core, in Chrome
 ```
 
 `up` prints the address. It works on any device signed in to the same Tailscale network. After a change to the page, `npm run build` and a browser reload are enough. The fleet lives in [`dev/`](dev) and reports through the real Gateway, so the page never sees made-up data. Its roads come from [OpenStreetMap](https://www.openstreetmap.org/copyright).

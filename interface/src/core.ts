@@ -85,22 +85,34 @@ function trailOf(positions: Position[]) {
   return fixes;
 }
 
-const opened = new Map<string, Promise<void>>();
+/** Open trails. Every Position known of each by measurement time, however it arrived. */
+const opened = new Map<string, { known: Map<number, Position>; stop(): void }>();
 export function openTrail(id: string) {
   if (opened.has(id)) return;
-  opened.set(id, (async () => {
-    const { points } = await desk.trail(id);
-    const fixes = trailOf(points.map(p => p.measurement));
-    useTrails.setState({ [id]: fixes });
-    desk.watchLateReport(id, late => {
-      if (!("assetId" in late) || late.measurement.report !== "position") return;
-      const next = fix(late.measurement);
-      const trail = [...useTrails.getState()[id]];
-      const index = trail.findIndex(f => f.time > next.time);
-      trail.splice(index, 0, { ...next, speed: trail[index].speed });
-      useTrails.setState({ [id]: trail });
-    });
-  })());
+  const stop = desk.watchLateReport(id, late => {
+    if ("assetId" in late && late.measurement.report === "position") extend(id, late.measurement);
+  });
+  opened.set(id, { known: new Map(), stop });
+  void load(id);
+}
+/** Adds Core's copy to what arrived while it was on its way. */
+async function load(id: string) {
+  const { points } = await desk.trail(id);
+  const known = opened.get(id)?.known;
+  if (!known) return; // A new Run started meanwhile.
+  for (const { measurement } of points) known.set(Date.parse(measurement.measuredAt), measurement);
+  useTrails.setState({ [id]: trailOf([...known].sort(([a], [b]) => a - b).map(([, position]) => position)) });
+}
+/** Puts one more Position where its time belongs. */
+function extend(id: string, position: Position) {
+  const known = opened.get(id)?.known;
+  const time = Date.parse(position.measuredAt);
+  if (!known || known.has(time)) return;
+  known.set(time, position);
+  const trail = useTrails.getState()[id];
+  if (!trail) return; // Still loading. It joins the others then.
+  const before = trail.findLastIndex(f => f.time < time);
+  useTrails.setState({ [id]: trail.toSpliced(before + 1, 0, fix(position, trail[before])) });
 }
 
 function same<T>(a: T[], b: T[]) {
@@ -131,10 +143,8 @@ function track(assets: Asset[]) {
     const position = report(asset, "position");
     const last = useMotion.getState()[asset.id]?.last;
     if (!position || last && Date.parse(position.measuredAt) <= last.time) continue;
-    const now = fix(position, last);
-    useMotion.setState({ [asset.id]: { last: now, previous: last } });
-    const trail = useTrails.getState()[asset.id];
-    if (trail && now.time > (trail.at(-1)?.time ?? 0)) useTrails.setState({ [asset.id]: [...trail, now] });
+    useMotion.setState({ [asset.id]: { last: fix(position, last), previous: last } });
+    extend(asset.id, position);
   }
 }
 track(usePicture.getState().assets);
@@ -146,16 +156,13 @@ function sync() {
     useUi.getState().select(); // What was selected, and the times picked, belong to the last Run.
     useUi.setState({ seen: {} });
     loaded = 0;
+    opened.forEach(trail => trail.stop());
     opened.clear();
     useEvents.setState([], true);
     useTrails.setState({}, true);
     useMotion.setState({}, true);
   }
-  if (old.status !== "live" && next.status === "live") {
-    const reopen = [...opened.keys()];
-    opened.clear();
-    reopen.forEach(openTrail);
-  }
+  if (old.status !== "live" && next.status === "live") for (const id of opened.keys()) void load(id);
   for (const key of ["assets", "tasks", "gateways", "plugins", "sightings", "features"] as const)
     if (same<unknown>(old[key], next[key])) (next[key] as unknown[]) = old[key];
   next.staleSince = next.status === "live" ? undefined : old.staleSince ?? Date.now();
