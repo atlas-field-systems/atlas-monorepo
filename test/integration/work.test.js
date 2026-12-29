@@ -155,3 +155,22 @@ test("Unresolved work stays off both queues but remains on System through a rest
   await parity(field, scout);
   await browsers(desk, first, late);
 });
+
+test("Double-clicking Send and Return home submits each command once", async t => {
+  const field = await lab(t);
+  await field.startGateway();
+  const scout = await field.asset("Scout");
+  await scout.do("drive", 0);
+  const operator = await field.open();
+  const { page } = operator;
+  await map(page, "Scout");
+  await draft(page, "Scout");
+  operator.hold();
+  await button(page, "Send").dblclick();
+  await button(page, "Return home").dblclick();
+  await button(page, "Pause").click();
+  operator.release();
+  await expect("all requests reached Scout", () => scout.work.requestedSettings.pause, true);
+  same("commands at Core", field.desk.picture().tasks.map(t => t.action.command), ["move-to", "return-home"]);
+  await order(scout, ["T1", "T2"]);
+});

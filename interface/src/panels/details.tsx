@@ -87,7 +87,7 @@ export function Commands({ asset }: { asset: Asset }) {
     <div className="commands">
       {actions.map(({ text, pressed, waiting, off, run }, i) => (
         <button key={i} {...shared("asset", asset.id, "command", text)} disabled={!live} data-off={off} data-waiting={waiting} aria-pressed={pressed}
-          title={off ? `${asset.name} says it cannot do this right now. You can still send it.` : undefined} onClick={run}>{text}</button>
+          title={off ? `${asset.name} says it cannot do this right now. You can still send it.` : undefined} onClick={e => { if (e.detail <= 1) run(); }}>{text}</button>
       ))}
     </div>
   );

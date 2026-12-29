@@ -38,6 +38,7 @@ export function SendTask({ view }: { view: MapView }) {
   const flies = fix?.altitude !== undefined;
   const [ground, setGround] = useState<number>();
   const [height, setHeight] = useState("100");
+  const [sending, setSending] = useState<typeof draft>();
   const [refusal, setRefusal] = useState<string>();
   const form = useAnchor(view, draft);
   useLayoutEffect(() => {
@@ -54,13 +55,16 @@ export function SendTask({ view }: { view: MapView }) {
   const start = last ?? fix;
   const altitude = flies && ground !== undefined ? ground + Number(height) : undefined;
   const { maxAltitude } = asset.description.limits;
-  const ready = live && (!flies || Number.isFinite(altitude) && height.trim() !== "");
+  const ready = live && sending !== draft && (!flies || Number.isFinite(altitude) && height.trim() !== "");
   const close = () => useUi.setState({ draft: undefined });
 
   async function submit(doItNow: boolean) {
     const { latitude, longitude } = draft;
     const position = { latitude, longitude, ...(altitude !== undefined && { altitude: Math.round(altitude * 10) / 10 }) };
+    setSending(draft);
     const reply = await send({ type: "command", assetId: asset.id, action: { command: "move-to", position }, ...(doItNow && { doItNow: true as const }) });
+    if (useUi.getState().draft !== draft) return;
+    setSending(undefined);
     if (reply.type === "refused") setRefusal(reply.reason);
     else close();
   }
