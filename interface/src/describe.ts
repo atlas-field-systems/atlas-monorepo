@@ -15,6 +15,7 @@ export function describe(event: Event, name: (id?: string) => string, task: (id:
     case "taskRequested": return { text: `${task(event.task.id)} sent${to} by ${event.actor.name}` };
     case "commandRefused": return { text: `${who("command refused")}. ${event.reason}`, tone: "bad" };
     case "cancelRequested": return { text: `Cancel sent${to} for ${event.targets.map(t => task(t.taskId)).join(", ")} by ${event.actor.name}` };
+    case "confirmedUnsent": return { text: `${task(event.taskId)}${asset && " for " + asset} cancelled by ${event.actor.name}` };
     case "reordered": return { text: who("queue reordered by " + event.actor.name) };
     case "task": {
       const { taskId, state, reason } = event.update;

@@ -21,6 +21,10 @@ export const timeOf = (event: Event) => {
 
 export function jobsOf(events: Event[], assetId: string) {
   const jobs = new Map<string, Job>();
+  function cancelled(id: string, at: number) {
+    const job = jobs.get(id);
+    if (job) { job.endedAt = at; job.end = "cancelled"; }
+  }
   for (const event of events) {
     if (assetOf(event) !== assetId) continue;
     if (event.type === "taskRequested") {
@@ -41,10 +45,9 @@ export function jobsOf(events: Event[], assetId: string) {
         job.reason = event.update.reason;
       }
     } else if (event.type === "cancelRequested") {
-      for (const { taskId, confirmedBy } of event.targets) {
-        const job = jobs.get(taskId);
-        if (job && confirmedBy) { job.endedAt = timeOf(event); job.end = "cancelled"; }
-      }
+      for (const { taskId, confirmedBy } of event.targets) if (confirmedBy) cancelled(taskId, timeOf(event));
+    } else if (event.type === "confirmedUnsent") {
+      cancelled(event.taskId, timeOf(event));
     }
   }
   return [...jobs.values()];
