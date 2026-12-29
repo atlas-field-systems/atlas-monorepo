@@ -29,11 +29,11 @@ jobs:
             run: npm test
           - name: Gateway and rover
             project: gateway
-            run: |
-              export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-              npm --prefix gateway test
+            namespaces: true
+            run: npm --prefix gateway test
           - name: Gateway across networks
             project: gateway
+            namespaces: true
             run: |
               npm run build
               npm --prefix gateway run build
@@ -56,8 +56,25 @@ jobs:
             project: core
             docker: true
             run: npm run test:installer
+          - name: Gateway startup after restart
+            project: gateway
+            run: |
+              npm run build
+              npm --prefix gateway run build
+              bash gateway/test/boot.sh
+          - name: Core startup after restart
+            project: core
+            docker: true
+            run: |
+              npm run build
+              bash core/test/installer/boot.sh
+          - name: Installation on Debian and Ubuntu
+            project: core
+            run: |
+              npm run build
+              bash core/test/installer/distributions.sh
 
-    steps: &steps
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -74,39 +91,10 @@ jobs:
         run: npm ci
       - if: matrix.project == 'interface'
         run: npm ci --prefix interface
-      - name: Prepare Docker for the local test registry
-        if: matrix.docker
-        run: |
-          echo '{"features":{"containerd-snapshotter":true}}' | sudo tee /etc/docker/daemon.json
-          sudo systemctl restart docker
-          docker pull node:26-slim
+      - name: Allow the Gateway tests to create isolated networks
+        if: matrix.namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - if: matrix.docker
+        run: docker pull node:26-slim
       - name: ${{ matrix.name }}
         run: ${{ matrix.run }}
-
-  installation:
-    if: github.event_name == 'push'
-    name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Gateway startup after restart
-            project: gateway
-            run: |
-              npm run build
-              npm --prefix gateway run build
-              bash gateway/test/boot.sh
-          - name: Core startup after restart
-            docker: true
-            project: core
-            run: |
-              npm run build
-              bash core/test/installer/boot.sh
-          - name: Installation on Debian and Ubuntu
-            project: core
-            run: |
-              npm run build
-              bash core/test/installer/distributions.sh
-    steps: *steps

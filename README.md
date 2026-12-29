@@ -23,7 +23,7 @@ Follow the [rehearsal order](core/docs/build.md#rehearsals). Give each rehearsal
 
 ## Automated checks
 
-[GitHub Actions](.github/workflows/checks.yml) checks Protocol, Core, the shared client, the Gateway and rover, routing, both Chrome suites, the Interface build, Docker Plugins and Core installation on every pull request and push to `main`. Pushes to `main` also check startup after a restart and installation on Debian and Ubuntu. Open a failed check and expand the failed step for the test output.
+[GitHub Actions](.github/workflows/checks.yml) runs the same 11 checks on every pull request and push to `main`. They cover Protocol, Core and the shared client, the Gateway and rover across networks, both Chrome suites, the Interface build, Docker Plugins, installation and updates, and startup after a restart. Open a failed check and expand the failed step for the test output.
 
 Run these commands in order from the repository root. Use Linux with Node 26, OpenSSL, Chrome, `certutil`, [Docker with the containerd image store](core/docs/installation.md#verification), a [systemd user session with lingering enabled](gateway/README.md#boot-update-and-remove) and [network namespaces](gateway/README.md#check-a-routed-connection).
 
@@ -39,7 +39,7 @@ docker pull node:26-slim
 npm run test:docker
 npm run test:installer
 
-# Extra checks on main. The restart tests use privileged Docker containers.
+# The restart tests use privileged Docker containers.
 bash gateway/test/boot.sh
 bash core/test/installer/boot.sh
 bash core/test/installer/distributions.sh

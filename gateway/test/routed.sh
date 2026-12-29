@@ -31,7 +31,7 @@ router ip addr add 10.2.0.1/24 dev east
 router ip link set west up
 router ip link set east up
 router sysctl -qw net.ipv4.ip_forward=1
-field ip route get 10.1.0.2
+field ip route get 10.1.0.2 >/dev/null
 export router field
 exec node --test --test-timeout=60000 test/routed.js
 NET
