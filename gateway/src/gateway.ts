@@ -181,6 +181,7 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
   if (returning) {
     for (const [localId, assignment] of previous.assets) {
       const { assetId } = assignment;
+      notify({ type: "contact", assetId, status: "no", requestId: randomUUID() });
       remember(localId, assignment, client.asset(assetId)!.availability).resume();
       uncertain.add(assetId);
       deliver(localId);

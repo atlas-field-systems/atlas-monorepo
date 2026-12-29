@@ -74,6 +74,7 @@ test("A killed Gateway recovers acknowledged reports and handed work before Scou
   const next = await start();
   await next.wait(r => r.event === "confirmed" && r.reportId === progress.reportId);
   await asset(a => !a.catchingUp && a.running?.reason);
+  assert.equal(desk.asset("A1").contact.status, "no");
   assert.equal(desk.task(id).execution.cancelRequested, true);
   assert.deepEqual((await desk.trail("A1")).points.map(p => p.measurement),
     rover.log.filter(r => r.measurement).map(r => r.measurement));
