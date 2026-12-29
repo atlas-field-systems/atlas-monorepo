@@ -3,7 +3,7 @@ name: Atlas checks
 on:
   pull_request:
   push:
-    branches: [main, build/ci]
+    branches: [main]
 
 permissions:
   contents: read
@@ -22,51 +22,42 @@ jobs:
       matrix:
         include:
           - name: Protocol examples and rules
+            project: protocol
             run: npm --prefix protocol test
-            protocol: true
           - name: Core and shared client
+            project: core
             run: npm test
           - name: Gateway and rover
-            run: npm --prefix gateway test
-          - name: Core in Chrome
-            run: npm run test:browser
-            certificates: true
-          - name: Interface build and map in Chrome
+            project: gateway
             run: |
-              npm ci --prefix interface
+              export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+              npm --prefix gateway test
+          - name: Gateway across networks
+            project: gateway
+            run: |
+              npm run build
+              npm --prefix gateway run build
+              bash gateway/test/routed.sh
+          - name: Core in Chrome
+            project: core
+            run: npm run test:browser
+          - name: Interface build and map in Chrome
+            project: interface
+            run: |
               npm run build
               npm --prefix interface run build
               npm --prefix interface test
           # Add npm run test:integration here as another independent job.
           - name: Plugins in Docker
+            project: core
             docker: true
             run: npm run test:docker
           - name: Core installation and updates
+            project: core
             docker: true
             run: npm run test:installer
-          - name: Gateway across networks
-            run: |
-              npm run build
-              npm --prefix gateway run build
-              bash gateway/test/routed.sh
-          - name: Gateway startup after restart
-            docker: true
-            run: |
-              npm run build
-              npm --prefix gateway run build
-              bash gateway/test/boot.sh
-          - name: Core startup after restart
-            docker: true
-            run: |
-              npm run build
-              bash core/test/installer/boot.sh
-          - name: Installation on Debian and Ubuntu
-            docker: true
-            run: |
-              npm run build
-              bash core/test/installer/distributions.sh
 
-    steps:
+    steps: &steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -75,20 +66,47 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: |
-            package-lock.json
             protocol/package-lock.json
-            interface/package-lock.json
-      - name: Install dependencies
-        run: |
-          npm ci --prefix protocol
-          if [[ "${{ matrix.protocol }}" != true ]]; then npm ci; fi
-      - name: Install Chrome certificate tools
-        if: matrix.certificates
-        run: sudo apt-get update && sudo apt-get install -y libnss3-tools
-      - name: Prepare Docker
+            ${{ matrix.project != 'protocol' && 'package-lock.json' || '' }}
+            ${{ matrix.project == 'interface' && 'interface/package-lock.json' || '' }}
+      - run: npm ci --prefix protocol
+      - if: matrix.project != 'protocol'
+        run: npm ci
+      - if: matrix.project == 'interface'
+        run: npm ci --prefix interface
+      - name: Prepare Docker for the local test registry
         if: matrix.docker
         run: |
-          docker info --format '{{.DriverStatus}}'
+          echo '{"features":{"containerd-snapshotter":true}}' | sudo tee /etc/docker/daemon.json
+          sudo systemctl restart docker
           docker pull node:26-slim
       - name: ${{ matrix.name }}
         run: ${{ matrix.run }}
+
+  installation:
+    if: github.event_name == 'push'
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Gateway startup after restart
+            project: gateway
+            run: |
+              npm run build
+              npm --prefix gateway run build
+              bash gateway/test/boot.sh
+          - name: Core startup after restart
+            docker: true
+            project: core
+            run: |
+              npm run build
+              bash core/test/installer/boot.sh
+          - name: Installation on Debian and Ubuntu
+            project: core
+            run: |
+              npm run build
+              bash core/test/installer/distributions.sh
+    steps: *steps
