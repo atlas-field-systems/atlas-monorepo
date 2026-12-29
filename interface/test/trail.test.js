@@ -22,7 +22,7 @@ test("An open trail matches Core's after reconnects and late Positions", async t
   let core = await start();
   const { url } = core;
   const north = await connect(url, { kind: "gateway", name: "North" });
-  const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable" });
+  const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", chromiumSandbox: true });
   t.after(async () => {
     await browser.close();
     north.close();
