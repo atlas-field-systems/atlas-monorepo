@@ -48,7 +48,9 @@ export function tracksOf(sightings: Sighting[]): Track[] {
     const id = "track-" + idOf(from[0]);
     if (!numbers.has(id)) numbers.set(id, numbers.size + 1);
     const lastPosition = Math.max(...all.map(p => timeOf(p.sighting)));
-    const parts = all.filter(({ sighting }) => lastPosition - timeOf(sighting) < 30_000).map(part => ({ ...part, weight: 1 / part.error ** 2 }));
+    // Use at least one centimetre for weighting, even when the reported error rounds to zero.
+    const parts = all.filter(({ sighting }) => lastPosition - timeOf(sighting) < 30_000)
+      .map(part => ({ ...part, weight: 1 / Math.max(part.error, 0.01) ** 2 }));
     const total = parts.reduce((sum, p) => sum + p.weight, 0);
     const mean = (key: "latitude" | "longitude") => parts.reduce((sum, p) => sum + p.position[key] * p.weight, 0) / total;
     const velocity = parts.find(p => p.sighting.measurement.velocity)?.sighting.measurement.velocity;

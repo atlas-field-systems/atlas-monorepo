@@ -35,3 +35,17 @@ test("Direction updates keep a Track at its last known position", () => {
   assert.deepEqual(later.position, position);
   assert.equal(later.accuracy, 2);
 });
+
+test("An exact point and a range error rounded to zero both give finite Track positions", () => {
+  const range = {
+    form: "bearing-range", origin: position, bearing: 0, distance: 10,
+    uncertainty: { bearingError: 1, distanceError: 0.2 },
+  };
+  for (const location of [point(0), range]) {
+    const [track] = tracksOf([sighting("A3", 0, location)]);
+    const latitude = location === range ? position.latitude + 10 / 111_320 : position.latitude;
+    assert.ok(Math.abs(track.position.latitude - latitude) < 1e-10);
+    assert.ok(Math.abs(track.position.longitude - position.longitude) < 1e-10);
+    assert.equal(track.accuracy, 0);
+  }
+});
