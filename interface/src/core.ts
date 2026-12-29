@@ -93,7 +93,7 @@ function trailFix(position: Position, trail: Fix[], at = trail.length) {
 }
 
 /** Open trails. Every Position known of each by measurement time, however it arrived. */
-const opened = new Map<string, { known: Map<number, Position>; stop(): void }>();
+const opened = new Map<string, { known: Map<number, Position>; arriving?: Set<number>; stop(): void }>();
 export function openTrail(id: string) {
   if (opened.has(id)) return;
   const stop = desk.watchLateReport(id, late => {
@@ -104,24 +104,32 @@ export function openTrail(id: string) {
 }
 /** Adds Core's copy to what arrived while it was on its way. */
 async function load(id: string) {
+  const open = opened.get(id)!;
+  const { known } = open;
+  open.arriving = new Set();
   const { points } = await desk.trail(id);
-  const known = opened.get(id)?.known;
-  if (!known) return; // A new Run started meanwhile.
-  for (const { measurement } of points) known.set(Date.parse(measurement.measuredAt), measurement);
+  if (opened.get(id) !== open) return; // A new Run started meanwhile.
+  for (const { measurement } of points) {
+    const time = Date.parse(measurement.measuredAt);
+    if (!open.arriving.has(time)) known.set(time, measurement);
+  }
+  open.arriving = undefined;
   const trail: Fix[] = [];
   for (const [, position] of [...known].sort(([a], [b]) => a - b)) trail.push(trailFix(position, trail));
   useTrails.setState({ [id]: trail });
 }
 /** Puts one more Position where its time belongs. */
 function extend(id: string, position: Position) {
-  const known = opened.get(id)?.known;
+  const open = opened.get(id);
+  if (!open) return;
+  const { known } = open;
   const time = Date.parse(position.measuredAt);
-  if (!known || known.has(time)) return;
+  open.arriving?.add(time);
   known.set(time, position);
   const trail = useTrails.getState()[id];
   if (!trail) return; // Still loading. It joins the others then.
   const at = trail.findLastIndex(f => f.time < time) + 1;
-  const next = trail.toSpliced(at, 0, trailFix(position, trail, at));
+  const next = trail.toSpliced(at, trail[at]?.time === time ? 1 : 0, trailFix(position, trail, at));
   // Once the following fix is old enough to start the window, the insertion no longer matters.
   for (let i = at + 1; i < next.length && next[i].time - next[at + 1].time < speedWindow; i++) {
     next[i] = trailFix(known.get(next[i].time)!, next, i);
@@ -155,9 +163,16 @@ async function syncEvents() {
 function track(assets: Asset[]) {
   for (const asset of assets) {
     const position = report(asset, "position");
-    const last = useMotion.getState()[asset.id]?.last;
-    if (!position || last && Date.parse(position.measuredAt) <= last.time) continue;
-    useMotion.setState({ [asset.id]: { last: fix(position, last), previous: last } });
+    if (!position) continue;
+    const motion = useMotion.getState()[asset.id];
+    const last = motion?.last;
+    const time = Date.parse(position.measuredAt);
+    if (last && time < last.time) continue;
+    const correction = last?.time === time;
+    if (correction && last.latitude === position.position.latitude && last.longitude === position.position.longitude
+      && last.altitude === position.position.altitude && last.heading === position.heading) continue;
+    const previous = correction ? motion.previous : last;
+    useMotion.setState({ [asset.id]: { last: fix(position, previous), previous } });
     extend(asset.id, position);
   }
 }

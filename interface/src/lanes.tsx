@@ -62,7 +62,7 @@ function useCharge(asset: Asset, trail?: Fix[]) {
     )).then(found => { if (open) add(found); });
     return () => { open = false; };
   }, [asset.id, start]);
-  useEffect(() => add([latest]), [latest?.measuredAt]);
+  useEffect(() => add([latest]), [latest?.measuredAt, latest?.percentage]);
   return line;
 }
 

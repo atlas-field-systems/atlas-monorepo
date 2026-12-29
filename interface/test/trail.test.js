@@ -61,3 +61,34 @@ test("An open trail keeps its Positions and speeds through late reports and reco
   assert.deepEqual(await seen(), points.map(({ measurement }) => (Date.parse(measurement.measuredAt) - began) / 1000));
   assert.equal(points.length, sent);
 });
+
+test("Corrections replace the same measurement time in motion and the open trail", async t => {
+  const { north, page, openPage } = await workspace(t);
+  const description = { type: "rover", commands: [], reports: ["position"], settings: [], limits: {} };
+  await north.request({ type: "register", requestId: "register", asset: { name: "Scout", description, availableCommands: [] } });
+  const start = Date.now() - 10000;
+  async function send(second, latitude) {
+    const measurement = { report: "position", measuredAt: new Date(start + second * 1000).toISOString(), position: { latitude, longitude: 145 } };
+    const reply = await north.request({ type: "report", requestId: "p", reportId: "fix", assetId: "A1", measurement });
+    assert.equal(reply.type, "accepted");
+  }
+  await send(0, 35);
+  await send(4, 35.001);
+  await openPage('import * as page from "./core"; window.atlas = page;');
+  await page.route("**/trail", async route => {
+    const response = await route.fetch();
+    await send(4, 35.0015);
+    await page.waitForFunction(() => atlas.desk.asset("A1").reports[0].position.latitude === 35.0015);
+    await route.fulfill({ response });
+  });
+  await page.evaluate(() => atlas.openTrail("A1"));
+  await page.waitForFunction(() => atlas.useTrails.getState().A1?.length === 2);
+  assert.equal(await page.evaluate(() => atlas.useTrails.getState().A1[1].latitude), 35.0015);
+  await send(4, 35.002);
+  await page.waitForFunction(() => atlas.desk.asset("A1").reports[0].position.latitude === 35.002);
+  assert.equal(await page.evaluate(() => atlas.useMotion.getState().A1.last.latitude), 35.002);
+  await page.evaluate(() => { atlas.desk.watchLateReport("A1", () => window.late = true); });
+  await send(0, 35.002);
+  await page.waitForFunction(() => window.late);
+  assert.deepEqual(await page.evaluate(() => atlas.useTrails.getState().A1.map(f => [f.latitude, f.speed])), [[35.002, 0], [35.002, 0]]);
+});
