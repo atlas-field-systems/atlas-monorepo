@@ -326,11 +326,16 @@ export async function startCore(options: Options) {
   }
   if (state.area?.status === "downloading") prepare(state.area.outline);
   const boot = Date.parse(state.startedAt);
-  const initialLoad = performance.eventLoopUtilization();
+  // One sample a second. The oldest kept is up to five seconds back.
+  const samples = [performance.eventLoopUtilization()];
+  const sampling = setInterval(() => {
+    if (samples.push(performance.eventLoopUtilization()) > 5) samples.shift();
+  }, 1000);
   let closing: Promise<void> | undefined;
   async function shutdown(archived: boolean) {
     download?.abort();
     const closed = Promise.all([once(sockets, "close"), once(server, "close")]);
+    clearInterval(sampling);
     sockets.close();
     for (const socket of sockets.clients) socket.terminate();
     server.close();
@@ -791,7 +796,7 @@ export async function startCore(options: Options) {
               uptimeMs: now - boot,
               runDurationMs: now - Date.parse(state.run),
               connected: state.connected(),
-              load: performance.eventLoopUtilization(initialLoad).utilization,
+              load: performance.eventLoopUtilization(samples[0]).utilization,
               usedBytes: (disk.blocks - disk.bfree) * disk.bsize,
               totalBytes: disk.blocks * disk.bsize,
             },
