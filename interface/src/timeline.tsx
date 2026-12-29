@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { useEvents, useNow, useTrails, type Asset, type Fix } from "./core";
 import { clock, minute, span, speed, ticksOf } from "./format";
 import { fixAt } from "./map";
+import { shared } from "./moves";
 import { taskName } from "./state";
 import { useUi } from "./ui";
 import { jobsOf, silences, timeOf } from "./work";
@@ -36,7 +37,8 @@ export function useSpan(asset: Asset) {
   const [width, setWidth] = useState(600);
   const [range, setRange] = useState<keyof typeof ranges>("Run");
   const [hover, setHover] = useState<number>();
-  useEffect(() => {
+  useLayoutEffect(() => {
+    setWidth(box.current!.clientWidth);
     const watch = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
     watch.observe(box.current!);
     return () => watch.disconnect();
@@ -66,10 +68,10 @@ export function SpanHead({ asset, span: { at, now, start, range, setRange }, chi
   return (
     <header>
       {at === undefined
-        ? <b>{asset.name} since {clock(start)}</b>
+        ? <b {...shared("asset", asset.id, "since")}>{asset.name} since {clock(start)}</b>
         : <><b>{clock(at)}</b><span>{span(now - at)} ago</span><button className="text-button" onClick={() => useUi.setState({ at: undefined })}>Back to live</button></>}
       {children}
-      <div className="ranges" role="group" aria-label="Time range">
+      <div className="ranges" {...shared("asset", asset.id, "ranges")} role="group" aria-label="Time range">
         {(Object.keys(ranges) as (keyof typeof ranges)[]).map(r => <button key={r} aria-pressed={r === range} onClick={() => setRange(r)}>{r}</button>)}
       </div>
     </header>
@@ -105,7 +107,7 @@ export function Timeline({ asset }: { asset: Asset }) {
         <svg width={width} height={graph.top + graph.height}>
           {ticks.map(t => <g key={t}><line className="tick" x1={x(t)} x2={x(t)} y1={14} y2={graph.top + graph.height} /><text x={x(t) + 4} y={11}>{step < 60_000 ? clock(t) : minute(t)}</text></g>)}
           {gaps.map(({ from: a, to }) => <rect className="gap" key={a} x={Math.max(0, x(a))} width={Math.max(2, x(to ?? now) - Math.max(0, x(a)))} y={16} height={graph.top + graph.height - 16} />)}
-          {shape && <><path className="area" d={shape.area} /><path className="speed" d={shape.line} /><text x={4} y={graph.top + graph.height - 5}>{speed(shape.top)} top</text></>}
+          {shape && <><g {...shared("asset", asset.id, "chart")}><path className="area" d={shape.area} /><path className="speed" d={shape.line} /></g><text x={4} y={graph.top + graph.height - 5}>{speed(shape.top)} top</text></>}
           <Jobs span={over} top={19} />
           {at !== undefined && <line className="pin" x1={x(at)} x2={x(at)} y1={0} y2={graph.top + graph.height} />}
           {hover !== undefined && <line className="hover" x1={x(hover)} x2={x(hover)} y1={14} y2={graph.top + graph.height} />}

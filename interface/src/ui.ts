@@ -1,8 +1,8 @@
 // What this browser is showing. Nothing here reaches Core.
-import { flushSync } from "react-dom";
 import { create } from "zustand";
 import type { Api } from "@atlas-field-systems/api";
 import type { Point } from "./geo";
+import { restructure } from "./moves";
 
 export const panelNames = {
   assets: "Assets", observations: "Observations", tracks: "Tracks", features: "Geo features",
@@ -111,10 +111,8 @@ export const useUi = create<Ui>((set, get) => ({
     const { screen: old, selected } = get();
     if (screen === old && (!item || screen === "asset" && same(item, selected))) return then?.();
     history.pushState(null, "", addressOf(screen, item));
-    const next = entering(screen, get(), item);
-    if (!then) return set(next);
-    flushSync(() => set(next)); // The rest needs the new screen to be there.
-    then();
+    restructure(() => set(entering(screen, get(), item)));
+    then?.();
   },
   tell(fields) {
     const id = ++notice;
@@ -125,5 +123,5 @@ export const useUi = create<Ui>((set, get) => ({
 }));
 const arrive = () => { const [screen, item] = addressed(); return entering(screen, useUi.getState(), item); };
 useUi.setState(arrive());
-addEventListener("popstate", () => useUi.setState(arrive()));
+addEventListener("popstate", () => restructure(() => useUi.setState(arrive())));
 useUi.subscribe(({ panel, layers, width }) => localStorage.setItem("atlas-view", JSON.stringify({ panel: panel ?? null, layers, width })));

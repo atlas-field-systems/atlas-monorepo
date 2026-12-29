@@ -6,7 +6,8 @@ import { describe } from "../describe";
 import { age, clock, degrees, distance, meters, place, speed, whole } from "../format";
 import { areaOf, lengthOf, metres, middleOf, type Point } from "../geo";
 import { fixAt, type MapView } from "../map";
-import { assetSymbol, sightingSymbol, symbolUrl } from "../map/symbols";
+import { assetSymbol, sightingSymbol } from "../map/symbols";
+import { shared } from "../moves";
 import { openReports, useReports, useSeen } from "../seen";
 import { battery, doing, endOf, taskName, typeName } from "../state";
 import { idOf, landingOf, sensorName, size, spotOf, timeOf as seenAt, titleOf } from "../sightings";
@@ -16,7 +17,7 @@ import { useUi, type Selected } from "../ui";
 import { appliedPause, ask, assetOf, jobsOf, timeOf, type Job } from "../work";
 import { useNames, useTaskNames } from "./activity";
 import { FeatureMark, shapeName, sizeOf } from "./features";
-import { Facts, Head } from "./list";
+import { Facts, Head, Mark, partOf } from "./list";
 import { ObservationTab } from "./observations";
 import { DeviceDetails, GatewayDetails, PluginDetails, SourceDetails } from "./system";
 
@@ -37,14 +38,15 @@ function useThen(asset: Asset) {
   return at === undefined ? undefined : then;
 }
 
+const heights = new Map<string, number>(); // Kept, so another screen shows the height at once.
 export function useGround(point?: { latitude: number; longitude: number }) {
   const key = point && [point.latitude.toFixed(4), point.longitude.toFixed(4)].join();
-  const [height, setHeight] = useState<number>();
+  const [height, setHeight] = useState(() => key ? heights.get(key) : undefined);
   useEffect(() => {
     if (!key) return;
     const [latitude, longitude] = key.split(",").map(Number);
     let current = true;
-    desk.heightAt({ latitude, longitude }).then(h => { if (current) setHeight(h); }, () => {});
+    desk.heightAt({ latitude, longitude }).then(h => { if (h !== undefined) heights.set(key, h); if (current) setHeight(h); }, () => {});
     return () => { current = false; };
   }, [key]);
   return height;
@@ -84,7 +86,7 @@ export function Commands({ asset }: { asset: Asset }) {
   return (
     <div className="commands">
       {actions.map(({ text, pressed, waiting, off, run }, i) => (
-        <button key={i} disabled={!live} data-off={off} data-waiting={waiting} aria-pressed={pressed}
+        <button key={i} {...shared("asset", asset.id, "command", text)} disabled={!live} data-off={off} data-waiting={waiting} aria-pressed={pressed}
           title={off ? `${asset.name} says it cannot do this right now. You can still send it.` : undefined} onClick={run}>{text}</button>
       ))}
     </div>
@@ -144,8 +146,8 @@ export function Readings({ asset, view, without = [] }: { asset: Asset; view: Ma
       <tbody>
         {rows.filter(([key]) => !without.includes(key)).map(([key, value, before, old, tone]) => (
           <tr key={key}>
-            <th scope="row">{key}</th>
-            <td data-tone={tone}>{value || "Not reported"}</td>
+            <th scope="row" {...shared("asset", asset.id, key, "label")}>{key}</th>
+            <td data-tone={tone} {...shared("asset", asset.id, key)}>{value || "Not reported"}</td>
             {at === undefined ? <td className="end">{old !== undefined && age(old)}</td> : <td className="then">{before || ""}</td>}
           </tr>
         ))}
@@ -175,7 +177,7 @@ export function Queue({ asset }: { asset: Asset }) {
   let from: Point | undefined = fix;
   return (
     <section>
-      <h3>Queue</h3>
+      <h3 {...shared("asset", asset.id, "Queue")}>Queue</h3>
       {!queue.length && !cancelling.length && <p className="quiet-line">Empty</p>}
       {[...queue, ...cancelling].map((task, i) => {
         const { action, execution } = task;
@@ -184,7 +186,7 @@ export function Queue({ asset }: { asset: Asset }) {
         from = target ?? from;
         const job = jobs.find(j => j.id === task.id);
         return (
-          <div className="task" key={task.id}>
+          <div className="task" key={task.id} {...shared("task", task.id)}>
             <i data-confirmed={asset.queue?.taskIds.includes(task.id)}>{i + 1}</i>
             <b>{taskName(action)}</b>
             <span>{gap !== undefined && distance(gap)}</span>
@@ -211,9 +213,9 @@ export function History({ asset }: { asset: Asset }) {
     .reverse().slice(0, 200), [events, asset.id, taskOf]);
   return (
     <section className="history">
-      <h3>History</h3>
+      <h3 {...shared("asset", asset.id, "History")}>History</h3>
       {lines.map(({ index, time, line }) => (
-        <button className="row event-row" key={index} aria-pressed={at === time && picked === index} onClick={() => { setPicked(index); useUi.setState({ at: time }); }}>
+        <button className="row event-row" key={index} {...shared("asset", asset.id, "event", index)} aria-pressed={at === time && picked === index} onClick={() => { setPicked(index); useUi.setState({ at: time }); }}>
           <time>{clock(time)}</time>
           <span data-tone={line.tone}>{line.text}</span>
         </button>
@@ -229,12 +231,13 @@ function AssetDetails({ asset, view }: { asset: Asset; view: MapView }) {
   const now = useNow();
   const state = doing(asset, tasks, fix);
   const lost = asset.contact.status === "no" && fix ? " for " + age(now - fix.time) : "";
+  const item: Selected = { type: "asset", id: asset.id };
   return (
     <>
-      <Head mark={<img src={symbolUrl(assetSymbol(asset).sidc)} alt="" />} name={asset.name}
-        state={<span data-tone={state.tone}>{state.text + lost}</span>} kind={typeName[asset.description.type] + " " + asset.id}
+      <Head item={item} mark={<Mark item={item} sidc={assetSymbol(asset).sidc} />} name={asset.name}
+        state={<span data-tone={state.tone} {...partOf(item, "state")}>{state.text + lost}</span>} kind={typeName[asset.description.type] + " " + asset.id}
         tools={<>
-          <button className="icon-button" title="Open full screen" onClick={() => useUi.getState().go("asset", { type: "asset", id: asset.id })}><Maximize2 /></button>
+          <button className="icon-button" title="Open full screen" onClick={() => useUi.getState().go("asset", item)}><Maximize2 /></button>
           <button className="icon-button" title="Center on map" onClick={() => fix && view.look(fix)}><Crosshair /></button>
           <button className="icon-button" title="Follow" aria-pressed={following}
             onClick={() => useUi.getState().go("map", undefined, () => useUi.setState({ follow: following ? undefined : asset.id }))}><LocateFixed /></button>
@@ -261,6 +264,7 @@ function SightingDetails({ id, view }: { id: string; view: MapView }) {
   const { sourceId, classification, location, confidence, sensor, velocity, note } = sighting.measurement;
   const spot = spotOf(location);
   const landing = landingOf(sighting);
+  const item: Selected = { type: "sighting", id };
   const altitude = location.form === "point" ? location.position.altitude : location.form === "area" ? location.altitude : undefined;
   const margin = "altitudeError" in location.uncertainty && location.uncertainty.altitudeError;
   const rows: [string, ReactNode][] = [
@@ -288,7 +292,7 @@ function SightingDetails({ id, view }: { id: string; view: MapView }) {
   ];
   return (
     <>
-      <Head mark={<img src={symbolUrl(sightingSymbol(sighting).sidc)} alt="" />} name={titleOf(sighting)}
+      <Head item={item} mark={<Mark item={item} sidc={sightingSymbol(sighting).sidc} />} name={titleOf(sighting)}
         state={<span className="cap">{classification.affiliation ?? "unknown"}</span>} kind={"Observation " + id}
         tools={<button className="icon-button" title="Center on map" onClick={() => view.lookAt(sighting)}><Crosshair /></button>} />
       <div className="scroll"><Facts rows={rows} /></div>
@@ -304,7 +308,7 @@ function TrackDetails({ id, view }: { id: string; view: MapView }) {
   const reports = track.from.flatMap(sighting => all[idOf(sighting)] ?? []);
   return (
     <>
-      <Head mark={<img src={symbolUrl(sightingSymbol(track.from[0]).sidc)} alt="" />} name={track.kind}
+      <Head item={{ type: "track", id }} mark={<Mark item={{ type: "track", id }} sidc={sightingSymbol(track.from[0]).sidc} />} name={track.kind}
         state={<span className="cap">{track.from[0].measurement.classification.affiliation ?? "unknown"}</span>} kind={track.name}
         tools={<button className="icon-button" title="Center on map" onClick={() => view.look(track.position, 700, Math.max(view.map.getZoom(), 14.5))}><Crosshair /></button>} />
       <div className="scroll">
@@ -330,7 +334,7 @@ function FeatureDetails({ id, view }: { id: string; view: MapView }) {
   const middle = middleOf(geometry);
   return (
     <>
-      <Head mark={<FeatureMark feature={feature} />} name={label} state={sizeOf(feature)} kind={shapeName[geometry.type] + " " + id}
+      <Head item={{ type: "feature", id }} mark={<FeatureMark feature={feature} />} name={label} state={sizeOf(feature)} kind={shapeName[geometry.type] + " " + id}
         tools={<button className="icon-button" title="Center on map" onClick={() => view.look(middle)}><Crosshair /></button>} />
       <div className="scroll">
         <Facts rows={[

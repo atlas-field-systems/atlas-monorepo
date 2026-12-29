@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { usePicture } from "./core";
 import { Board } from "./diagram";
+import { shared } from "./moves";
 import { AssetTab } from "./panels/assets";
 import { useSystemFeed } from "./system";
 import { useUi, type Screen } from "./ui";
@@ -21,10 +22,10 @@ export function Home() {
   useSystemFeed(true);
   return (
     <div className="home">
-      <section className="home-map hole"><To screen="map" className="door"><h2>Map<ChevronRight /></h2></To></section>
-      <section className="home-system"><To screen="system" className="door"><h2>System<ChevronRight /></h2></To><Board brief /></section>
+      <section className="home-map hole"><To screen="map" className="door"><h2><span {...shared("title/Map")}>Map</span><ChevronRight /></h2></To></section>
+      <section className="home-system"><To screen="system" className="door"><h2><span {...shared("title/System")}>System</span><ChevronRight /></h2></To><Board brief /></section>
       <section className="home-assets">
-        <h2>Assets</h2>
+        <h2 {...shared("title/Assets")}>Assets</h2>
         <div>{assets.toSorted((a, b) => a.name.localeCompare(b.name)).map(asset => <AssetTab key={asset.id} asset={asset} />)}</div>
       </section>
     </div>

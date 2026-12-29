@@ -6,16 +6,17 @@ import { menuOn, useUi } from "../ui";
 
 const at = ({ latitude, longitude }: Point): [number, number] => [longitude, latitude];
 type Spot = Point & { altitude?: number };
-type Move = { center?: Point; zoom?: number; pitch?: number; bearing?: number; padding?: { left?: number; right?: number; bottom?: number } };
+type Move = { center?: Point; height?: number; zoom?: number; pitch?: number; bearing?: number; padding?: { left?: number; right?: number; bottom?: number } };
+const settle = (part: number) => 1 - (1 - part) ** 3;
 
 /** How much of the map the panels cover on each side, in pixels. The map always fills the window, so a new screen only moves the panels. */
-export function covered() {
+export function covered(ui = useUi.getState()) {
   const hole = document.querySelector<HTMLElement>(".hole"); // Where Home and an Asset's screen let the map show.
   if (hole) {
     const main = hole.offsetParent!;
     return { left: hole.offsetLeft, right: main.clientWidth - hole.offsetLeft - hole.offsetWidth, bottom: main.clientHeight - hole.offsetHeight };
   }
-  const ui = useUi.getState(), onMap = ui.screen === "map";
+  const onMap = ui.screen === "map";
   return { left: (onMap ? 40 : 0) + (menuOn(ui) ? ui.width : 0), right: 0, bottom: onMap && ui.selected?.type === "asset" ? 116 : 0 };
 }
 
@@ -57,20 +58,22 @@ export function cameraOf(map: Map) {
   for (const end of ["pointerup", "pointercancel"]) addEventListener(end, () => { held = false; }, true);
   container.addEventListener("wheel", stop, { capture: true, passive: true });
 
+  const read = () => ({ center: point(map.getCenter().toArray()), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), height: map.getCenterElevation(), padding: map.getPadding() });
+  let origin: ReturnType<typeof read> | undefined;
   /** Turns, tilts and zooms around the middle of what you see unless it is given somewhere to go. */
-  function ease(to: Move, duration = 600) {
+  function ease(to: Move, duration = 600, curve = settle) {
     stop();
-    const start = { center: point(map.getCenter().toArray()), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), height: map.getCenterElevation(), padding: map.getPadding() };
+    const start = origin ?? read();
     const center = to.center ?? (useUi.getState().follow ? start.center : middle());
-    const { zoom = start.zoom, pitch = start.pitch, bearing = start.bearing, padding = covered() } = to;
-    const height = aloft ? start.height : groundAt(center);
+    const { zoom = map.getZoom(), pitch = map.getPitch(), bearing = map.getBearing(), padding = covered() } = to;
+    const height = to.height ?? (aloft ? start.height : groundAt(center));
     const turn = ((bearing - start.bearing + 540) % 360) - 180;
     const reach = zoom > start.zoom ? Math.min(2, 2 ** (zoom - start.zoom)) : Math.max(0.5, 2 ** (zoom - start.zoom));
     const began = performance.now();
     map.setCenterClampedToGround(false);
     function step(now: number) {
       const part = duration ? Math.min(1, Math.max(0, now - began) / duration) : 1;
-      const k = 1 - (1 - part) ** 3;
+      const k = curve(part);
       const mix = (from: number, to: number, by = k) => from + (to - from) * by;
       const near = k * reach ** (1 - k); // Zooming in, most of the way sideways comes first.
       frame = part < 1 ? requestAnimationFrame(step) : 0;
@@ -84,19 +87,34 @@ export function cameraOf(map: Map) {
     last = () => step(Infinity);
     step(began);
   }
-  /** Goes straight to the end of the move it is making. */
-  function finish() {
-    if (!frame) return;
+  /** Turns the move it is making into a move to somewhere else, worked out from where this one would have ended. */
+  function redirect(go: () => void) {
+    if (!frame) return go();
+    origin = read();
     cancelAnimationFrame(frame);
     last();
+    go();
+    origin = undefined;
   }
 
   function look(position: Spot, duration = 600, zoom = map.getZoom()) {
     // On a tilted map something high up is drawn far above its spot, so stay far enough out to see it.
     const height = position.altitude === undefined ? 0 : position.altitude - groundAt(position);
     const rise = height * Math.sin((map.getPitch() * Math.PI) / 180);
-    const closest = rise > 0 && !aloft ? Math.log2((0.12 * away(0, position.latitude)) / rise) : Infinity;
-    ease({ center: position, zoom: Math.min(zoom, closest) }, duration);
+    const limit = rise > 0 && !aloft ? Math.log2((0.12 * away(0, position.latitude)) / rise) : Infinity;
+    ease({ center: position, zoom: Math.min(zoom, limit) }, duration);
+  }
+  /** MapLibre only draws something in the air while the ground below it is in view. This is as close as that allows. */
+  function closest(position: Spot, degrees = map.getPitch()) {
+    if (position.altitude === undefined) return Infinity;
+    const above = position.altitude - groundAt(position), room = (container.clientHeight - covered().bottom) / 2 - 30, pitch = (degrees * Math.PI) / 180;
+    const nearest = (1.5 * container.clientHeight * above * Math.sin(pitch)) / room - above * Math.cos(pitch);
+    return nearest > 0 ? Math.log2(away(0, position.latitude) / nearest) : Infinity;
+  }
+  /** Goes to an Asset to follow it from there. */
+  function join(position: Spot, { zoom, pitch }: { zoom: number; pitch: number }, duration: number, curve: typeof settle) {
+    aloft = position.altitude !== undefined;
+    ease({ center: position, height: position.altitude, zoom: Math.min(zoom, closest(position, pitch)), pitch, bearing: 0 }, duration, curve);
   }
   /** Moves part of the way to a followed Asset. Says whether there is still a way to go. */
   function chase(position: Spot) {
@@ -105,19 +123,15 @@ export function cameraOf(map: Map) {
     aloft = position.altitude !== undefined;
     map.setCenterClampedToGround(!aloft);
     const step = (from: number, to: number) => from + (to - from) * 0.3;
-    // MapLibre only draws something in the air while the ground below it is in view, so do not get closer than that.
-    const zoom = map.getZoom(), pitch = (map.getPitch() * Math.PI) / 180;
-    const above = (position.altitude ?? 0) - groundAt(position), room = (container.clientHeight - wanted.bottom) / 2 - 30;
-    const nearest = (1.5 * container.clientHeight * above * Math.sin(pitch)) / room - above * Math.cos(pitch);
-    const closest = aloft && nearest > 0 ? Math.log2(away(0, position.latitude) / nearest) : Infinity;
+    const zoom = map.getZoom(), limit = closest(position);
     map.jumpTo({
       center: [step(center.lng, position.longitude), step(center.lat, position.latitude)],
       padding: { left: step(padding.left ?? 0, wanted.left), right: step(padding.right ?? 0, wanted.right), bottom: step(padding.bottom ?? 0, wanted.bottom) },
-      ...(zoom > closest && { zoom: step(zoom, closest) }),
+      ...(zoom > limit && { zoom: step(zoom, limit) }),
       ...(position.altitude !== undefined && { elevation: step(height, position.altitude) }),
     });
-    const left = metres(point([center.lng, center.lat]), position) + Math.abs((position.altitude ?? height) - height);
-    return left > away(zoom, center.lat) / 1000 || zoom > closest + 0.01;
+    const rest = metres(point([center.lng, center.lat]), position) + Math.abs((position.altitude ?? height) - height);
+    return rest > away(zoom, center.lat) / 1000 || zoom > limit + 0.01;
   }
   /** Slides the map just enough that the sidebar and timeline do not open over what was clicked. */
   function uncover({ x, y }: { x: number; y: number }) {
@@ -129,7 +143,7 @@ export function cameraOf(map: Map) {
   }
   const zoom = (by: number) => ease({ zoom: Math.round(map.getZoom()) + by }, 300);
   /** Shows all of these at once. */
-  function show(spots: Spot[], level = false, duration = 700) {
+  function show(spots: Spot[], level = false, duration = 700, curve = settle) {
     const lng = spots.map(p => p.longitude), lat = spots.map(p => p.latitude);
     const [west, south, east, north] = [Math.min(...lng), Math.min(...lat), Math.max(...lng), Math.max(...lat)];
     const center = { latitude: (south + north) / 2, longitude: (west + east) / 2 };
@@ -147,7 +161,7 @@ export function cameraOf(map: Map) {
     // Whatever stands above the ground is closer to the camera and looks bigger, so step back by as much.
     const rise = Math.max(0, Math.max(...spots.map(p => p.altitude ?? 0)) - groundAt(center));
     const distance = away(fits, center.latitude);
-    ease({ center, zoom: fits - Math.log2((distance + rise) / distance), bearing, ...(level && { pitch: 0 }) }, duration);
+    ease({ center, zoom: fits - Math.log2((distance + rise) / distance), bearing, ...(level && { pitch: 0 }) }, duration, curve);
   }
-  return { stop, finish, ease, look, land, chase, uncover, zoom, show, moving: () => frame > 0 };
+  return { stop, redirect, ease, look, land, join, chase, uncover, zoom, show, moving: () => frame > 0 };
 }

@@ -2,26 +2,28 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { desk, report, useMotion, useNow, usePicture, type Asset, type Gateway } from "./core";
 import { age, minute, speed, whole } from "./format";
-import { assetSymbol, symbolUrl } from "./map/symbols";
+import { assetSymbol } from "./map/symbols";
+import { shared } from "./moves";
+import { Mark, partOf, type Info } from "./panels/list";
 import { marks, Meter } from "./panels/system";
 import { battery, doing } from "./state";
 import { sourceName, supplies, useSystem, useSystemFeed, type SourceId } from "./system";
 import { useUi, type Selected } from "./ui";
 
-type Info = { text?: string; tone?: "bad" | "warn" };
 const since = (now: number, heard?: string | null): Info => ({ text: heard ? age(now - Date.parse(heard)) : undefined });
 function Node({ item, mark, name, fresh, info, end, onLook }: {
   item: Selected; mark: ReactNode; name: string; fresh?: Info; info: (Info | undefined | false)[]; end?: Info; onLook(id?: string): void;
 }) {
   const selected = useUi(u => u.open && u.selected?.type === item.type && u.selected.id === item.id);
+  const of = (part?: string) => item.type === "asset" ? partOf(item, part) : {}; // Other screens show an Asset in other shapes, so its parts move on their own.
   return (
-    <button className="node" data-node={item.id} aria-pressed={selected} onClick={e => { e.stopPropagation(); useUi.getState().select(item); }}
+    <button className="node" data-node={item.id} {...partOf(item, "box")} aria-pressed={selected} onClick={e => { e.stopPropagation(); useUi.getState().select(item); }}
       onPointerEnter={() => onLook(item.id)} onPointerLeave={() => onLook()}>
       {mark}
-      <span><b>{name}</b><span className="end" data-tone={fresh?.tone}>{fresh?.text}</span></span>
+      <span><b {...of("name")}>{name}</b><span className="end" data-tone={fresh?.tone} {...of("age")}>{fresh?.text}</span></span>
       <span className="node-info">
-        {info.map(part => part && part.text && <span key={part.text} className="cap" data-tone={part.tone}>{part.text}</span>)}
-        {end?.text && <span className="end" data-tone={end.tone}>{end.text}</span>}
+        {info.map(part => part && part.text && <span key={part.text} className="cap" data-tone={part.tone} {...of(part.part)}>{part.text}</span>)}
+        {end?.text && <span className="end" data-tone={end.tone} {...of(end.part)}>{end.text}</span>}
       </span>
     </button>
   );
@@ -71,7 +73,7 @@ function CoreNode() {
   const gigabytes = (bytes: number) => whole(bytes / 1e9);
   const full = service?.health === "storageFull";
   return (
-    <button className="node hub" data-node="core" onClick={() => { const { screen, go, select } = useUi.getState(); if (screen === "system") select(); else go("system"); }}>
+    <button className="node hub" data-node="core" {...shared("core")} onClick={() => { const { screen, go, select } = useUi.getState(); if (screen === "system") select(); else go("system"); }}>
       <span><b>Core</b><span className="end" data-tone={!live || full ? "bad" : undefined}>{!live ? "Lost" : full ? "Disk full" : "Healthy"}</span></span>
       {service && <>
         <span title="Over the last five seconds">Load<b>{Math.round(service.load * 100)}%</b></span>
@@ -90,8 +92,9 @@ function AssetNode({ asset, onLook }: { asset: Asset; onLook(id?: string): void 
   const fix = useMotion(m => m[asset.id]?.last);
   const position = report(asset, "position");
   const reached = asset.contact.status === "yes";
-  return <Node item={{ type: "asset", id: asset.id }} mark={<img src={symbolUrl(assetSymbol(asset).sidc)} alt="" />} name={asset.name} onLook={onLook}
-    fresh={since(now, position?.measuredAt)} info={[doing(asset, tasks, fix), reached && fix && fix.speed > 0.3 && { text: speed(fix.speed) }]} end={battery(asset)} />;
+  const item: Selected = { type: "asset", id: asset.id };
+  return <Node item={item} mark={<Mark item={item} sidc={assetSymbol(asset).sidc} />} name={asset.name} onLook={onLook}
+    fresh={since(now, position?.measuredAt)} info={[{ ...doing(asset, tasks, fix), part: "state" }, reached && fix && fix.speed > 0.3 && { text: speed(fix.speed), part: "Speed" }]} end={{ ...battery(asset), part: "Battery" }} />;
 }
 
 function GatewayNode({ gateway, own, onLook }: { gateway: Gateway; own: Asset[]; onLook(id?: string): void }) {
@@ -170,8 +173,8 @@ export function Board({ brief }: { brief?: boolean }) {
       <CoreNode />
       <div className="branches">
         {branches.map(({ gateway, own }, i) => [
-          <div className="titled" key={gateway.id}>{!i && <h3>Gateways</h3>}<GatewayNode gateway={gateway} own={own} onLook={setLooked} /></div>,
-          !brief && <div className="titled" key={gateway.id + "/assets"}>{!i && <h3>Assets</h3>}{own.map(asset => <AssetNode key={asset.id} asset={asset} onLook={setLooked} />)}</div>,
+          <div className="titled" key={gateway.id}>{!i && <h3 {...shared("title/Gateways")}>Gateways</h3>}<GatewayNode gateway={gateway} own={own} onLook={setLooked} /></div>,
+          !brief && <div className="titled" key={gateway.id + "/assets"}>{!i && <h3 {...shared("title/Assets")}>Assets</h3>}{own.map(asset => <AssetNode key={asset.id} asset={asset} onLook={setLooked} />)}</div>,
         ])}
       </div>
     </div>

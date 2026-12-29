@@ -5,11 +5,12 @@ import { clock, degrees, distance, meters, speed } from "./format";
 import { metres } from "./geo";
 import { inLanes, Lanes } from "./lanes";
 import { fixAt, type MapView } from "./map";
-import { assetSymbol, symbolUrl } from "./map/symbols";
+import { assetSymbol } from "./map/symbols";
+import { shared } from "./moves";
 import { Commands, History, Queue, Readings } from "./panels/details";
-import { Facts } from "./panels/list";
+import { Facts, Mark, partOf } from "./panels/list";
 import { doing, typeName } from "./state";
-import { useUi } from "./ui";
+import { useUi, type Selected } from "./ui";
 import { assetOf, jobsOf, timeOf } from "./work";
 
 const around = (bearing: number, away: number): [number, number] => [Math.sin((bearing * Math.PI) / 180) * away, -Math.cos((bearing * Math.PI) / 180) * away];
@@ -35,10 +36,10 @@ function Compass({ asset }: { asset: Asset }) {
         {heading !== undefined && <path className="heading-now" d={arrow(heading)} />}
       </svg>
       <dl>
-        {heading !== undefined && <><dt>Heading</dt><dd>{degrees(heading)}</dd></>}
+        {heading !== undefined && <><dt {...shared("asset", asset.id, "Heading/label")}>Heading</dt><dd {...shared("asset", asset.id, "Heading")}>{degrees(heading)}</dd></>}
         {camera && <>
-          <dt>Camera</dt>
-          <dd>{degrees(camera.orientation.bearing)}, {Math.abs(camera.orientation.elevation)}° {camera.orientation.elevation < 0 ? "down" : "up"}</dd>
+          <dt {...shared("asset", asset.id, "Camera/label")}>Camera</dt>
+          <dd {...shared("asset", asset.id, "Camera")}>{degrees(camera.orientation.bearing)}, {Math.abs(camera.orientation.elevation)}° {camera.orientation.elevation < 0 ? "down" : "up"}</dd>
           <dt>Field of view</dt><dd>{camera.horizontalFov}° × {camera.verticalFov}°</dd>
         </>}
       </dl>
@@ -93,18 +94,19 @@ export function AssetScreen({ view }: { view: MapView }) {
   const tasks = usePicture(p => p.tasks);
   const fix = useMotion(m => id === undefined ? undefined : m[id]?.last);
   // An Asset lives as long as its Run.
-  useEffect(() => { if (!asset) useUi.getState().go("home"); }, [!asset]);
+  useEffect(() => { if (!asset) queueMicrotask(() => useUi.getState().go("home")); }, [!asset]); // React changes the page after this.
   if (!asset) return null;
   const state = doing(asset, tasks, fix);
   const works = asset.description.commands.length > 0;
+  const item: Selected = { type: "asset", id: asset.id };
   return (
     <div className="asset-screen" key={asset.id}>
       <section className="asset-info">
         <div className="detail-head">
-          <img src={symbolUrl(assetSymbol(asset).sidc)} alt="" />
+          <Mark item={item} sidc={assetSymbol(asset).sidc} />
           <div>
-            <h2 className="cap">{asset.name}</h2>
-            <p><span data-tone={state.tone}>{state.text}</span><span>{typeName[asset.description.type]} {asset.id}</span></p>
+            <h2 className="cap" {...partOf(item, "name")}>{asset.name}</h2>
+            <p><span data-tone={state.tone} {...partOf(item, "state")}>{state.text}</span><span {...partOf(item, "kind")}>{typeName[asset.description.type]} {asset.id}</span></p>
           </div>
         </div>
         <Commands asset={asset} />

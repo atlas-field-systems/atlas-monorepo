@@ -125,7 +125,7 @@ export function App() {
   const target = useAsset(picking);
   useEffect(() => { void openMap(container.current!).then(setView); }, []);
   const covered = screen === "system" && !ui.boxing;
-  useLayoutEffect(() => view?.enter(covered ? undefined : screen), [view, covered, screen]);
+  useLayoutEffect(() => view?.enter(screen, covered), [view, covered, screen]);
   useEffect(() => { document.title = (screen === "asset" ? asset?.name + " · " : screen === "home" ? "" : screenName[screen] + " · ") + "Atlas"; }, [screen, asset?.name]);
   useEffect(() => {
     function key(event: KeyboardEvent) {
@@ -154,6 +154,7 @@ export function App() {
     <div className="app" data-screen={screen} data-panel={!!panel} data-timeline={!!timed} style={{ "--sidebar": ui.width + "px" } as CSSProperties}>
       <Bar />
       <main>
+        <div className="behind" inert />
         <div className="stage" inert={!mapped}>
           <div className="map" ref={container} />
           {view && mapped && <>
@@ -186,6 +187,7 @@ export function App() {
         </>}
         <Notices />
       </main>
+      <div className="air" inert />
     </div>
   );
 }

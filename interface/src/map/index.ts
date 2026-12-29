@@ -11,6 +11,7 @@ import { between, metres, middleOf, point as pointOf, type Point } from "../geo"
 import { aimOf, anchorOf, idOf, landingOf, spotOf, timeOf } from "../sightings";
 import { endOf } from "../state";
 import { tracksOf } from "../tracks";
+import { easing, glide, still, takes } from "../moves";
 import { useUi, type Screen } from "../ui";
 import { basemap, nameLayers, roadLayers } from "./basemap";
 import { assetSymbol, colors, draw, everySymbol, featureColors, headingIcon, sightingSymbol, stopIcon, targetIcon, type Variant } from "./symbols";
@@ -86,8 +87,10 @@ export async function openMap(container: HTMLElement) {
   const ghost = viewport.addGroup<Properties>("ghost", { interactive: false, style: styled({ iconRotationAlignment: "viewport" }) });
   const assets = viewport.addGroup<Properties>("assets", { style: styled({ iconRotationAlignment: "viewport" }) });
 
-  // Lines that belong to the Interface sit under every symbol.
-  const under = map.getStyle().layers.find(l => l.id.startsWith("rl:") && l.type !== "hillshade")?.id;
+  // Lines that belong to the Interface sit under every symbol. MapLibre lays areas and lines over the terrain in one go as long
+  // as nothing else comes between them. Every extra go is drawn again for all of the ground whenever an Asset moves.
+  const { layers: stock } = map.getStyle();
+  const under = stock.find(l => l.id.startsWith("rl:") && l.type !== "hillshade")?.id, flat = stock.find(l => l.type === "symbol")?.id;
   const sources = ["offline", "features", "regions", "reports", "trail", "tail", "plan", "draft"] as const;
   for (const id of sources)
     map.addSource(id, { type: "geojson", lineMetrics: id === "trail", tolerance: 0.2, data: { type: "FeatureCollection", features: [] } });
@@ -106,29 +109,32 @@ export async function openMap(container: HTMLElement) {
   // An area carries its name on one extra point in its middle. On the outline itself the name repeats in every tile.
   const spot: ExpressionSpecification = ["all", shape("Point"), ["!", ["has", "middle"]]];
   const wide = (idle: number): DataDrivenPropertyValueSpecification<number> => ["case", ["get", "selected"], idle * 2, idle];
-  map.addLayer({ id: "offline-fill", type: "fill", source: "offline", paint: { "fill-color": "#e8ecec", "fill-opacity": 0.06 } }, under);
-  map.addLayer({ id: "offline", type: "line", source: "offline", paint: { "line-color": "#e8ecec", "line-width": 1.5, "line-dasharray": [4, 3] } }, under);
-  map.addLayer({ id: "feature-fill", type: "fill", source: "features", filter: shape("Polygon"), paint: { "fill-color": ["get", "color"], "fill-opacity": ["case", ["get", "selected"], 0.17, 0.07] } }, under);
-  map.addLayer({ id: "feature-line", type: "line", source: "features", layout: round, paint: { "line-color": ["get", "color"], "line-width": wide(1.5), "line-opacity": ["case", ["get", "selected"], 1, 0.8] } }, under);
-  map.addLayer({ id: "feature-reach", type: "line", source: "features", paint: { "line-width": 16, "line-opacity": 0 } }, under);
+  map.addLayer({ id: "offline-fill", type: "fill", source: "offline", paint: { "fill-color": "#e8ecec", "fill-opacity": 0.06 } }, flat);
+  map.addLayer({ id: "offline", type: "line", source: "offline", paint: { "line-color": "#e8ecec", "line-width": 1.5, "line-dasharray": [4, 3] } }, flat);
+  map.addLayer({ id: "feature-fill", type: "fill", source: "features", filter: shape("Polygon"), paint: { "fill-color": ["get", "color"], "fill-opacity": ["case", ["get", "selected"], 0.17, 0.07] } }, flat);
+  map.addLayer({ id: "feature-line", type: "line", source: "features", layout: round, paint: { "line-color": ["get", "color"], "line-width": wide(1.5), "line-opacity": ["case", ["get", "selected"], 1, 0.8] } }, flat);
+  map.addLayer({ id: "feature-reach", type: "line", source: "features", paint: { "line-width": 16, "line-opacity": 0 } }, flat);
   map.addLayer({ id: "feature-point", type: "circle", source: "features", filter: spot, paint: { "circle-color": ["get", "color"], "circle-radius": ["case", ["get", "selected"], 7, 5], "circle-stroke-color": ["case", ["get", "selected"], "#ffffff", "#0b0d0e"], "circle-stroke-width": 1.5 } }, under);
   const named: SymbolLayerSpecification["paint"] = { "text-color": ["get", "color"], "text-halo-color": "#0b0d0e", "text-halo-width": 1.4 };
   const name: SymbolLayerSpecification["layout"] = { "text-field": ["get", "label"], "text-font": ["Archivo"], "text-size": 12, "text-allow-overlap": true };
   map.addLayer({ id: "feature-name", type: "symbol", source: "features", filter: ["has", "middle"], layout: name, paint: named }, under);
   map.addLayer({ id: "feature-point-name", type: "symbol", source: "features", filter: spot, layout: { ...name, "text-anchor": "left", "text-offset": [0.9, 0] }, paint: named }, under);
   map.addLayer({ id: "feature-line-name", type: "symbol", source: "features", filter: shape("LineString"), layout: { ...name, "symbol-placement": "line-center", "text-rotation-alignment": "viewport", "text-max-angle": 180, "text-anchor": "right", "text-offset": [-0.8, 0] }, paint: named }, under);
-  map.addLayer({ id: "region-fill", type: "fill", source: "regions", paint: { "fill-color": ["get", "color"], "fill-opacity": ["case", ["get", "selected"], 0.2, 0.07] } }, under);
-  map.addLayer({ id: "region-line", type: "line", source: "regions", paint: { "line-color": ["get", "color"], "line-opacity": ["case", ["get", "selected"], 1, 0.55], "line-width": ["case", ["get", "selected"], 1.75, 1] } }, under);
+  map.addLayer({ id: "region-fill", type: "fill", source: "regions", paint: { "fill-color": ["get", "color"], "fill-opacity": ["case", ["get", "selected"], 0.2, 0.07] } }, flat);
+  map.addLayer({ id: "region-line", type: "line", source: "regions", paint: { "line-color": ["get", "color"], "line-opacity": ["case", ["get", "selected"], 1, 0.55], "line-width": ["case", ["get", "selected"], 1.75, 1] } }, flat);
   map.addLayer({ id: "report", type: "circle", source: "reports", paint: { "circle-color": ["get", "color"], "circle-opacity": 0.85, "circle-radius": ["interpolate", ["linear"], ["zoom"], 12, 1.25, 16, 2.5] } }, under);
-  map.addLayer({ id: "trail-case", type: "line", source: "trail", layout: round, paint: { "line-color": "#07090a", "line-width": 5.5, "line-opacity": 0.55 } }, under);
+  map.addLayer({ id: "trail-case", type: "line", source: "trail", layout: round, paint: { "line-color": "#07090a", "line-width": 5.5, "line-opacity": 0.55 } }, flat);
   map.addLayer({
     id: "trail", type: "line", source: "trail", layout: round,
     paint: { "line-width": 2.5, "line-gradient": ["interpolate", ["linear"], ["line-progress"], 0, "#2f5866", 0.6, "#4f9ab3", 1, colors.friendly] },
-  }, under);
-  map.addLayer({ id: "tail", type: "line", source: "tail", layout: round, paint: { "line-width": 2.5, "line-color": colors.friendly } }, under);
-  map.addLayer({ id: "trail-reach", type: "line", source: "trail", paint: { "line-width": 22, "line-opacity": 0 } }, under);
-  map.addLayer({ id: "plan", type: "line", source: "plan", paint: { "line-color": "#e8ecec", "line-width": 1.5, "line-dasharray": [4, 3] } }, under);
-  map.addLayer({ id: "draft", type: "line", source: "draft", paint: { "line-color": "#ffffff", "line-width": 1.5, "line-dasharray": [1.5, 2] } }, under);
+  }, flat);
+  map.addLayer({ id: "tail", type: "line", source: "tail", layout: round, paint: { "line-width": 2.5, "line-color": colors.friendly } }, flat);
+  map.addLayer({ id: "trail-reach", type: "line", source: "trail", paint: { "line-width": 22, "line-opacity": 0 } }, flat);
+  map.addLayer({ id: "plan", type: "line", source: "plan", paint: { "line-color": "#e8ecec", "line-width": 1.5, "line-dasharray": [4, 3] } }, flat);
+  map.addLayer({ id: "draft", type: "line", source: "draft", paint: { "line-color": "#ffffff", "line-width": 1.5, "line-dasharray": [1.5, 2] } }, flat);
+  for (const id of ["rl:entity-ground-fill", "rl:entity-ground-line"]) map.moveLayer(id, flat);
+  // Ridgeline's own areas and lines are never used here, yet every symbol that moves would draw the ground again for them.
+  for (const id of ["rl:fill", "rl:line", "rl:dashed"]) map.setLayoutProperty(id, "visibility", "none");
   const solids = solidLayer(map);
   map.addLayer(solids.layer, under);
 
@@ -138,6 +144,9 @@ export async function openMap(container: HTMLElement) {
   let painting = 0;
   let painted = 0;
   let placed = new Map<string, Point>();
+  // Where the lines meet the selected Asset. Changing a line draws all of the ground again, so they follow in steps of
+  // eight pixels, which stay hidden under the symbol.
+  let reached: Point & { id: string } | undefined;
   let chasing = false; // The camera still has a way to go to the Asset it follows.
   function where(id: string, now: number): Point | undefined {
     const glide = shown.get(id);
@@ -202,8 +211,10 @@ export async function openMap(container: HTMLElement) {
       });
       if (selected?.id === asset.id) {
         const trail = useTrails.getState()[asset.id];
-        if (trail?.length) put("tail", lineOf([trail.at(-2) ?? position, position]));
-        route(asset, position);
+        const { longitude, latitude } = position, step = 16 * half;
+        if (reached?.id !== asset.id || Math.abs(reached.longitude - longitude) > step || Math.abs(reached.latitude - latitude) > step) reached = { ...position, id: asset.id };
+        if (trail?.length) put("tail", lineOf([trail.at(-2) ?? position, reached]));
+        route(asset, reached);
       }
       if (follow === asset.id && (stirred || chasing) && !camera.moving() && !map.isZooming() && !map.isRotating()) chasing = camera.chase({ ...position, altitude: to.altitude });
     }
@@ -333,9 +344,9 @@ export async function openMap(container: HTMLElement) {
   function showArea(area: Box) {
     camera.show(cornersOf(area));
   }
-  function frameAll(duration?: number) {
+  function frameAll(duration?: number, curve?: typeof glide) {
     const spots = Object.values(useMotion.getState()).map(m => m.last);
-    if (spots.length) camera.show(spots, true, duration);
+    if (spots.length) camera.show(spots, true, duration, curve);
   }
   /** Goes to a sighting. One without a spot shows its whole outline. */
   function lookAt(sighting: Sighting) {
@@ -365,24 +376,40 @@ export async function openMap(container: HTMLElement) {
 
   // The maps on the other screens are this same map. The map screen gets its own view back when it opens again.
   let view = saved && JSON.parse(saved);
-  /** Shows the map on this screen, or on none while something covers all of it. */
-  function enter(screen?: Screen) {
-    // Home and the map screen show much the same ground in the same place, so the map glides between them. Anywhere else it cuts.
-    const glides = [on, screen].every(s => s === "home" || s === "map") && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const takes = glides ? 240 : 0;
+  /** Shows the map on this screen. It rests while something covers all of it. */
+  function enter(screen: Screen, hidden: boolean) {
+    const duration = on && !still() ? takes : 0; // One that was hidden has nothing to glide from.
     camera.stop();
-    on = screen;
-    if (!screen) return;
-    const { selected } = useUi.getState();
-    const fix = screen === "asset" && selected && useMotion.getState()[selected.id]?.last;
-    if (fix) camera.ease({ center: fix, zoom: 14.6, pitch: 50, bearing: 0 }, 0);
-    else if (view && screen !== "home") camera.ease({ ...view, center: pointOf(view.center) }, takes);
-    else frameAll(takes);
-    selection();
-    const hole = document.querySelector(".hole");
-    watch.disconnect();
-    if (hole) watch.observe(hole);
-    fit();
+    on = hidden ? undefined : screen;
+    if (on) {
+      const { selected } = useUi.getState();
+      const fix = screen === "asset" && selected && useMotion.getState()[selected.id]?.last;
+      if (fix) camera.join(fix, { zoom: 14.6, pitch: 50 }, duration, glide);
+      else if (view && screen !== "home") camera.ease({ ...view, center: pointOf(view.center) }, duration, glide);
+      else frameAll(duration, glide);
+      selection();
+      const hole = document.querySelector(".hole");
+      watch.disconnect();
+      if (hole) watch.observe(hole);
+      fit();
+    }
+    if (leaving && !still()) reshape(leaving, windowOf(useUi.getState()));
+    leaving = undefined;
+  }
+  /** The part of the map that shows, by how far it is from each side. On the System screen it is closed against the sidebar. */
+  function windowOf(ui: ReturnType<typeof useUi.getState>) {
+    const sides = covered(ui);
+    return ui.screen === "system" && !ui.boxing ? { left: sides.left, right: container.clientWidth - sides.left } : sides;
+  }
+  type Window = { left: number; right: number; bottom?: number };
+  let leaving: Window | undefined; // As it was on the screen before.
+  let reshaping: Animation | undefined;
+  /** Between two screens the map lies above the panels while the part that shows goes from one place to the other. */
+  function reshape(old: Window, now: Window) {
+    const stage = container.parentElement!;
+    const cut = ({ left, right, bottom = old.bottom ?? now.bottom }: Window) => `inset(0px ${right}px ${bottom}px ${left}px)`;
+    const start = reshaping?.playState === "running" ? getComputedStyle(stage).clipPath : cut(old);
+    reshaping = stage.animate([{ clipPath: start, zIndex: 5 }, { clipPath: cut(now), zIndex: 5 }], { duration: takes, easing });
   }
   /** Keeps the map's own buttons and credits inside the part that shows. Says whether that part changed. */
   let sides = "";
@@ -416,6 +443,7 @@ export async function openMap(container: HTMLElement) {
     if (now.area !== old.area) offline();
   });
   useUi.subscribe((now, old) => {
+    if (now.screen !== old.screen) leaving = windowOf(old);
     if (now.layers !== old.layers) show();
     if (now.follow !== old.follow) {
       if (!now.follow) camera.land();
@@ -530,7 +558,7 @@ export async function openMap(container: HTMLElement) {
   /** Asking for a place opens the map screen first, unless the small map beside an Asset can show it. */
   const onMap = <A extends unknown[]>(go: (...where: A) => void, small = false) => (...where: A) => {
     if (small && useUi.getState().screen === "asset") go(...where);
-    else useUi.getState().go("map", undefined, () => { camera.finish(); go(...where); });
+    else useUi.getState().go("map", undefined, () => camera.redirect(() => go(...where)));
   };
   return {
     map, enter, covered, look: onMap(camera.look, true), lookAt: onMap(lookAt), goTo: onMap(leave(camera.look), true), showAll: onMap(leave(() => frameAll())), showArea: onMap(leave(showArea)),

@@ -12,7 +12,7 @@ Watch the field, direct Assets and explore on one continuous map. With Core runn
 
 ## The workspace
 
-Atlas opens on a home screen with the live map, the state of the System and every Asset. The map, the System and each Asset open from there as full screens. The System screen is a live diagram of Core and everything connected to it. An Asset's screen gives about a quarter to a map that follows it and the rest to its Commands, readings, Tasks and history over the Run.
+Atlas opens on a home screen with the live map, the state of the System and every Asset. The map, the System and each Asset open from there as full screens. The System screen is a live diagram of Core and everything connected to it. An Asset's screen gives about a quarter to a map that follows it and the rest to its Commands, readings, Tasks and history over the Run. Going from one screen to another, everything both of them show slides to its new place.
 
 On the map screen, a narrow icon strip opens one sidebar on the left. It has a menu for Assets, Observations, Tracks, Geo features, Activity and the map's layers. Opening something in a menu slides it over the list. Clicking something on the map opens its details over the menu that is showing. Every local time follows the time zone at the middle of the map, with UTC beside the clock. Use [Anduril Lattice](https://www.anduril.com/news/anduril-s-lattice-showcased-in-u-s-central-command-s-desert-guardian-1-0) as a visual reference for compact dark panels, dense information and restrained color.
 

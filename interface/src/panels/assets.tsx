@@ -1,8 +1,9 @@
 import { openTrail, report, useMotion, useNow, usePicture, type Asset } from "../core";
 import { age, meters, speed } from "../format";
-import { assetSymbol, symbolUrl } from "../map/symbols";
+import { assetSymbol } from "../map/symbols";
+import type { Selected } from "../ui";
 import { battery, doing, typeName } from "../state";
-import { PanelHead, Tab, useSearch } from "./list";
+import { Mark, PanelHead, Tab, useSearch } from "./list";
 
 export function AssetTab({ asset }: { asset: Asset }) {
   const now = useNow();
@@ -11,11 +12,12 @@ export function AssetTab({ asset }: { asset: Asset }) {
   const state = doing(asset, tasks, fix);
   const position = report(asset, "position");
   const reached = asset.contact.status === "yes";
+  const item: Selected = { type: "asset", id: asset.id };
   return (
-    <Tab item={{ type: "asset", id: asset.id }} mark={<img src={symbolUrl(assetSymbol(asset).sidc)} alt="" />}
+    <Tab item={item} mark={<Mark item={item} sidc={assetSymbol(asset).sidc} />}
       kind={typeName[asset.description.type] + " " + asset.id} fresh={position && age(now - Date.parse(position.measuredAt))} name={asset.name}
-      info={[state, reached && fix && fix.speed > 0.3 && { text: speed(fix.speed) }, reached && fix?.altitude !== undefined && { text: meters(fix.altitude) }]}
-      end={battery(asset)} onNear={() => openTrail(asset.id)} /* Its history is there by the time of the click. */ />
+      info={[{ ...state, part: "state" }, reached && fix && fix.speed > 0.3 && { text: speed(fix.speed), part: "Speed" }, reached && fix?.altitude !== undefined && { text: meters(fix.altitude), part: "Altitude" }]}
+      end={{ ...battery(asset), part: "Battery" }} onNear={() => openTrail(asset.id)} /* Its history is there by the time of the click. */ />
   );
 }
 

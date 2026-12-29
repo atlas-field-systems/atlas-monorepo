@@ -54,5 +54,6 @@ What the owner likes and dislikes, learned page by page. Read it before you buil
 
 ## Motion
 
-- Animate interactions and transitions, but never make a click wait for one. A new screen is there at once.
+- Never just swap one page for another. A detail both pages show, like the map, an Asset's name or its speed, slides from its old place to its new one, and the page rearranges around it. That way a page you have never seen explains itself. Name shared details with `shared()` in `src/moves.ts`.
+- Never make a click wait for a movement. The new page works at once.
 - Nothing moves when idle.

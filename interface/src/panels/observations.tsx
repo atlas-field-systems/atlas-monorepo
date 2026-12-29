@@ -1,23 +1,24 @@
 import { useEvents, useNow, type Sighting } from "../core";
 import { age, clock, minute, speed, stretch, ticksOf } from "../format";
-import { sightingSymbol, symbolUrl } from "../map/symbols";
+import { sightingSymbol } from "../map/symbols";
 import { useSeen } from "../seen";
 import { idOf, sensorName, timeOf, titleOf, whereabouts } from "../sightings";
 import { useTracks } from "../tracks";
-import { useUi } from "../ui";
+import { useUi, type Selected } from "../ui";
 import { timeOf as happened } from "../work";
 import { useNames } from "./activity";
-import { PanelHead, Tab, useSearch } from "./list";
+import { Mark, PanelHead, Tab, useSearch } from "./list";
 
 export function ObservationTab({ sighting }: { sighting: Sighting }) {
   const now = useNow();
   const names = useNames();
   const { sourceId, sensor, confidence, location, velocity } = sighting.measurement;
+  const item: Selected = { type: "sighting", id: idOf(sighting) };
   return (
-    <Tab item={{ type: "sighting", id: idOf(sighting) }} mark={<img src={symbolUrl(sightingSymbol(sighting).sidc)} alt="" />}
+    <Tab item={item} mark={<Mark item={item} sidc={sightingSymbol(sighting).sidc} />}
       kind={names(sourceId) + ", " + sensorName[sensor].toLowerCase()} fresh={age(now - timeOf(sighting))} name={titleOf(sighting)}
-      info={[{ text: whereabouts(location) }, velocity && { text: speed(Math.hypot(velocity.east, velocity.north)) }]}
-      end={{ text: confidence === undefined ? undefined : Math.round(confidence * 100) + "%" }} />
+      info={[{ text: whereabouts(location), part: "where" }, velocity && { text: speed(Math.hypot(velocity.east, velocity.north)) }]}
+      end={{ text: confidence === undefined ? undefined : Math.round(confidence * 100) + "%", part: "confidence" }} />
   );
 }
 
@@ -79,7 +80,7 @@ export function Tracks() {
       <PanelHead name="Tracks" search={search} />
       <div className="scroll">
         {tracks.filter(t => search.matches(t.name, t.kind)).map(track => (
-          <Tab key={track.id} item={{ type: "track", id: track.id }} mark={<img src={symbolUrl(sightingSymbol(track.from[0]).sidc)} alt="" />}
+          <Tab key={track.id} item={{ type: "track", id: track.id }} mark={<Mark item={{ type: "track", id: track.id }} sidc={sightingSymbol(track.from[0]).sidc} />}
             kind={track.name} fresh={age(now - track.time)} name={track.kind}
             info={[{ text: track.from.length === 1 ? "1 source" : track.from.length + " sources" }, track.speed !== undefined && { text: speed(track.speed) }]}
             end={{ text: `± ${track.accuracy} m` }} />

@@ -200,7 +200,7 @@ export function GatewayDetails({ id }: { id: string }) {
   const restart = (target: "gateway" | "fieldlink") => void ask({ type: "manageGateway", gatewayId: gateway.id, action: { type: "restart", target } });
   return (
     <>
-      <Head mark={marks.gateway} name={gateway.name} kind={"Gateway " + id}
+      <Head item={{ type: "gateway", id }} mark={marks.gateway} name={gateway.name} kind={"Gateway " + id}
         state={lost ? <span data-tone="bad">Lost</span> : restarting ? <span data-tone="warn">Restarting</span>
           : <span className="cap" data-tone={gateway.health === "unhealthy" ? "warn" : undefined}>{gateway.health ?? "Starting"}</span>} />
       {asking
@@ -236,7 +236,7 @@ export function DeviceDetails({ id }: { id: string }) {
   const connected = device.contact.status === "yes";
   return (
     <>
-      <Head mark={marks.device} name={device.name} state={connected ? "Connected" : "Disconnected"} kind={roleName[device.role]} />
+      <Head item={{ type: "device", id }} mark={marks.device} name={device.name} state={connected ? "Connected" : "Disconnected"} kind={roleName[device.role]} />
       {!here && connected && <div className="commands"><button disabled={!live} onClick={() => ask({ type: "disconnectDevice", deviceId: id })}>Disconnect</button></div>}
       <div className="scroll">
         <Facts rows={[["User", device.username], ["Device", here && "This browser"], ["Connected", connected && joined && "Since " + clock(timeOf(joined))]]} />
@@ -258,7 +258,7 @@ export function PluginDetails({ id }: { id: string }) {
   const { status, lastContactAt } = plugin.contact;
   return (
     <>
-      <Head mark={marks.plugin} name={plugin.name} state={<span data-tone={status === "yes" ? undefined : "bad"}>{status === "yes" ? "Connected" : "Lost"}</span>} kind={"Plugin " + id} />
+      <Head item={{ type: "plugin", id }} mark={marks.plugin} name={plugin.name} state={<span data-tone={status === "yes" ? undefined : "bad"}>{status === "yes" ? "Connected" : "Lost"}</span>} kind={"Plugin " + id} />
       <div className="scroll">
         <label className="row check-row bordered" title="Lets it send Tasks to Assets and cancel them">
           <span>May command Assets</span>
@@ -282,7 +282,7 @@ export function SourceDetails({ id }: { id: SourceId }) {
   const { provider, credits, maxZoom } = sources[id];
   return (
     <>
-      <Head mark={marks[id]} name={sourceName[provider]} state="Map source" kind={supplies[id]} />
+      <Head item={{ type: "source", id }} mark={marks[id]} name={sourceName[provider]} state="Map source" kind={supplies[id]} />
       <div className="scroll">
         <Facts rows={[
           ["Finest level", "Zoom " + maxZoom],

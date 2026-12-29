@@ -1,14 +1,16 @@
 // What one Asset did over the Run, one lane under another on the same time axis.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { desk, report, useMotion, useNow, usePicture, useTrails, type Asset, type Fix, type Sighting } from "./core";
 import { age, clock, meters, minute, speed, whole } from "./format";
-import { colors, sightingSymbol, symbolUrl } from "./map/symbols";
+import { colors, sightingSymbol } from "./map/symbols";
 import { sampler, useHeights } from "./map/tiles";
+import { shared } from "./moves";
+import { Mark, partOf } from "./panels/list";
 import { openReports, useReports } from "./seen";
 import { idOf, timeOf, titleOf, whereabouts } from "./sightings";
 import { battery, taskName } from "./state";
 import { Jobs, SpanHead, useSpan, type Span } from "./timeline";
-import { useUi } from "./ui";
+import { useUi, type Selected } from "./ui";
 
 type Reading = { time: number; value: number };
 type Lane = {
@@ -103,7 +105,7 @@ function useLanes(asset: Asset, span: Span): Lane[] {
   return lanes;
 }
 
-function Chart({ lane: { line, ground, limit, low, high, format, tick = format }, span: { from, x, width }, top, height }: { lane: Lane; span: Span; top: number; height: number }) {
+function Chart({ id, lane: { name, line, ground, limit, low, high, format, tick = format }, span: { from, x, width }, top, height }: { id: string; lane: Lane; span: Span; top: number; height: number }) {
   const y = (value: number) => top + 8 + (1 - (value - low) / (high - low)) * (height - 14);
   const base = top + height - 6;
   const path = (points: [number, number][]) => "M" + points.map(([left, value]) => `${left},${y(value).toFixed(1)}`).join("L");
@@ -115,7 +117,7 @@ function Chart({ lane: { line, ground, limit, low, high, format, tick = format }
       {land && land.length > 1 && <path className="land" d={under(land)} />}
       {steps(low, high).map(value => <line className="tick" key={value} x2={width} y1={y(value)} y2={y(value)} />)}
       {limit && <g className="limit"><line x2={width} y1={y(limit[1])} y2={y(limit[1])} /><text x={width - 6} y={y(limit[1]) + 13} textAnchor="end">{limit[0]}</text></g>}
-      {points.length > 1 && <>{!ground && <path className="area" d={under(points)} />}<path className="speed" d={path(points)} /></>}
+      {points.length > 1 && <g {...(name === "Speed" && shared("asset", id, "chart"))}>{!ground && <path className="area" d={under(points)} />}<path className="speed" d={path(points)} /></g>}
       {steps(low, high).map(value => value > low && <text key={value} x={5} y={y(value) + 4}>{tick(value)}</text>)}
       {end && <circle className="end-dot" cx={Math.min(width - 4, end[0])} cy={y(end[1])} r={3.5} />}
     </g>
@@ -125,10 +127,11 @@ function Chart({ lane: { line, ground, limit, low, high, format, tick = format }
 function SeenName({ sighting }: { sighting: Sighting }) {
   const now = useNow();
   const { location, confidence } = sighting.measurement;
+  const item: Selected = { type: "sighting", id: idOf(sighting) };
   return (
-    <button className="lane-name seen-name" style={{ height: row.seen }} title="Open on the map" onClick={() => useUi.getState().select({ type: "sighting", id: idOf(sighting) })}>
-      <span><img src={symbolUrl(sightingSymbol(sighting).sidc)} alt="" /><b className="cap">{titleOf(sighting)}</b><span className="end">{age(now - timeOf(sighting))}</span></span>
-      <span>{whereabouts(location)}<span className="end">{confidence !== undefined && Math.round(confidence * 100) + "%"}</span></span>
+    <button className="lane-name seen-name" style={{ height: row.seen }} title="Open on the map" onClick={() => useUi.getState().select(item)}>
+      <span><Mark item={item} sidc={sightingSymbol(sighting).sidc} /><b className="cap" {...partOf(item, "name")}>{titleOf(sighting)}</b><span className="end" {...partOf(item, "age")}>{age(now - timeOf(sighting))}</span></span>
+      <span><span {...partOf(item, "where")}>{whereabouts(location)}</span><span className="end" {...partOf(item, "confidence")}>{confidence !== undefined && Math.round(confidence * 100) + "%"}</span></span>
     </button>
   );
 }
@@ -143,7 +146,8 @@ export function Lanes({ asset }: { asset: Asset }) {
   useEffect(() => own.forEach(openReports), [own.map(idOf).join()]);
   const frame = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(500);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    setRoom(frame.current!.clientHeight);
     const watch = new ResizeObserver(([entry]) => setRoom(entry.contentRect.height));
     watch.observe(frame.current!);
     return () => watch.disconnect();
@@ -166,7 +170,7 @@ export function Lanes({ asset }: { asset: Asset }) {
           <div className="lane-name" style={{ height: row.axis }} />
           {tasks > 0 && <div className="lane-name" style={{ height: tasks }}><span>Tasks</span></div>}
           {lanes.map(({ name, now, note, tone }) => (
-            <div className="lane-name" key={name} style={{ height: each }}><span>{name}</span><strong data-tone={tone}>{now}</strong>{note && <span>{note}</span>}</div>
+            <div className="lane-name" key={name} style={{ height: each }}><span {...shared("asset", asset.id, name, "label")}>{name}</span><strong data-tone={tone} {...shared("asset", asset.id, name)}>{now}</strong>{note && <span>{note}</span>}</div>
           ))}
           {own.map(sighting => <SeenName key={idOf(sighting)} sighting={sighting} />)}
         </div>
@@ -176,7 +180,7 @@ export function Lanes({ asset }: { asset: Asset }) {
             {[...tasks ? [row.axis] : [], ...lanes.map((_, i) => top(i)), ...own.map((_, i) => top(lanes.length) + i * row.seen)].map(y => <line className="lane-edge" key={y} x2={width} y1={y + 0.5} y2={y + 0.5} />)}
             {gaps.map(({ from: a, to }) => <rect className="gap" key={a} x={Math.max(0, x(a))} width={Math.max(2, x(to ?? now) - Math.max(0, x(a)))} y={row.axis} height={total - row.axis} />)}
             {tasks > 0 && <Jobs span={span} top={row.axis + 7} />}
-            {lanes.map((lane, i) => <Chart key={lane.name} lane={lane} span={span} top={top(i)} height={each} />)}
+            {lanes.map((lane, i) => <Chart key={lane.name} id={asset.id} lane={lane} span={span} top={top(i)} height={each} />)}
             {own.map((sighting, i) => {
               const marks = new Set((reports[idOf(sighting)] ?? [sighting]).filter(r => timeOf(r) >= from).map(r => Math.round(x(timeOf(r)) / 3) * 3));
               return <g key={idOf(sighting)} fill={colors[sightingSymbol(sighting).affiliation]} opacity={0.75}>{[...marks].map(left => <rect key={left} x={Math.min(width - 2, left)} y={top(lanes.length) + i * row.seen + 16} width={2} height={16} />)}</g>;
