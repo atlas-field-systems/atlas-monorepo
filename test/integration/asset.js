@@ -81,7 +81,7 @@ const actions = {
   reconnect() { online = true; },
   availability(commands) { link.availability(commands); },
   drive(step) { fix(route[step], new Date(epoch + step * 4000).toISOString()); },
-  position() { fix(position); },
+  position(point = position) { fix(point); },
   battery(percentage) { measure({ report: "battery", percentage }); },
   tilt(elevation) { measure({ report: "camera", orientation: { bearing: 90, elevation }, horizontalFov: 60, verticalFov: 30 }); },
   observe(data) {

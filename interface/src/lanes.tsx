@@ -95,7 +95,13 @@ function useLanes(asset: Asset, span: Span): Lane[] {
     const below = ground.at(-1)!.value, floor = Math.min(...ground.map(r => r.value)), roof = Math.max(...ground.map(r => r.value), ...heights.map(r => r.value), maxAltitude ?? -Infinity);
     const spare = Math.max(10, (roof - floor) * 0.12); // One that never moved still gets a scale.
     const range = { low: floor - spare, high: roof + spare, format: meters };
-    if (heights.length) lanes.push({ name: "Altitude", now: meters(heights.at(-1)!.value), note: meters(heights.at(-1)!.value - below) + " above ground", line: heights, ground, ...range, ...(maxAltitude !== undefined && { limit: ["Ceiling " + meters(maxAltitude), maxAltitude] }) });
+    const altitude = fix?.altitude;
+    if (heights.length) lanes.push({
+      name: "Altitude", line: heights, ground, ...range,
+      now: altitude === undefined ? undefined : meters(altitude),
+      note: altitude === undefined ? undefined : meters(altitude - below) + " above ground",
+      ...(maxAltitude !== undefined && { limit: ["Ceiling " + meters(maxAltitude), maxAltitude] }),
+    });
     else lanes.push({ name: "Ground", now: meters(below), line: ground, ground, ...range });
   }
   if (reports.includes("battery")) {

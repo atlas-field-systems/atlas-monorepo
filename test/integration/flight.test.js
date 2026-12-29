@@ -109,3 +109,23 @@ test("Fly, refuse a high move, replace the queue, return and land", async t => {
   await page.getByRole("searchbox").fill("command refused");
   await expect("both refusals in Activity", () => page.locator(".pane:not([inert]) .event-row").filter({ hasText: reason }).count(), 2);
 });
+
+test("Altitude history remains when the current Position omits altitude", async t => {
+  const field = await lab(t);
+  await field.startGateway();
+  const pilot = await field.asset("Pilot");
+  const { page } = await field.open();
+  await pilot.do("position");
+  await map(page, "Pilot");
+  await reading(page, "Altitude", "100 m");
+  await pilot.do("position", { latitude: 35.901, longitude: -81.88, altitude: 160 });
+  await page.getByTitle("Open full screen").click();
+  const lane = page.locator(".lane-name").filter({ hasText: "Altitude" });
+  await visible(lane, "160 m");
+  await visible(lane, "60 m above ground");
+  await pilot.do("position", { latitude: 35.902, longitude: -81.88 });
+  await reading(page, "Position", "35.90200, -81.88000");
+  same("only the label remains", await lane.textContent(), "Altitude");
+  await reading(page, "Highest", "160 m");
+  same("altitude line remains", await page.locator(".lanes-frame g:has(> .land) .speed").count(), 1);
+});
