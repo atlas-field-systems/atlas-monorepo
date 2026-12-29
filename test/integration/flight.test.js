@@ -1,0 +1,111 @@
+import test from "node:test";
+import { expect, lab, same } from "./lab.js";
+import { browsers, button, draft, history, map, order, panel, parity, place, queue, reading, visible } from "./parity.js";
+
+test("Fly, refuse a high move, replace the queue, return and land", async t => {
+  const field = await lab(t);
+  const { desk } = field;
+  await field.startGateway();
+  const first = await field.open();
+  const { page } = first;
+  const pilot = await field.asset("Pilot");
+  const id = pilot.id;
+  await pilot.do("position");
+  await pilot.do("battery", 78);
+  await map(page, "Pilot");
+  await reading(page, "Altitude", "100 m");
+  await reading(page, "Battery", "78%");
+  const send = name => button(page, name).click();
+  const state = (task, wanted) => expect(task, () => desk.task(task)?.execution.state, wanted);
+  async function run(task) {
+    await order(pilot, [task]);
+    await pilot.do("confirm");
+    await queue(page, [task]);
+    await pilot.do("start");
+    await state(task, "running");
+    await pilot.do("finish");
+    await state(task, "done");
+    await queue(page, []);
+  }
+  await send("Take off");
+  await run("T1");
+  await reading(page, "Altitude", "160 m");
+
+  const reason = "Too high. The limit is 250 m above sea level.";
+  async function refuse(action) {
+    const before = desk.picture();
+    await draft(page, "Pilot");
+    const height = page.getByLabel("Above ground");
+    await height.fill("1..5");
+    await expect("invalid height stays local", () => button(page, action).isDisabled(), true);
+    await height.fill("151");
+    await send(action);
+    await visible(page.locator(".send"), reason);
+    await visible(history(page), "Command refused. " + reason);
+    await button(page.locator(".send"), "Cancel").click();
+    same("refusal left Tasks untouched", desk.picture().tasks, before.tasks);
+    same("refusal left queues untouched", desk.asset(id), before.assets[0]);
+  }
+  await refuse("Send");
+  const target = await draft(page, "Pilot");
+  await page.getByLabel("Above ground").fill("50");
+  await send("Send");
+  await order(pilot, ["T2"]);
+  const { position } = pilot.work.tasks[0].action;
+  same("map destination to Pilot", [place(position), position.altitude], [target, 150]);
+  await run("T2");
+  await reading(page, "Position", target);
+  await reading(page, "Above ground", "50 m");
+
+  await send("Return home");
+  await order(pilot, ["T3"]);
+  await pilot.do("confirm");
+  await pilot.do("start");
+  await state("T3", "running");
+  await draft(page, "Pilot", 720);
+  await send("Add to queue");
+  await order(pilot, ["T3", "T4"]);
+  await pilot.do("confirm");
+  await queue(page, ["T3", "T4"]);
+  await refuse("Do it now");
+  const late = await field.open(1);
+  await map(late.page, "Pilot");
+  await queue(late.page, ["T3", "T4"]);
+  await browsers(desk, first, late);
+  await parity(field, pilot);
+  await draft(page, "Pilot", 910);
+  await send("Do it now");
+  await order(pilot, ["T3", "T4", "T5"], ["T3", "T4"]);
+  await queue(late.page, ["T3", "T4", "T5"], ["T3", "T4"]);
+  await expect("replacement awaiting both outcomes", () => late.page.locator(".task").getByText("Cancel requested").count(), 2);
+  await pilot.do("cancel");
+  await state("T3", "cancelled");
+  await state("T4", "cancelled");
+  await run("T5");
+  await send("Return home");
+  await run("T6");
+  await reading(late.page, "Position", "35.90000, -81.88000");
+  await send("Land");
+  await button(page.getByRole("alertdialog"), "Cancel").click();
+  await send("Land");
+  await button(page.getByRole("alertdialog"), "Land").click();
+  await run("T7");
+  await reading(late.page, "Altitude", "100 m");
+  await expect("landed availability", () => desk.asset(id).availability, ["takeoff"]);
+  await visible(history(late.page), "Finished Land T7");
+
+  async function refusals() {
+    const work = (await desk.workHistory(id)).filter(d => d.type === "refused");
+    const events = (await desk.activity()).filter(e => e.type === "commandRefused");
+    same("both refused heights", work.map(d => [d.reason, d.action.position.altitude]), [[reason, 251], [reason, 251]]);
+    same("refused activity", events.map(e => e.reason), [reason, reason]);
+  }
+  await refusals();
+  await field.restartCore();
+  await parity(field, pilot);
+  await browsers(desk, first, late);
+  await refusals();
+  await panel(page, "Activity");
+  await page.getByRole("searchbox").fill("command refused");
+  await expect("both refusals in Activity", () => page.locator(".pane:not([inert]) .event-row").filter({ hasText: reason }).count(), 2);
+});

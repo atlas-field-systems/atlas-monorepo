@@ -20,3 +20,7 @@ Keep each application independently buildable and replaceable. Use the [shared c
 When adding an Asset, start with the [Protocol catalogue](protocol/README.md#asset-description). Reuse existing capabilities in any combination. For a new type or capability, follow the [build checks](core/docs/build.md#changing-asset-support).
 
 Follow the [rehearsal order](core/docs/build.md#rehearsals). Give each rehearsal one GitHub spec with sub-issues and one integration branch. Review and test API changes with the clients in scope. Each system keeps its own release and update process.
+
+## Integration tests
+
+Run `npm run test:integration` from the root to exercise fake Assets through the IP Fieldlink, Gateway, Core and built Interface in Chrome. See [setup and coverage](test/integration/README.md).
