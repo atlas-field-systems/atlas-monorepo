@@ -40,9 +40,11 @@ export function SendTask({ view }: { view: MapView }) {
   const [height, setHeight] = useState("100");
   const [refusal, setRefusal] = useState<string>();
   const form = useAnchor(view, draft);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    let current = true;
     setGround(undefined);
-    desk.heightAt(draft).then(setGround, () => {});
+    desk.heightAt(draft).then(h => { if (current) setGround(h); }, () => {});
+    return () => { current = false; };
   }, [draft]);
   useEffect(() => form.current?.querySelector<HTMLElement>("input, .primary")?.focus(), []);
 
