@@ -6,7 +6,7 @@ import { bearing, metres, type Point } from "./geo";
 import type { MapView } from "./map";
 import { endOf } from "./state";
 import { useUi } from "./ui";
-import { send } from "./work";
+import { submit } from "./work";
 
 /** Keeps an element beside a place on the map while the map moves. */
 export function useAnchor(view: MapView, point: Point) {
@@ -58,18 +58,18 @@ export function SendTask({ view }: { view: MapView }) {
   const ready = live && sending !== draft && (!flies || Number.isFinite(altitude) && height.trim() !== "");
   const close = () => useUi.setState({ draft: undefined });
 
-  async function submit(doItNow: boolean) {
+  async function move(doItNow: boolean) {
     const { latitude, longitude } = draft;
     const position = { latitude, longitude, ...(altitude !== undefined && { altitude: Math.round(altitude * 10) / 10 }) };
     setSending(draft);
-    const reply = await send({ type: "command", assetId: asset.id, action: { command: "move-to", position }, ...(doItNow && { doItNow: true as const }) });
+    const reply = await submit({ type: "command", assetId: asset.id, action: { command: "move-to", position }, ...(doItNow && { doItNow: true as const }) });
     if (useUi.getState().draft !== draft) return;
     setSending(undefined);
-    if (reply.type === "refused") setRefusal(reply.reason);
+    if (reply?.type === "refused") setRefusal(reply.reason);
     else close();
   }
   return (
-    <form className="send" ref={form} onSubmit={e => { e.preventDefault(); if (ready) void submit(false); }}
+    <form className="send" ref={form} onSubmit={e => { e.preventDefault(); if (ready) void move(false); }}
       onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); close(); } }}>
       <h2>Move {asset.name} here</h2>
       <dl className="facts">
@@ -88,7 +88,7 @@ export function SendTask({ view }: { view: MapView }) {
       {refusal && <p data-tone="bad">{refusal}</p>}
       <footer>
         <button className="primary" disabled={!ready}>{count ? "Add to queue" : "Send"}</button>
-        {count > 0 && <button type="button" disabled={!ready} onClick={() => submit(true)}>{replace}</button>}
+        {count > 0 && <button type="button" disabled={!ready} onClick={() => move(true)}>{replace}</button>}
         <button type="button" onClick={close}>Cancel</button>
       </footer>
       {note && <p>{note}</p>}

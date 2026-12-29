@@ -57,7 +57,7 @@ function Run() {
   const waiting = open.filter(t => !t.execution.cancelRequested);
   async function review() {
     const reply = await ask({ type: "inspectRun" });
-    if ("inspection" in reply) setWarning(reply.inspection.warning);
+    if (reply && "inspection" in reply) setWarning(reply.inspection.warning);
   }
   return (
     <section>
@@ -98,7 +98,7 @@ function Offline({ view }: { view: MapView }) {
   const live = useLive();
   const { boxing, box } = useUi();
   const stop = () => useUi.setState({ boxing: false, box: undefined });
-  const keep = async (outline: Outline) => { if ((await ask({ type: "selectArea", outline })).type === "accepted") stop(); };
+  const keep = async (outline: Outline) => { if ((await ask({ type: "selectArea", outline }))?.type === "accepted") stop(); };
   return (
     <section>
       <h3>Offline maps</h3>

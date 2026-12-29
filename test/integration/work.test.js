@@ -174,3 +174,27 @@ test("Double-clicking Send and Return home submits each command once", async t =
   same("commands at Core", field.desk.picture().tasks.map(t => t.action.command), ["move-to", "return-home"]);
   await order(scout, ["T1", "T2"]);
 });
+
+test("An unanswered Move warns the operator and is never replayed", async t => {
+  const field = await lab(t);
+  await field.startGateway();
+  const scout = await field.asset("Scout");
+  await scout.do("drive", 0);
+  const operator = await field.open();
+  const { page } = operator;
+  await map(page, "Scout");
+  await draft(page, "Scout");
+  operator.hold();
+  await button(page, "Send").click();
+  operator.down();
+  await page.getByText(/Core lost/).waitFor();
+  const notice = page.getByRole("status");
+  await visible(notice, "Core did not answer");
+  await visible(notice, "Check Scout’s work before sending again.");
+  operator.up();
+  await page.locator('.bar[data-status="live"]').waitFor();
+  same("draft closed", await page.locator(".send").count(), 0);
+  await button(page, "Return home").click();
+  await order(scout, ["T1"]);
+  same("no replay", field.desk.task("T1").action.command, "return-home");
+});

@@ -1,4 +1,5 @@
 // What one Asset was asked to do and what it reported back, rebuilt from the activity feed.
+import { TransportError } from "@atlas-field-systems/client";
 import { desk, type Asset, type Event } from "./core";
 import { useUi } from "./ui";
 
@@ -68,10 +69,24 @@ export function silences(events: Event[], assetId: string) {
 type Request = Parameters<typeof desk.request>[0];
 type Unsent = Request extends infer R ? R extends Request ? Omit<R, "requestId"> : never : never;
 export const send = (request: Unsent) => desk.request({ ...request, requestId: crypto.randomUUID() } as Request);
+type Outcome = Awaited<ReturnType<typeof send>> | undefined;
+export async function submit(request: Unsent): Promise<Outcome> {
+  try {
+    return await send(request);
+  } catch (error) {
+    if (!(error instanceof TransportError) || error.outcome !== "unknown") throw error;
+    const id = "assetId" in request ? request.assetId : request.type === "cancel" ? desk.task(request.taskId)?.assetId : undefined;
+    const asset = id && desk.asset(id);
+    useUi.getState().tell({
+      tone: "warn", text: "Core did not answer",
+      detail: asset ? `Check ${asset.name}’s work before sending again.` : "Check the result before trying again.",
+    });
+  }
+}
 /** Sends one request and shows a refusal right away. */
-export async function ask(request: Unsent) {
-  const reply = await send(request);
-  if (reply.type === "refused") useUi.getState().tell({ tone: "bad", text: "Core refused", detail: reply.reason });
+export async function ask(request: Unsent): Promise<Outcome> {
+  const reply = await submit(request);
+  if (reply?.type === "refused") useUi.getState().tell({ tone: "bad", text: "Core refused", detail: reply.reason });
   return reply;
 }
 export const appliedPause = (asset: Asset) =>
