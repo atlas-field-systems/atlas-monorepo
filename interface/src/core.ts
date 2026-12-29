@@ -76,15 +76,12 @@ function fix({ measuredAt, position, heading }: Position, previous?: Fix): Fix {
   return { ...here, time, altitude: position.altitude, heading, speed };
 }
 // Speed over about three seconds, so one uneven report does not spike the graph.
-function trailOf(positions: Position[]) {
-  const fixes: Fix[] = [];
-  for (const p of positions) {
-    let from = fixes.length - 1;
-    const time = Date.parse(p.measuredAt);
-    while (from > 0 && time - fixes[from].time < 2500) from--;
-    fixes.push(fix(p, fixes[from]));
-  }
-  return fixes;
+const speedWindow = 2500;
+function trailFix(position: Position, trail: Fix[], at = trail.length) {
+  let from = at - 1;
+  const time = Date.parse(position.measuredAt);
+  while (from > 0 && time - trail[from].time < speedWindow) from--;
+  return fix(position, trail[from]);
 }
 
 /** Open trails. Every Position known of each by measurement time, however it arrived. */
@@ -103,7 +100,9 @@ async function load(id: string) {
   const known = opened.get(id)?.known;
   if (!known) return; // A new Run started meanwhile.
   for (const { measurement } of points) known.set(Date.parse(measurement.measuredAt), measurement);
-  useTrails.setState({ [id]: trailOf([...known].sort(([a], [b]) => a - b).map(([, position]) => position)) });
+  const trail: Fix[] = [];
+  for (const [, position] of [...known].sort(([a], [b]) => a - b)) trail.push(trailFix(position, trail));
+  useTrails.setState({ [id]: trail });
 }
 /** Puts one more Position where its time belongs. */
 function extend(id: string, position: Position) {
@@ -113,8 +112,13 @@ function extend(id: string, position: Position) {
   known.set(time, position);
   const trail = useTrails.getState()[id];
   if (!trail) return; // Still loading. It joins the others then.
-  const before = trail.findLastIndex(f => f.time < time);
-  useTrails.setState({ [id]: trail.toSpliced(before + 1, 0, fix(position, trail[before])) });
+  const at = trail.findLastIndex(f => f.time < time) + 1;
+  const next = trail.toSpliced(at, 0, trailFix(position, trail, at));
+  // Once the following fix is old enough to start the window, the insertion no longer matters.
+  for (let i = at + 1; i < next.length && next[i].time - next[at + 1].time < speedWindow; i++) {
+    next[i] = trailFix(known.get(next[i].time)!, next, i);
+  }
+  useTrails.setState({ [id]: next });
 }
 
 function same<T>(a: T[], b: T[]) {

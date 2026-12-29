@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
 import { workspace } from "./browser.js";
 
-test("An open trail matches Core's after reconnects and late Positions", async t => {
+test("An open trail keeps its Positions and speeds through late reports and reconnects", async t => {
   const { north, page, openPage, restart } = await workspace(t);
   const began = Date.now() - 60_000;
   let sent = 0;
@@ -12,7 +12,7 @@ test("An open trail matches Core's after reconnects and late Positions", async t
   async function send(...seconds) {
     await contact(true);
     for (const second of seconds) {
-      const measurement = { report: "position", measuredAt: new Date(began + second * 1000).toISOString(), position: { latitude: -35, longitude: 145 + second / 1000, altitude: 0 } };
+      const measurement = { report: "position", measuredAt: new Date(began + second * 1000).toISOString(), position: { latitude: -35, longitude: 145 + second ** 2 / 100_000, altitude: 0 } };
       const reply = await north.request({ type: "report", requestId: "p" + ++sent, reportId: "fix", assetId: "A1", measurement });
       assert.equal(reply.type, "accepted");
     }
@@ -36,9 +36,15 @@ test("An open trail matches Core's after reconnects and late Positions", async t
   meanwhile = [7, 8, 6];
   await Promise.all([loaded(), page.evaluate(() => atlas.openTrail("A1"))]);
   assert.deepEqual(await seen(), [1, 2, 3, 5, 6, 7, 8]);
-  await send(4);
-  await wait(200);
-  assert.deepEqual(await seen(), [1, 2, 3, 4, 5, 6, 7, 8]);
+  // Uneven movement makes the last second different from the three-second average.
+  const speeds = () => page.evaluate(() => atlas.useTrails.getState().A1.map(f => f.speed));
+  const before = await speeds();
+  await send(9, 4);
+  await page.waitForFunction(() => atlas.useTrails.getState().A1.length === 9);
+  assert.deepEqual(await seen(), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  const live = await speeds();
+  // At second 7 the window now starts at 4 instead of 3.
+  assert.notEqual(live[6], before[5]);
 
   for (const next of [10, 20, 30]) {
     meanwhile = [next + 5, next + 6, next + 4];
@@ -46,6 +52,7 @@ test("An open trail matches Core's after reconnects and late Positions", async t
     await restart(() => contact(false));
     await send(next + 3, next, next + 1); // The current fix arrives first, then the missed ones.
     await again;
+    assert.deepEqual((await speeds()).slice(0, 9), live);
     await send(next + 2);
   }
   await wait(200);
