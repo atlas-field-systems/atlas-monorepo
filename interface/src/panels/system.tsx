@@ -24,7 +24,7 @@ function Log({ about }: { about: (event: Event) => boolean }) {
   const events = useEvents();
   const names = useNames(), taskOf = useTaskNames();
   const lines = useMemo(() => events.filter(about).map(event => ({ time: timeOf(event), line: describe(event, names, taskOf) }))
-    .filter(({ line }) => line).reverse().slice(0, 200), [events, names, taskOf, about]);
+    .filter(({ line }) => line).sort((a, b) => a.time - b.time).reverse().slice(0, 200), [events, names, taskOf, about]);
   return (
     <section className="history">
       <h3>History</h3>

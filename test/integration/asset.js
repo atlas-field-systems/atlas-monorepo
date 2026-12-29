@@ -90,6 +90,7 @@ const actions = {
   },
   apply() { measure({ report: "setting", setting: "pause", value: work.requestedSettings.pause }); },
   confirm, finish,
+  lateStart({ taskId, eventTime }) { update(taskId, "running", eventTime); },
   start() { update(queue[0].id, "running"); },
   cancel() { for (const id of work.cancellations) update(id, "cancelled"); confirm(); },
   displace() {

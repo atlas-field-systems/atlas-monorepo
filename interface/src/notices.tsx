@@ -21,10 +21,10 @@ function noticeFor(event: Event): Said | undefined {
   const id = assetOf(event)!, name = nameOf(id);
   const item: Selected = { type: "asset", id };
   const { taskId, state, reason } = event.update;
-  const action = usePicture.getState().tasks.find(t => t.id === taskId)?.action;
-  if (!name || !action) return;
-  const what = taskName(action) + " " + taskId;
-  if (state === "running" && !reason) return { text: name + " started", detail: what, item };
+  const task = usePicture.getState().tasks.find(t => t.id === taskId);
+  if (!name || !task) return;
+  const what = taskName(task.action) + " " + taskId;
+  if (state === "running" && task.execution.state === "running" && !reason) return { text: name + " started", detail: what, item };
   if (state === "done") return { text: name + " finished", detail: what, item };
   if (state === "failed") return { tone: "bad", text: name + " failed " + what, detail: reason, item };
 }

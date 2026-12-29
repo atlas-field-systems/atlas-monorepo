@@ -17,6 +17,8 @@ export function assetOf(event: Event): string | undefined {
 }
 export const timeOf = (event: Event) => {
   if (event.type === "task") return Date.parse(event.update.eventTime);
+  if (event.type === "queue") return Date.parse(event.queue.effectiveAt);
+  if (event.type === "measured") return Date.parse(event.measurement.measuredAt);
   return Date.parse("receivedAt" in event ? event.receivedAt : event.decidedAt);
 };
 

@@ -210,7 +210,7 @@ export function History({ asset }: { asset: Asset }) {
     .filter(e => assetOf(e) === asset.id)
     .map((event, index) => ({ index, time: timeOf(event), line: describe(event, () => "", taskOf) as { text: string; tone?: "bad" | "warn" } }))
     .filter(({ line }) => line)
-    .reverse().slice(0, 200), [events, asset.id, taskOf]);
+    .sort((a, b) => a.time - b.time).reverse().slice(0, 200), [events, asset.id, taskOf]);
   return (
     <section className="history">
       <h3 {...shared("asset", asset.id, "History")}>History</h3>

@@ -30,9 +30,9 @@ export function Activity() {
   const taskOf = useTaskNames();
   const search = useSearch();
   const lines = useMemo(() => events
-    .map((event, index) => ({ event, index, line: describe(event, names, taskOf) }))
+    .map((event, index) => ({ event, index, time: timeOf(event), line: describe(event, names, taskOf) }))
     .filter(({ line }) => line && search.matches(line.text))
-    .reverse().slice(0, 400), [events, names, taskOf, search.text]);
+    .sort((a, b) => a.time - b.time).reverse().slice(0, 400), [events, names, taskOf, search.text]);
   function open(event: typeof events[number]) {
     const id = assetOf(event);
     if (!id) return;
@@ -43,9 +43,9 @@ export function Activity() {
     <>
       <PanelHead name="Activity" search={search} />
       <div className="scroll">
-        {lines.map(({ event, index, line }) => (
+        {lines.map(({ event, index, time, line }) => (
           <button className="row event-row" key={index} onClick={() => open(event)}>
-            <time>{clock(timeOf(event))}</time>
+            <time>{clock(time)}</time>
             <span data-tone={line!.tone}>{line!.text}</span>
           </button>
         ))}
