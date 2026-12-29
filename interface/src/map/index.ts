@@ -26,6 +26,12 @@ type Properties = { name: string; icon: string; color?: string; rotation?: numbe
 type Line = { type: "Feature"; properties: Record<string, unknown>; geometry: { type: "Point"; coordinates: number[] } | { type: "LineString" | "MultiPoint"; coordinates: [number, number][] } | { type: "Polygon"; coordinates: number[][][] } };
 const at = ({ latitude, longitude }: Point): [number, number] => [longitude, latitude];
 const lineOf = (points: Point[]): Line => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: points.map(at) } });
+/** A trail in up to sixty pieces that get brighter towards now. One line of ten hours of driving is over the length MapLibre says it can draw. */
+function trailOf(trail: Fix[]) {
+  const each = Math.max(1, Math.ceil((trail.length - 1) / 60)), pieces: Line[] = [];
+  for (let start = 0; start < trail.length - 1; start += each) pieces.push({ ...lineOf(trail.slice(start, start + each + 1)), properties: { part: Math.min(1, (start + each) / (trail.length - 1)) } });
+  return pieces;
+}
 const label = { font: ["Archivo"], size: 12.5, color: "#f2f5f5", haloColor: "#0b0d0e", haloWidth: 1.6, anchor: "left", offset: [1.55, 0] } as const;
 const quietLabel = { ...label, size: 11.5, color: "#bcc7ca", offset: [1.35, 0] } as const;
 const quiet = { enabled: false };
@@ -93,7 +99,7 @@ export async function openMap(container: HTMLElement) {
   const under = stock.find(l => l.id.startsWith("rl:") && l.type !== "hillshade")?.id, flat = stock.find(l => l.type === "symbol")?.id;
   const sources = ["offline", "features", "regions", "reports", "trail", "tail", "plan", "draft"] as const;
   for (const id of sources)
-    map.addSource(id, { type: "geojson", lineMetrics: id === "trail", tolerance: 0.2, data: { type: "FeatureCollection", features: [] } });
+    map.addSource(id, { type: "geojson", tolerance: 0.2, data: { type: "FeatureCollection", features: [] } });
   // Handing the map something it already shows makes it rebuild every symbol, so only changes go through.
   const drawn = new Map<unknown, string>();
   function changed(what: unknown, features: unknown[]) {
@@ -126,7 +132,7 @@ export async function openMap(container: HTMLElement) {
   map.addLayer({ id: "trail-case", type: "line", source: "trail", layout: round, paint: { "line-color": "#07090a", "line-width": 5.5, "line-opacity": 0.55 } }, flat);
   map.addLayer({
     id: "trail", type: "line", source: "trail", layout: round,
-    paint: { "line-width": 2.5, "line-gradient": ["interpolate", ["linear"], ["line-progress"], 0, "#2f5866", 0.6, "#4f9ab3", 1, colors.friendly] },
+    paint: { "line-width": 2.5, "line-color": ["interpolate", ["linear"], ["get", "part"], 0, "#2f5866", 0.6, "#4f9ab3", 1, colors.friendly] },
   }, flat);
   map.addLayer({ id: "tail", type: "line", source: "tail", layout: round, paint: { "line-width": 2.5, "line-color": colors.friendly } }, flat);
   map.addLayer({ id: "trail-reach", type: "line", source: "trail", paint: { "line-width": 22, "line-opacity": 0 } }, flat);
@@ -270,7 +276,7 @@ export async function openMap(container: HTMLElement) {
     const asset = selected?.type === "asset" ? all.find(a => a.id === selected.id) : undefined;
     const trail = asset && useTrails.getState()[asset.id];
     if (asset) openTrail(asset.id);
-    if (trail !== laid) (map.getSource("trail") as GeoJSONSource).setData({ type: "FeatureCollection", features: trail && trail.length > 2 ? [lineOf(trail.slice(0, -1))] as GeoJSON.Feature[] : [] });
+    if (trail !== laid) (map.getSource("trail") as GeoJSONSource).setData({ type: "FeatureCollection", features: trail ? trailOf(trail.slice(0, -1)) as GeoJSON.Feature[] : [] });
     laid = trail;
     if (!asset) for (const id of ["tail", "plan", "draft"] as const) put(id);
 
