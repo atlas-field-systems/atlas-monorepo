@@ -54,3 +54,12 @@ The middle column names a test in this folder. The last column lists existing te
 | 31. Buffered reports at Run end | System checks fresh registration, empty work, no stale measurements and the unchanged archive. | `gateway/test/run.test.js`, `core/test/maps.test.js`, `core/test/files.test.js` cover other modes, cached maps and files. |
 
 Field also opens a shared drawing in both browsers. The shared client creates it because the page has no drawing editor. `core/test/features.test.js` covers edits and deletion. Exact outlines are compared in the records delivered to Chrome. The map exposes a trail hit target and ground area readings, but no way to read every painted polygon vertex.
+
+## Open page findings
+
+After the build, run `node --test test/integration/reproduce.js` separately. These two checks currently fail on the page and stay outside the nine passing scenarios while the operator experience is undecided.
+
+- System lets an operator save `1..2` as a numeric Gateway setting. The client rejects the value before Core receives it. The page gives no explanation.
+- When a terrain tile returns HTTP 503, the Asset screen keeps showing new Positions but leaves a rejected terrain request uncaught.
+
+Move each check into the main suite when its behavior is settled.
