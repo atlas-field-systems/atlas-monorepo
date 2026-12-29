@@ -21,6 +21,27 @@ When adding an Asset, start with the [Protocol catalogue](protocol/README.md#ass
 
 Follow the [rehearsal order](core/docs/build.md#rehearsals). Give each rehearsal one GitHub spec with sub-issues and one integration branch. Review and test API changes with the clients in scope. Each system keeps its own release and update process.
 
-## Integration tests
+## Automated checks
 
-Run `npm run test:integration` from the root to exercise fake Assets through the IP Fieldlink, Gateway, Core and built Interface in Chrome. See [setup and coverage](test/integration/README.md).
+[GitHub Actions](.github/workflows/checks.yml) runs the same 12 checks on every pull request and push to `main`. They cover Protocol, Core and the shared client, the Gateway and rover across networks, both Chrome suites, the Interface build, [all three programs together with fake Assets](test/integration/README.md), Docker Plugins, installation and updates, and startup after a restart. Open a failed check and expand the failed step for the test output.
+
+Run these commands in order from the repository root. Use Linux with Node 26, OpenSSL, Chrome, `certutil`, [Docker with the containerd image store](core/docs/installation.md#verification), a [systemd user session with lingering enabled](gateway/README.md#boot-update-and-remove) and [network namespaces](gateway/README.md#check-a-routed-connection).
+
+```sh
+npm ci --prefix protocol && npm ci && npm ci --prefix interface
+npm --prefix protocol test
+npm test
+npm --prefix gateway test
+bash gateway/test/routed.sh
+npm run test:browser
+npm --prefix interface run build && npm --prefix interface test
+npm run test:integration
+docker pull node:26-slim
+npm run test:docker
+npm run test:installer
+
+# The restart tests use privileged Docker containers.
+bash gateway/test/boot.sh
+bash core/test/installer/boot.sh
+bash core/test/installer/distributions.sh
+```
