@@ -36,15 +36,15 @@ export function SendTask({ view }: { view: MapView }) {
   const live = usePicture(p => p.status === "live");
   const fix = useMotion(m => m[draft.assetId]?.last);
   const flies = fix?.altitude !== undefined;
-  const [ground, setGround] = useState<number>();
+  const [ground, setGround] = useState<number | "Reading" | "Unavailable">("Reading");
   const [height, setHeight] = useState("100");
   const [sending, setSending] = useState<typeof draft>();
   const [refusal, setRefusal] = useState<string>();
   const form = useAnchor(view, draft);
   useLayoutEffect(() => {
     let current = true;
-    setGround(undefined);
-    desk.heightAt(draft).then(h => { if (current) setGround(h); }, () => {});
+    setGround("Reading");
+    desk.heightAt(draft).catch(() => "Unavailable" as const).then(h => { if (current) setGround(h); });
     return () => { current = false; };
   }, [draft]);
   useEffect(() => form.current?.querySelector<HTMLElement>("input, .primary")?.focus(), []);
@@ -53,9 +53,10 @@ export function SendTask({ view }: { view: MapView }) {
   const { count, replace, note } = queueFor(asset, tasks);
   const last = asset.wantedQueue.flatMap(id => endOf(tasks.find(t => t.id === id)!.action, trail) ?? []).at(-1);
   const start = last ?? fix;
-  const altitude = flies && ground !== undefined ? ground + Number(height) : undefined;
+  const altitude = flies && typeof ground === "number" ? ground + Number(height) : undefined;
   const { maxAltitude } = asset.description.limits;
-  const ready = live && sending !== draft && (!flies || Number.isFinite(altitude) && height.trim() !== "");
+  const aircraft = asset.description.type === "quadcopter" || asset.description.type === "fixed-wing";
+  const ready = live && sending !== draft && (!aircraft || typeof ground === "number") && (!flies || Number.isFinite(altitude) && height.trim() !== "");
   const close = () => useUi.setState({ draft: undefined });
 
   async function move(doItNow: boolean) {
@@ -75,7 +76,7 @@ export function SendTask({ view }: { view: MapView }) {
       <dl className="facts">
         <dt>Position</dt><dd>{place(draft)}</dd>
         {start && <><dt>{last ? "From last stop" : "Distance"}</dt><dd>{distance(metres(start, draft))} at {degrees(bearing(start, draft))}</dd></>}
-        <dt>Ground</dt><dd>{ground === undefined ? "Reading" : meters(ground)}</dd>
+        <dt>Ground</dt><dd>{typeof ground === "number" ? meters(ground) : ground}</dd>
         {flies && <>
           <dt><label htmlFor="height">Above ground</label></dt>
           <dd><input id="height" inputMode="numeric" value={height} onChange={e => setHeight(e.target.value.replace(/[^\d.]/g, ""))} /> m</dd>

@@ -46,7 +46,7 @@ export function useGround(point?: { latitude: number; longitude: number }) {
     if (!key) return;
     const [latitude, longitude] = key.split(",").map(Number);
     let current = true;
-    desk.heightAt({ latitude, longitude }).then(h => { if (h !== undefined) heights.set(key, h); if (current) setHeight(h); }, () => {});
+    desk.heightAt({ latitude, longitude }).catch(() => undefined).then(h => { if (h !== undefined) heights.set(key, h); if (current) setHeight(h); });
     return () => { current = false; };
   }, [key]);
   return height;

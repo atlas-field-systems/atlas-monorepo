@@ -54,13 +54,16 @@ export const sampler: ElevationSampler = {
     }));
     const missing = [...wanted].filter(([key]) => !heights.has(key));
     if (!missing.length) return;
-    await Promise.all(missing.map(async ([key, [x, y]]) => {
-      const bitmap = await createImageBitmap(new Blob([await tile("terrain", zoom, x, y)]), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+    const loaded = await Promise.all(missing.map(async ([key, [x, y]]) => {
+      const bytes = await tile("terrain", zoom, x, y).catch(() => undefined);
+      if (!bytes) return false;
+      const bitmap = await createImageBitmap(new Blob([bytes]), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
       const context = new OffscreenCanvas(size, size).getContext("2d")!;
       context.drawImage(bitmap, 0, 0);
       const { data } = context.getImageData(0, 0, size, size);
       heights.set(key, Float32Array.from({ length: size * size }, (_, i) => data[i * 4] * 256 + data[i * 4 + 1] + data[i * 4 + 2] / 256 - 32768));
+      return true;
     }));
-    useHeights.setState(known => known + 1, true);
+    if (loaded.some(Boolean)) useHeights.setState(known => known + 1, true);
   },
 };

@@ -1,6 +1,6 @@
 import test from "node:test";
 import { expect, lab, same } from "./lab.js";
-import { browsers, button, draft, history, map, order, panel, parity, place, queue, reading, visible } from "./parity.js";
+import { browsers, button, draft, history, map, order, panel, parity, place, queue, reading, tab, visible } from "./parity.js";
 
 test("Fly, refuse a high move, replace the queue, return and land", async t => {
   const field = await lab(t);
@@ -128,4 +128,26 @@ test("Altitude history remains when the current Position omits altitude", async 
   same("only the label remains", await lane.textContent(), "Altitude");
   await reading(page, "Highest", "160 m");
   same("altitude line remains", await page.locator(".lanes-frame g:has(> .land) .speed").count(), 1);
+});
+
+test("Missing terrain keeps Positions live and prevents sending an airborne Move", async t => {
+  const field = await lab(t);
+  await field.startGateway();
+  const { page } = await field.open();
+  await page.route("**/maps/terrain/**", route => route.fulfill({ status: 503 }));
+  await page.route("**/maps/height?*", route => route.fulfill({ status: 503 }));
+  const pilot = await field.asset("Pilot");
+  await pilot.do("position");
+  const missing = page.waitForResponse(r => r.url().includes("/maps/terrain/12/") && r.status() === 503);
+  await tab(page, "Pilot").click();
+  await missing;
+  await pilot.do("position", { latitude: 35.901, longitude: -81.88, altitude: 150 });
+  await reading(page, "Position", "35.90100, -81.88000");
+  await page.getByTitle("Open on the map screen").click();
+  await draft(page, "Pilot");
+  await visible(page.locator(".send"), "Unavailable");
+  same("no height, no Move", await button(page, "Send").isDisabled(), true);
+  await pilot.do("position", { latitude: 35.902, longitude: -81.88 });
+  await reading(page, "Position", "35.90200, -81.88000");
+  same("missing altitude does not bypass the terrain check", await button(page, "Send").isDisabled(), true);
 });

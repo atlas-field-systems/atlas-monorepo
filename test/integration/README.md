@@ -27,10 +27,10 @@ The middle column names a test in this folder. The last column lists existing te
 | 4. Unknown declaration | Registration belongs to the Gateway. | `core/test/declaration.test.js`, `gateway/test/trust.test.js` |
 | 5. Sparse and detailed sightings | Field checks the radar thread, classification, speed, confidence and history. | `core/test/observations.test.js`, `gateway/test/sightings.test.js` |
 | 6. Area and bearing | Field checks the polygon, camera tilt, near and far ground distances, displayed area and restored regions. | `core/test/observations.test.js` checks the initial wedge and delayed terrain. |
-| 7. Invalid inputs and limits | [Flight](flight.test.js) checks malformed height, ground conversion, ceiling, refusal reason and activity. | `core/test/work.test.js` and `core/test/version.test.js` cover malformed messages. |
+| 7. Invalid inputs and limits | [Flight](flight.test.js) checks malformed height, unavailable terrain, missing altitude, ground conversion, ceiling, refusal reason and activity. | `core/test/work.test.js` and `core/test/version.test.js` cover malformed messages. |
 | 8. Refused replacement | Flight checks an over-limit replacement and both queues. | Unsupported Commands have no button. `core/test/work.test.js` and `gateway/test/cancel.test.js` cover that refusal. |
 | 9. Accepted replacement | Flight checks outstanding cancellations, pending replacement and Asset confirmation in two browsers. | `core/test/browser/consumer.test.js` checks one atomic update. |
-| 10. Done before running | Work checks late reports, activity order and empty queues after restart. | `core/test/work.test.js` checks the earlier instants. |
+| 10. Done before running | Work checks late reports, notices, History order and empty queues after restart. | `core/test/work.test.js` checks the earlier instants. |
 | 11. Delayed first outcome | Work checks a newest-first sequence, the empty queue and unresolved work on System. | `core/test/work.test.js` runs all 24 permutations. |
 | 12. Early completion | Work checks a one-millisecond offset in history and on the page. | `core/test/work.test.js` checks the exact restart boundary. |
 | 13. Installed Plugin restart | Installation is a CLI operation. | `core/test/docker/install.test.js`, `core/test/plugins.test.js` |
@@ -41,7 +41,7 @@ The middle column names a test in this folder. The last column lists existing te
 | 18. Plugin Job without Assets | System shows declared Jobs. The page has no Job editor or results screen. | `core/test/browser/consumer.test.js`, `core/test/plugins.test.js` |
 | 19. Late browser | Field compares both trails and keeps live changes visible during inspection. | `core/test/rover.test.js`, `interface/test/trail.test.js` |
 | 20. Ownership and handoffs | Recovery checks Core, Gateway and Asset cancellations. Work races cancellation against a second operator and completion. | `core/test/work.test.js` checks two Gateways and privacy. `gateway/test/cancel.test.js` checks wire traffic. |
-| 21. Interrupted connections | Recovery cuts the links separately and together. Work checks disabled controls and recovery. | No sign-in screen. `core/test/loss.test.js` and `gateway/test/reconnect.test.js` cover both detection orders and Run modes. |
+| 21. Interrupted connections | Recovery cuts the links separately and together. Work checks disabled controls, double-clicks, unanswered work and recovery. | No sign-in screen. `core/test/loss.test.js` and `gateway/test/reconnect.test.js` cover both detection orders and Run modes. |
 | 22. Switch Gateways | Recovery restarts the same Gateway. A user cannot choose an Asset's Gateway on the page. | `gateway/test/saved.test.js`, `gateway/test/restart.test.js` cover switching. |
 | 23. Stale work outside queues | Work checks System, cancellation and Core restart while the Asset is away. | `core/test/work.test.js` covers delayed outcomes. |
 | 24. Buffered reports | Recovery checks both buffers, newest-first delivery, trails and catch-up. | `gateway/test/outage.test.js`, `core/test/contact.test.js` check independent backlogs. |
@@ -50,15 +50,7 @@ The middle column names a test in this folder. The last column lists existing te
 | 27. Core restart during work | Recovery checks the same ID, Task, gap measurements and cancellation. It also restarts the Asset and Gateway and reloads Chrome. | `gateway/test/restart.test.js` |
 | 28. Maintenance during a Run | Only the CLI can stop Core, change modes or update it. | `core/test/installer/maintenance.test.js` |
 | 29. Maintenance after Run end | The page ends a Run and starts another. Stopping for maintenance belongs to the CLI. | `core/test/installer/maintenance.test.js`, `core/test/run.test.js` |
-| 30. End Run review | System reviews running work, backs out, cancels, waits for confirmation and separately ends with work outstanding. | `core/test/run.test.js` |
+| 30. End Run review | System reviews running work, backs out, cancels, waits for confirmation and separately ends with work outstanding. Another operator ending the Run closes an open confirmation. | `core/test/run.test.js` |
 | 31. Buffered reports at Run end | System checks fresh registration, empty work, no stale measurements and the unchanged archive. | `gateway/test/run.test.js`, `core/test/maps.test.js`, `core/test/files.test.js` cover other modes, cached maps and files. |
 
 Field also opens a shared drawing in both browsers. The shared client creates it because the page has no drawing editor. `core/test/features.test.js` covers edits and deletion. Exact outlines are compared in the records delivered to Chrome. The map exposes a trail hit target and ground area readings, but no way to read every painted polygon vertex.
-
-## Open page findings
-
-After the build, run `node --test test/integration/reproduce.js` separately. This check currently fails on the page.
-
-- When a terrain tile returns HTTP 503, the Asset screen keeps showing new Positions but leaves a rejected terrain request uncaught.
-
-Move each check into the main suite when its behavior is settled.
