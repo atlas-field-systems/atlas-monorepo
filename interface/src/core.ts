@@ -34,7 +34,9 @@ export const desk = await join();
 
 type Picture = {
   run: string; status: Status; staleSince?: number;
-  assets: Asset[]; tasks: Task[]; gateways: Gateway[]; plugins: Plugin[]; sightings: Sighting[]; features: Feature[];
+  assets: Asset[]; tasks: Task[]; gateways: Gateway[]; plugins: Plugin[]; controls: Api["PluginControl"][]; sightings: Sighting[]; features: Feature[];
+  /** The ground whose map data Core keeps for work without internet. */
+  area?: Api["OperatingArea"];
 };
 const byNumber = new Intl.Collator("en", { numeric: true });
 const waits = new WeakMap<Sighting, "waiting" | "over">();
@@ -48,9 +50,9 @@ function steady(next: Sighting, shown?: Sighting) {
   return shown;
 }
 function read(shown: Sighting[] = []): Picture {
-  const { assets, tasks = [], gateways, plugins = [], observations = [], features = [] } = desk.picture();
+  const { assets, tasks = [], gateways, plugins = [], pluginControls: controls = [], observations = [], features = [], area } = desk.picture();
   const sightings = observations.map(next => steady(next, shown.find(s => idOf(s) === idOf(next)))).sort((a, b) => byNumber.compare(idOf(a), idOf(b)));
-  return { run: desk.run, status: desk.status(), assets, tasks, gateways, plugins, sightings, features: features.filter((f): f is Feature => "geometry" in f && "attribution" in f) };
+  return { run: desk.run, status: desk.status(), area, assets, tasks, gateways, plugins, controls, sightings, features: features.filter((f): f is Feature => "geometry" in f && "attribution" in f) };
 }
 export const usePicture = create<Picture>(() => read());
 export const useAsset = (id?: string) => usePicture(p => p.assets.find(a => a.id === id));
@@ -163,7 +165,7 @@ function sync() {
     useMotion.setState({}, true);
   }
   if (old.status !== "live" && next.status === "live") for (const id of opened.keys()) void load(id);
-  for (const key of ["assets", "tasks", "gateways", "plugins", "sightings", "features"] as const)
+  for (const key of ["assets", "tasks", "gateways", "plugins", "controls", "sightings", "features"] as const)
     if (same<unknown>(old[key], next[key])) (next[key] as unknown[]) = old[key];
   next.staleSince = next.status === "live" ? undefined : old.staleSince ?? Date.now();
   if (next.assets !== old.assets) track(next.assets);

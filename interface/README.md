@@ -7,7 +7,7 @@ This folder contains the browser app, its blueprint and the blueprint for the In
 ## Run it
 
 ```sh
-npm run up    # build, then start Core, a Gateway, a small moving fleet and the page
+npm run up    # build, then start Core, two Gateways, a small moving fleet and the page
 npm run down  # stop all of it
 npm test      # check an open trail against its own Core, in Chrome
 ```

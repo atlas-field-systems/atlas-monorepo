@@ -12,7 +12,7 @@ Watch the field, direct Assets and explore on one continuous map. With Core runn
 
 ## The workspace
 
-A narrow icon strip opens one sidebar on the left of the map. It has a menu for Assets, Observations, Tracks, Geo features, Activity, Gateways and the map itself. Opening something in a menu slides it over the list. Clicking something on the map opens its details over the menu that is showing. Every local time follows the time zone at the middle of the map, with UTC beside the clock. Use [Anduril Lattice](https://www.anduril.com/news/anduril-s-lattice-showcased-in-u-s-central-command-s-desert-guardian-1-0) as a visual reference for compact dark panels, dense information and restrained color.
+A narrow icon strip opens one sidebar on the left of the map. It has a menu for Assets, Observations, Tracks, Geo features, Activity, the map itself and the System. The System menu replaces the map with a live diagram of Core and everything connected to it. Opening something in a menu slides it over the list. Clicking something on the map opens its details over the menu that is showing. Every local time follows the time zone at the middle of the map, with UTC beside the clock. Use [Anduril Lattice](https://www.anduril.com/news/anduril-s-lattice-showcased-in-u-s-central-command-s-desert-guardian-1-0) as a visual reference for compact dark panels, dense information and restrained color.
 
 The workspace owns one active selection. Every sidebar panel can be pulled out, moved, resized, floated or docked to a screen edge. Each feature decides whether multiple copies make sense. Two Assets lists can have different filters. Settings needs one panel.
 

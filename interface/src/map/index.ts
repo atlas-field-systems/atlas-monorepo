@@ -28,6 +28,9 @@ const lineOf = (points: Point[]): Line => ({ type: "Feature", properties: {}, ge
 const label = { font: ["Archivo"], size: 12.5, color: "#f2f5f5", haloColor: "#0b0d0e", haloWidth: 1.6, anchor: "left", offset: [1.55, 0] } as const;
 const quietLabel = { ...label, size: 11.5, color: "#bcc7ca", offset: [1.35, 0] } as const;
 const quiet = { enabled: false };
+type Box = NonNullable<ReturnType<typeof useUi.getState>["box"]>;
+const cornersOf = ({ west, east, south, north }: Box): Point[] =>
+  [[south, west], [south, east], [north, east], [north, west], [south, west]].map(([latitude, longitude]) => ({ latitude, longitude }));
 
 export async function openMap(container: HTMLElement) {
   const info = await desk.mapInfo();
@@ -85,7 +88,7 @@ export async function openMap(container: HTMLElement) {
 
   // Lines that belong to the Interface sit under every symbol.
   const under = map.getStyle().layers.find(l => l.id.startsWith("rl:") && l.type !== "hillshade")?.id;
-  const sources = ["features", "regions", "reports", "trail", "tail", "plan", "draft"] as const;
+  const sources = ["offline", "features", "regions", "reports", "trail", "tail", "plan", "draft"] as const;
   for (const id of sources)
     map.addSource(id, { type: "geojson", lineMetrics: id === "trail", tolerance: 0.2, data: { type: "FeatureCollection", features: [] } });
   const put = (id: typeof sources[number], ...features: Line[]) =>
@@ -95,6 +98,8 @@ export async function openMap(container: HTMLElement) {
   // An area carries its name on one extra point in its middle. On the outline itself the name repeats in every tile.
   const spot: ExpressionSpecification = ["all", shape("Point"), ["!", ["has", "middle"]]];
   const wide = (idle: number): DataDrivenPropertyValueSpecification<number> => ["case", ["get", "selected"], idle * 2, idle];
+  map.addLayer({ id: "offline-fill", type: "fill", source: "offline", paint: { "fill-color": "#e8ecec", "fill-opacity": 0.06 } }, under);
+  map.addLayer({ id: "offline", type: "line", source: "offline", paint: { "line-color": "#e8ecec", "line-width": 1.5, "line-dasharray": [4, 3] } }, under);
   map.addLayer({ id: "feature-fill", type: "fill", source: "features", filter: shape("Polygon"), paint: { "fill-color": ["get", "color"], "fill-opacity": ["case", ["get", "selected"], 0.17, 0.07] } }, under);
   map.addLayer({ id: "feature-line", type: "line", source: "features", layout: round, paint: { "line-color": ["get", "color"], "line-width": wide(1.5), "line-opacity": ["case", ["get", "selected"], 1, 0.8] } }, under);
   map.addLayer({ id: "feature-reach", type: "line", source: "features", paint: { "line-width": 16, "line-opacity": 0 } }, under);
@@ -296,6 +301,15 @@ export async function openMap(container: HTMLElement) {
   function lift() {
     map.setLayoutProperty("rl:icons", "symbol-sort-key", ["case", ["==", ["get", "_rl_feature_id"], useUi.getState().selected?.id ?? ""], 1, 0]);
   }
+  /** The offline area, or the box being dragged for a new one. */
+  function offline() {
+    const { boxing, box, layers } = useUi.getState();
+    const area = boxing ? box : layers.offline ? usePicture.getState().area?.outline : undefined;
+    put("offline", ...(area ? [{ type: "Feature" as const, properties: {}, geometry: { type: "Polygon" as const, coordinates: [cornersOf(area).map(at)] } }] : []));
+  }
+  function showArea(area: Box) {
+    camera.show(cornersOf(area));
+  }
   function frameAll(duration?: number) {
     const spots = Object.values(useMotion.getState()).map(m => m.last);
     if (spots.length) camera.show(spots, true, duration);
@@ -324,6 +338,7 @@ export async function openMap(container: HTMLElement) {
   selection();
   reports();
   lift();
+  offline();
   if (!saved) frameAll(0);
 
   useMotion.subscribe(moved);
@@ -335,6 +350,7 @@ export async function openMap(container: HTMLElement) {
   usePicture.subscribe((now, old) => {
     if (now.run !== old.run) shown.clear();
     if (now.assets !== old.assets || now.tasks !== old.tasks || now.features !== old.features) selection();
+    if (now.area !== old.area) offline();
   });
   useUi.subscribe((now, old) => {
     if (now.layers !== old.layers) show();
@@ -348,6 +364,8 @@ export async function openMap(container: HTMLElement) {
     if (now.selected !== old.selected) lift();
     if (now.selected !== old.selected || now.at !== old.at || now.draft !== old.draft || now.picking !== old.picking || now.layers !== old.layers) selection();
     if (now.selected !== old.selected || now.seen !== old.seen) reports();
+    if (now.boxing !== old.boxing || now.box !== old.box || now.layers !== old.layers) offline();
+    if (now.boxing !== old.boxing) map.getCanvas().style.cursor = now.boxing ? "crosshair" : "";
   });
   function settle() {
     const { lng, lat } = map.getCenter().wrap();
@@ -382,6 +400,18 @@ export async function openMap(container: HTMLElement) {
   });
   map.on("mouseout", () => { tip.hidden = true; });
 
+  // While choosing the offline area, a drag draws its box and leaves the map where it is.
+  let corner: Point | undefined;
+  map.on("mousedown", event => {
+    if (!useUi.getState().boxing || event.originalEvent.button !== 0) return;
+    event.preventDefault();
+    corner = pointOf(event.lngLat.toArray());
+  });
+  map.on("mousemove", ({ lngLat: { lat, lng } }) => {
+    if (corner) useUi.setState({ box: { west: Math.min(corner.longitude, lng), east: Math.max(corner.longitude, lng), south: Math.min(corner.latitude, lat), north: Math.max(corner.latitude, lat) } });
+  });
+  map.on("mouseup", () => { corner = undefined; });
+
   /** Whether this is the middle of the selected symbol. Its picture is 52 pixels wide, so only there do all four corners hit it. */
   function onSelected({ x, y }: { x: number; y: number }) {
     const { selected } = useUi.getState();
@@ -389,7 +419,8 @@ export async function openMap(container: HTMLElement) {
     return corners.every(corner => map.queryRenderedFeatures(corner, { layers: ["rl:icons"] }).some(f => f.properties._rl_feature_id === selected?.id)) ? selected : undefined;
   }
   viewport.on("click", ({ features, point, lngLat }) => {
-    const { picking, menu, select } = useUi.getState();
+    const { picking, menu, boxing, select } = useUi.getState();
+    if (boxing) return;
     const spot = { latitude: lngLat.lat, longitude: lngLat.lng };
     if (menu) return useUi.setState({ menu: undefined });
     if (picking) return useUi.setState({ picking: undefined, draft: { ...spot, assetId: picking } });
@@ -417,7 +448,12 @@ export async function openMap(container: HTMLElement) {
 
   /** Asking for another place ends Follow. */
   const leave = <A extends unknown[]>(go: (...where: A) => void) => (...where: A) => { useUi.setState({ follow: undefined }); go(...where); };
-  return { map, look: camera.look, goTo: leave(camera.look), showAll: leave(() => frameAll()), ease: camera.ease, zoom: camera.zoom, lookAt };
+  /** Asking for a place on the map also leaves the System page. */
+  const onMap = <A extends unknown[]>(go: (...where: A) => void) => (...where: A) => { useUi.getState().showMap(); go(...where); };
+  return {
+    map, look: onMap(camera.look), lookAt: onMap(lookAt), goTo: onMap(leave(camera.look)), showAll: onMap(leave(() => frameAll())), showArea: onMap(leave(showArea)),
+    ease: camera.ease, zoom: camera.zoom,
+  };
 }
 export type MapView = Awaited<ReturnType<typeof openMap>>;
 

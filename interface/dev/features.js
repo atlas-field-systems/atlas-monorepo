@@ -18,4 +18,9 @@ for (const feature of features) {
   const reply = await desk.request({ type: "createFeature", requestId: randomUUID(), feature });
   if (reply.type !== "accepted") console.error("Geo feature", feature.label, reply);
 }
+// The ground around the fleet stays on this machine, so the map also works without internet.
+if (!desk.picture().area) {
+  const reply = await desk.request({ type: "selectArea", requestId: randomUUID(), outline: { west: -81.9, east: -81.88, south: 35.885, north: 35.9 } });
+  if (reply.type !== "accepted") console.error("Offline area", reply);
+}
 desk.close();

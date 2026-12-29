@@ -1,8 +1,9 @@
-import { Activity as Pulse, Box, Eye, Layers as Stack, List, MapPin, Maximize, Minus, Navigation2, Plus, Radar, RadioTower } from "lucide-react";
+import { Activity as Pulse, Box, Eye, Layers as Stack, List, MapPin, Maximize, Minus, Navigation2, Network, Plus, Radar } from "lucide-react";
 import type { MapMouseEvent } from "maplibre-gl";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Bar } from "./bar";
 import { useAsset } from "./core";
+import { Diagram } from "./diagram";
 import { meters, place, stretch, useZone } from "./format";
 import { openMap, type MapView } from "./map";
 import { MapMenu } from "./menu";
@@ -12,18 +13,18 @@ import { Activity } from "./panels/activity";
 import { Assets } from "./panels/assets";
 import { Details } from "./panels/details";
 import { Features } from "./panels/features";
-import { Gateways } from "./panels/gateways";
 import { Layers } from "./panels/layers";
 import { Observations, Tracks } from "./panels/observations";
+import { System } from "./panels/system";
 import { SendTask } from "./send";
 import { Timeline } from "./timeline";
 import { menuOn, panelNames, useUi, usualWidth, type Panel } from "./ui";
 
 const icons: Record<Panel, typeof List> = {
-  assets: List, observations: Eye, tracks: Radar, features: MapPin, activity: Pulse, gateways: RadioTower, layers: Stack,
+  assets: List, observations: Eye, tracks: Radar, features: MapPin, activity: Pulse, layers: Stack, system: Network,
 };
-const menus: Record<Panel, () => ReactNode> = {
-  assets: Assets, observations: Observations, tracks: Tracks, features: Features, activity: Activity, gateways: Gateways, layers: Layers,
+const menus: Record<Panel, (props: { view: MapView }) => ReactNode> = {
+  assets: Assets, observations: Observations, tracks: Tracks, features: Features, activity: Activity, layers: Layers, system: System,
 };
 
 /** The sidebar's right edge. Drag it, or double-click it to go back to the usual width. */
@@ -54,7 +55,7 @@ function Sidebar({ view }: { view: MapView }) {
   return (
     <aside className="sidebar" data-shown={!!panel} inert={!panel} aria-label={shown && panelNames[shown]}>
       <div className="slide" key={visit} data-open={open}>
-        <div className="pane" key={shown} inert={open}>{Menu && <Menu />}</div>
+        <div className="pane" key={shown} inert={open}>{Menu && <Menu view={view} />}</div>
         <div className="pane" inert={!open}>{item && <Details key={item.type + item.id} item={item} view={view} />}</div>
       </div>
       <Edge />
@@ -113,6 +114,7 @@ export function App() {
   const ui = useUi();
   const { selected, draft, menu, palette, picking } = ui;
   const panel = menuOn(ui);
+  const system = panel === "system" && !ui.boxing;
   useZone(); // Every time on the page is redrawn when the map moves into another time zone.
   const asset = useAsset(selected?.type === "asset" ? selected.id : undefined);
   const target = useAsset(picking);
@@ -124,8 +126,9 @@ export function App() {
         useUi.setState({ palette: true });
       }
       if (event.key !== "Escape" || useUi.getState().palette) return;
-      const { menu, picking, draft, at, open, select } = useUi.getState();
-      if (menu) useUi.setState({ menu: undefined });
+      const { menu, picking, draft, at, open, boxing, select } = useUi.getState();
+      if (boxing) useUi.setState({ boxing: false, box: undefined });
+      else if (menu) useUi.setState({ menu: undefined });
       else if (picking) useUi.setState({ picking: undefined });
       else if (draft) useUi.setState({ draft: undefined });
       else if (at !== undefined) useUi.setState({ at: undefined });
@@ -137,7 +140,7 @@ export function App() {
   }, []);
 
   return (
-    <div className="app" data-panel={!!panel} data-timeline={!!asset} style={{ "--sidebar": ui.width + "px" } as CSSProperties}>
+    <div className="app" data-panel={!!panel} data-timeline={!!asset && !system} style={{ "--sidebar": ui.width + "px" } as CSSProperties}>
       <Bar />
       <main>
         <div className="map" ref={container} />
@@ -151,12 +154,14 @@ export function App() {
         </nav>
         {view && <>
           <Sidebar view={view} />
-          {asset && <Timeline key={asset.id} asset={asset} />}
+          {asset && !system && <Timeline key={asset.id} asset={asset} />}
           <MapTools view={view} />
           <Pointer view={view} />
           {(ui.seen.from ?? ui.seen.to) !== undefined && (
             <p className="past">Observations and Tracks seen {stretch(ui.seen)}<button className="text-button" onClick={() => useUi.setState({ seen: {} })}>Any time</button></p>
           )}
+          <Diagram shown={system} />
+          {ui.boxing && <p className="hint">{ui.box ? "Drag again to change it, or press Download." : "Drag a box over the ground to keep. Esc cancels."}</p>}
           {target && <p className="hint">Click where {target.name} should go. Esc cancels.</p>}
           {draft && <SendTask key={draft.assetId} view={view} />}
           {menu && <MapMenu view={view} />}

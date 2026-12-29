@@ -1,4 +1,4 @@
-// Runs the whole development setup in one process group. Core, a Gateway, the fleet and the page.
+// Runs the whole development setup in one process group. Core, two Gateways, the fleet and the page.
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
@@ -33,22 +33,24 @@ console.log("Core", core.url);
 
 const env = { ...process.env, ATLAS_IP_INTERFACE: "127.0.0.1" };
 const cli = join(root, "gateway/dist/cli/index.js");
-const trust = join(field, "north.trust");
-const vehicles = ["Scout", "Mule", "Pilot", "Osprey", "Lookout", "Spotter", "Sentry", "Listener", "Drover"];
-for (const name of vehicles)
-  execFileSync(process.execPath, [cli, "rover-file", "--trust", trust, "--id", name.toLowerCase(), "--out", join(field, name + ".rover")], { env });
+const gateways = { North: ["Scout", "Mule", "Pilot", "Osprey", "Drover"], Ridge: ["Lookout", "Spotter", "Sentry", "Listener"] };
+const trustOf = gateway => join(field, gateway + ".trust");
+for (const [gateway, vehicles] of Object.entries(gateways))
+  for (const name of vehicles)
+    execFileSync(process.execPath, [cli, "rover-file", "--trust", trustOf(gateway), "--id", name.toLowerCase(), "--out", join(field, name + ".rover")], { env });
 
 function run(label, ...args) {
   const child = spawn(process.execPath, args, { env, stdio: ["ignore", "ignore", "inherit"] });
   child.on("exit", code => console.log(label, "exited", code));
   return child;
 }
-run("Gateway", cli, "start", "--fieldlink", "ip", "--core", core.url, "--ca", cert, "--name", "North", "--trust", trust);
+for (const name of Object.keys(gateways)) run(name, cli, "start", "--fieldlink", "ip", "--core", core.url, "--ca", cert, "--name", name, "--trust", trustOf(name));
 run("Field", join(here, "field.js"), field, data);
 const client = script => spawn(process.execPath, [join(here, script), core.url], { env: { ...env, NODE_EXTRA_CA_CERTS: cert }, stdio: "inherit" });
 const plan = () => client("features.js");
 plan();
 client("feeds.js");
+client("display.js");
 let drover = run("Drover", join(here, "field.js"), field, data, "Drover");
 
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".json": "application/json" };
@@ -88,12 +90,19 @@ server.on("upgrade", (req, socket, head) => {
 });
 server.listen(Number(port), "127.0.0.1", () => console.log("Page", origin));
 
-// A one-second trail grows without end. Start a fresh Run every three hours, once nobody is watching.
-setInterval(async () => {
-  if (viewers.size || Date.now() - started < 3 * 3600_000) return;
+// Someone can end the Run from the page. Each new one gets the shared plan and a Drover that has not gone quiet yet.
+let { run: current } = core.inspectRun();
+setInterval(() => {
+  const { run: now } = core.inspectRun();
+  if (now === current) return;
+  current = now;
   started = Date.now();
-  await core.endRun(core.inspectRun().run);
   plan();
   drover.kill();
   drover = run("Drover", join(here, "field.js"), field, data, "Drover");
+}, 1000);
+
+// A one-second trail grows without end. Start a fresh Run every three hours, once nobody is watching.
+setInterval(() => {
+  if (!viewers.size && Date.now() - started > 3 * 3600_000) void core.endRun(current);
 }, 60_000);

@@ -1,7 +1,7 @@
 // The parts every menu shares. A title with a search bar, and tabs that say something about each thing.
-import { Search } from "lucide-react";
+import { ChevronLeft, Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { useUi, type Selected } from "../ui";
+import { menuOn, panelNames, useUi, type Selected } from "../ui";
 
 export function useSearch() {
   const [text, setText] = useState("");
@@ -37,5 +37,32 @@ export function Tab({ item, mark, kind, fresh, name, info, end }: {
         {end?.text && <span className="end" data-tone={end.tone}>{end.text}</span>}
       </span>
     </button>
+  );
+}
+
+export function Facts({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <table className="readings"><tbody>
+      {rows.filter(([, value]) => value).map(([key, value]) => <tr key={key}><th scope="row">{key}</th><td colSpan={2}>{value}</td></tr>)}
+    </tbody></table>
+  );
+}
+
+export function Head({ mark, name, state, kind, tools }: { mark: ReactNode; name: string; state: ReactNode; kind: string; tools?: ReactNode }) {
+  const panel = useUi(menuOn);
+  return (
+    <>
+      <header className="panel-head">
+        <button className="back" onClick={() => useUi.setState({ panel, open: false })}><ChevronLeft />{panel && panelNames[panel]}</button>
+        {tools}
+      </header>
+      <div className="detail-head">
+        {mark}
+        <div>
+          <h2 className="cap">{name}</h2>
+          <p>{typeof state === "string" ? <span>{state}</span> : state}<span>{kind}</span></p>
+        </div>
+      </div>
+    </>
   );
 }

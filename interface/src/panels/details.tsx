@@ -1,4 +1,4 @@
-import { ChevronLeft, Crosshair, LocateFixed } from "lucide-react";
+import { Crosshair, LocateFixed } from "lucide-react";
 import { actionsFor, queueFor } from "../commands";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { desk, report, useAsset, useEvents, useMotion, useNow, usePicture, useTrails, type Asset, type Task } from "../core";
@@ -10,12 +10,15 @@ import { assetSymbol, sightingSymbol, symbolUrl } from "../map/symbols";
 import { openReports, useReports, useSeen } from "../seen";
 import { battery, doing, endOf, taskName, typeName } from "../state";
 import { idOf, landingOf, sensorName, size, spotOf, timeOf as seenAt, titleOf } from "../sightings";
+import type { SourceId } from "../system";
 import { useTracks } from "../tracks";
-import { menuOn, panelNames, useUi, type Selected } from "../ui";
+import { useUi, type Selected } from "../ui";
 import { appliedPause, ask, assetOf, jobsOf, timeOf, type Job } from "../work";
 import { useNames, useTaskNames } from "./activity";
 import { FeatureMark, shapeName, sizeOf } from "./features";
+import { Facts, Head } from "./list";
 import { ObservationTab } from "./observations";
+import { DeviceDetails, GatewayDetails, PluginDetails, SourceDetails } from "./system";
 
 function useOnline() { return usePicture(p => p.status === "live"); }
 
@@ -232,7 +235,7 @@ function AssetDetails({ asset, view }: { asset: Asset; view: MapView }) {
         tools={<>
           <button className="icon-button" title="Center on map" onClick={() => fix && view.look(fix)}><Crosshair /></button>
           <button className="icon-button" title="Follow" aria-pressed={following}
-            onClick={() => useUi.setState({ follow: following ? undefined : asset.id })}><LocateFixed /></button>
+            onClick={() => { useUi.setState({ follow: following ? undefined : asset.id }); useUi.getState().showMap(); }}><LocateFixed /></button>
         </>} />
       <Commands asset={asset} />
       <div className="scroll">
@@ -339,33 +342,6 @@ function FeatureDetails({ id, view }: { id: string; view: MapView }) {
   );
 }
 
-function Facts({ rows }: { rows: [string, ReactNode][] }) {
-  return (
-    <table className="readings"><tbody>
-      {rows.filter(([, value]) => value).map(([key, value]) => <tr key={key}><th scope="row">{key}</th><td colSpan={2}>{value}</td></tr>)}
-    </tbody></table>
-  );
-}
-
-function Head({ mark, name, state, kind, tools }: { mark: ReactNode; name: string; state: ReactNode; kind: string; tools?: ReactNode }) {
-  const panel = useUi(menuOn);
-  return (
-    <>
-      <header className="panel-head">
-        <button className="back" onClick={() => useUi.setState({ panel, open: false })}><ChevronLeft />{panel && panelNames[panel]}</button>
-        {tools}
-      </header>
-      <div className="detail-head">
-        {mark}
-        <div>
-          <h2 className="cap">{name}</h2>
-          <p>{typeof state === "string" ? <span>{state}</span> : state}<span>{kind}</span></p>
-        </div>
-      </div>
-    </>
-  );
-}
-
 /** What the sidebar shows once something slides over its menu. */
 export function Details({ item: { type, id }, view }: { item: Selected; view: MapView }) {
   const asset = useAsset(type === "asset" ? id : undefined);
@@ -373,5 +349,9 @@ export function Details({ item: { type, id }, view }: { item: Selected; view: Ma
   if (type === "sighting") return <SightingDetails id={id} view={view} />;
   if (type === "track") return <TrackDetails id={id} view={view} />;
   if (type === "feature") return <FeatureDetails id={id} view={view} />;
+  if (type === "gateway") return <GatewayDetails id={id} />;
+  if (type === "device") return <DeviceDetails id={id} />;
+  if (type === "plugin") return <PluginDetails id={id} />;
+  if (type === "source") return <SourceDetails id={id as SourceId} />;
   return null;
 }
