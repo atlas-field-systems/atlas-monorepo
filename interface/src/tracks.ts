@@ -1,6 +1,5 @@
 // Stand-in. Core does not build Tracks yet, so the page pairs up Observations of one kind that were seen close together,
 // and adds the ones that only know a direction to the Track they point at.
-import { useMemo } from "react";
 import { usePicture, type Sighting } from "./core";
 import { inside, metres, type Point } from "./geo";
 import { useSeen } from "./seen";
@@ -18,8 +17,11 @@ let run = "";
 const joined = new Map<string, string>();
 const numbers = new Map<string, number>();
 
+// The map and the panels use the same Tracks until a sighting or the time filter changes.
+let built: { sightings: Sighting[]; tracks: Track[] } | undefined;
 export function tracksOf(sightings: Sighting[]): Track[] {
   const { run: current } = usePicture.getState();
+  if (run === current && built?.sightings === sightings) return built.tracks;
   if (run !== current) { joined.clear(); numbers.clear(); }
   run = current;
   const groups: { first: Part; parts: Part[]; from: Sighting[] }[] = [];
@@ -44,7 +46,7 @@ export function tracksOf(sightings: Sighting[]): Track[] {
   for (const sighting of sightings)
     if (sighting.measurement.location.form === "bearing")
       join(sighting, first => foe(first.sighting) === foe(sighting) && inside(first.position, sighting.region.outline.coordinates));
-  return groups.map(({ parts: all, from }) => {
+  const tracks = groups.map(({ parts: all, from }) => {
     const id = "track-" + idOf(from[0]);
     if (!numbers.has(id)) numbers.set(id, numbers.size + 1);
     const lastPosition = Math.max(...all.map(p => timeOf(p.sighting)));
@@ -64,8 +66,9 @@ export function tracksOf(sightings: Sighting[]): Track[] {
       }),
     };
   });
+  built = { sightings, tracks };
+  return tracks;
 }
 export function useTracks() {
-  const sightings = useSeen();
-  return useMemo(() => tracksOf(sightings), [sightings]);
+  return tracksOf(useSeen());
 }

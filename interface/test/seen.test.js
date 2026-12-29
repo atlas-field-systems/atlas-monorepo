@@ -56,3 +56,27 @@ for (const late of [false, true]) {
     assert.equal(await page.evaluate(() => atlas.reports().length), 2);
   });
 }
+
+test("A Position update skips unchanged sighting details", async t => {
+  const { north, page, openPage } = await workspace(t);
+  const description = { type: "sensor", commands: [], reports: ["position", "observation"], settings: [], limits: {} };
+  await north.request({ type: "register", requestId: "register", asset: { name: "Scout", description, availableCommands: [] } });
+  const position = { latitude: 38, longitude: -77 };
+  const observedAt = new Date().toISOString();
+  const send = measurement => north.request({ type: "report", requestId: "r", reportId: "reading", assetId: "A1", measurement });
+  for (const thread of [2, 1]) {
+    await send({ report: "observation", sourceId: "A1", thread, observedAt, sensor: "camera", classification: { kind: "vehicle" },
+      location: { form: "point", position, uncertainty: { latitudeError: 5, longitudeError: 5 } } });
+  }
+  await openPage(`
+    import { usePicture, useMotion } from "./core";
+    window.atlas = { useMotion, reads: 0 };
+    for (const { measurement } of usePicture.getState().sightings) {
+      const { sourceId } = measurement;
+      Object.defineProperty(measurement, "sourceId", { get() { atlas.reads++; return sourceId; } });
+    }
+  `);
+  await send({ report: "position", measuredAt: observedAt, position });
+  await page.waitForFunction(() => atlas.useMotion.getState().A1);
+  assert.equal(await page.evaluate(() => atlas.reads), 0);
+});

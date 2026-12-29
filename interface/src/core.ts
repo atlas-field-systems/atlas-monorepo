@@ -39,19 +39,27 @@ type Picture = {
   area?: Api["OperatingArea"];
 };
 const byNumber = new Intl.Collator("en", { numeric: true });
+let observed: Sighting[] | undefined;
 const waits = new WeakMap<Sighting, "waiting" | "over">();
 /** Core sends the whole wedge a camera looks along first and the ground it lands on a moment later. The last landing stays up until then. */
 function steady(next: Sighting, shown?: Sighting) {
   if (!shown || !landingOf(shown) || landingOf(next) || waits.get(next) === "over") return next;
   if (!waits.has(next)) {
     waits.set(next, "waiting");
-    setTimeout(() => { waits.set(next, "over"); sync(); }, 150);
+    setTimeout(() => { waits.set(next, "over"); observed = undefined; sync(); }, 150);
   }
   return shown;
 }
 function read(shown: Sighting[] = []): Picture {
   const { assets, tasks = [], gateways, plugins = [], pluginControls: controls = [], observations = [], features = [], area } = desk.picture();
-  const sightings = observations.map(next => steady(next, shown.find(s => idOf(s) === idOf(next)))).sort((a, b) => byNumber.compare(idOf(a), idOf(b)));
+  // The client keeps each unchanged record, even though picture() returns a new array.
+  let sightings = shown;
+  if (!observed || !same(observed, observations)) {
+    observed = observations;
+    const previous = new Map(shown.map(s => [idOf(s), s]));
+    sightings = observations.map(next => steady(next, previous.get(idOf(next))))
+      .sort((a, b) => byNumber.compare(idOf(a), idOf(b)));
+  }
   return { run: desk.run, status: desk.status(), area, assets, tasks, gateways, plugins, controls, sightings, features: features.filter((f): f is Feature => "geometry" in f && "attribution" in f) };
 }
 export const usePicture = create<Picture>(() => read());
@@ -122,7 +130,7 @@ function extend(id: string, position: Position) {
 }
 
 function same<T>(a: T[], b: T[]) {
-  return a.length === b.length && a.every((value, i) => value === b[i]);
+  return a === b || a.length === b.length && a.every((value, i) => value === b[i]);
 }
 let loading = false;
 let loaded = 0;
