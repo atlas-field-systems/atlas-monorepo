@@ -112,6 +112,7 @@ test("Review unfinished work, cancel it, then end the Run with reports at both l
   await scout.do("battery", 33);
   const pending = () => readdirSync(field.instance).filter(f => f.startsWith("report-") && f.endsWith(".json")).length;
   await expect("Gateway has the battery report", pending, 1);
+  await scout.receipt();
   await scout.do("disconnect");
   await scout.do("drive", 1);
   await end();

@@ -18,6 +18,7 @@ test("One running Task through separate and simultaneous link losses and restart
   const lost = () => reading(page, "Contact", "Lost");
   const connected = () => reading(page, "Contact", "Via North");
   const send = () => button(page, "Return home").click();
+  await scout.receipt();
   await scout.do("disconnect");
   await lost();
   await send();
@@ -39,6 +40,7 @@ test("One running Task through separate and simultaneous link losses and restart
     await browsers(desk, screen);
   }
   await running();
+  await scout.receipt();
   await scout.do("disconnect");
   await lost();
   await scout.do("drive", 1);
@@ -80,6 +82,9 @@ test("One running Task through separate and simultaneous link losses and restart
   await lost();
   await scout.do("drive", 4);
   await buffered();
+  // A file on disk precedes the IP receipt. Cutting the radio in between
+  // legitimately delivers the same Position twice when the Asset retries.
+  await scout.receipt();
   await scout.do("disconnect");
   screen.down();
   await page.getByText(/Core lost/).waitFor();

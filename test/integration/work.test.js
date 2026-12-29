@@ -132,6 +132,7 @@ test("Unresolved work stays off both queues but remains on System through a rest
   await late.page.locator(".home-system h2").click();
   const row = late.page.locator(".work-row");
   await visible(row, "Return home T1, running");
+  await scout.receipt();
   await scout.do("disconnect");
   await reading(page, "Contact", "Lost");
   await button(row, "Cancel").click();

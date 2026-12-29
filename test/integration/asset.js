@@ -94,7 +94,8 @@ const actions = {
   cancel() { for (const id of work.cancellations) update(id, "cancelled"); confirm(); },
   displace() {
     const [first, second] = queue;
-    const at = offset => new Date(Date.now() - offset).toISOString();
+    const end = Date.now();
+    const at = offset => new Date(end - offset).toISOString();
     report({ queue: { effectiveAt: at(0), taskIds: [] } });
     update(second.id, "done", at(1));
     update(second.id, "running", at(2));

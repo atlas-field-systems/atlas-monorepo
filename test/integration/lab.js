@@ -95,7 +95,7 @@ export async function lab(t) {
   mkdirSync(instance);
   function launch(file, args, log) {
     const child = fork(file, args, { silent: true, env, execArgv: ["--import", join(here, "network.js"),
-      ...(file === cli ? ["--import", "./gateway/test/wire.js"] : [])] });
+      "--import", "./gateway/test/wire.js"] });
     createInterface({ input: child.stdout }).on("line", line => log.push(JSON.parse(line)));
     child.stderr.on("data", bytes => errors.push(String(bytes)));
     const closed = once(child, "close");
@@ -120,10 +120,11 @@ export async function lab(t) {
     const file = join(f.data, name);
     execFileSync(process.execPath, [cli, "rover-file", "--trust", trust, "--id", name.toLowerCase(), "--out", file], { env });
     const record = [];
-    let processHandle;
+    let processHandle, wire;
     async function boot() {
       const from = record.length;
-      processHandle = launch(join(here, "asset.js"), [file, name], record);
+      wire = [];
+      processHandle = launch(join(here, "asset.js"), [file, name], wire);
       processHandle.child.on("message", message => { if (message.entry) record.push(message.entry); });
       await expect(name + " assignment", () => errors[0] ?? record.slice(from).some(e => e.assignment), true);
     }
@@ -133,6 +134,13 @@ export async function lab(t) {
       get id() { return record.findLast(e => e.assignment).assignment.assetId; },
       get work() { return record.findLast(e => e.assignment || e.work)?.work; },
       async restart() { await processHandle.stop(); await boot(); },
+      async receipt() {
+        const { reportId } = record.findLast(e => e.reportId);
+        await expect(name + " IP receipt for " + reportId, () => {
+          const sequence = log.find(e => e.frame?.reportId === reportId)?.frame.sequence;
+          return !!sequence && wire.some(e => e.frame?.received === sequence);
+        }, true);
+      },
       async do(action, value) {
         const child = processHandle.child;
         const reply = new Promise(resolve => {
