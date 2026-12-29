@@ -12,14 +12,14 @@ import { send } from "./work";
 export function useAnchor(view: MapView, point: Point) {
   const ref = useRef<HTMLFormElement>(null);
   useLayoutEffect(() => {
-    const { map } = view;
+    const { map, covered } = view;
     function put() {
       const box = ref.current!;
       const { x, y } = map.project([point.longitude, point.latitude]);
-      const { clientWidth, clientHeight } = map.getContainer();
-      const right = clientWidth - (document.querySelector(".details")?.clientWidth ?? 0) - 12;
+      const { clientWidth, clientHeight } = map.getContainer(), sides = covered();
+      const right = clientWidth - sides.right - 12;
       const left = x + 26 + box.offsetWidth > right ? x - 26 - box.offsetWidth : x + 26;
-      const top = Math.min(clientHeight - box.offsetHeight - 130, Math.max(12, y - 40));
+      const top = Math.min(clientHeight - sides.bottom - box.offsetHeight - 14, Math.max(12, y - 40));
       box.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
     }
     put();

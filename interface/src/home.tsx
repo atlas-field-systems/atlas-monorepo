@@ -21,7 +21,7 @@ export function Home() {
   useSystemFeed(true);
   return (
     <div className="home">
-      <section className="home-map"><To screen="map" className="door"><h2>Map<ChevronRight /></h2></To></section>
+      <section className="home-map hole"><To screen="map" className="door"><h2>Map<ChevronRight /></h2></To></section>
       <section className="home-system"><To screen="system" className="door"><h2>System<ChevronRight /></h2></To><Board brief /></section>
       <section className="home-assets">
         <h2>Assets</h2>

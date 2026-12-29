@@ -118,6 +118,7 @@ export function AssetScreen({ view }: { view: MapView }) {
           <Lanes asset={asset} />
         </div>
       </section>
+      <div className="asset-map hole" />
       <section className="asset-side" data-works={works}>
         {works && <div className="scroll"><Queue asset={asset} /></div>}
         <div className="scroll"><History asset={asset} /></div>

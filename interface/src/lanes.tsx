@@ -39,14 +39,17 @@ function thin(line: Reading[], from: number, x: Span["x"]) {
 }
 
 /** Charge over the Run. Core answers for one moment at a time, so this asks for sixty of them and adds what arrives live. */
+const charges = new Map<string, Reading[]>(); // Kept, so an Asset opened again shows its line at once.
 function useCharge(asset: Asset, trail?: Fix[]) {
-  const [line, setLine] = useState<Reading[]>([]);
+  const [line, setLine] = useState(() => charges.get(asset.id) ?? []);
   const latest = report(asset, "battery");
   const start = trail?.[0]?.time;
   const add = (found: ReturnType<typeof report<"battery">>[]) => setLine(known => {
     const all = new Map(known.map(r => [r.time, r]));
     for (const one of found) if (one) all.set(Date.parse(one.measuredAt), { time: Date.parse(one.measuredAt), value: one.percentage });
-    return [...all.values()].sort((a, b) => a.time - b.time);
+    const sorted = [...all.values()].sort((a, b) => a.time - b.time);
+    charges.set(asset.id, sorted);
+    return sorted;
   });
   useEffect(() => {
     if (!start || !asset.description.reports.includes("battery")) return;

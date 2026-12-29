@@ -54,5 +54,5 @@ What the owner likes and dislikes, learned page by page. Read it before you buil
 
 ## Motion
 
-- Animate interactions and transitions.
+- Animate interactions and transitions, but never make a click wait for one. A new screen is there at once.
 - Nothing moves when idle.

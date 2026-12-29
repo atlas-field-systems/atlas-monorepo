@@ -57,7 +57,7 @@ export const everySymbol = (Object.keys(identity) as Affiliation[]).flatMap(affi
 /** Hollow marks a sighting whose exact spot is not known. */
 export type Variant = "plain" | "selected" | "lost" | "ghost" | "hollow" | "hollow-selected";
 const box = 52;
-const ratio = 3;
+const ratio = Math.max(2, Math.ceil(devicePixelRatio)); // Sharp, and no bigger than that. The map copies these pictures often.
 
 /** One symbol centred on its anchor, so the map position is exact. */
 export function draw(sidc: string, variant: Variant, size: number) {

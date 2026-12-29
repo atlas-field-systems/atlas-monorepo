@@ -1,4 +1,4 @@
-import { report, useMotion, useNow, usePicture, type Asset } from "../core";
+import { openTrail, report, useMotion, useNow, usePicture, type Asset } from "../core";
 import { age, meters, speed } from "../format";
 import { assetSymbol, symbolUrl } from "../map/symbols";
 import { battery, doing, typeName } from "../state";
@@ -15,7 +15,7 @@ export function AssetTab({ asset }: { asset: Asset }) {
     <Tab item={{ type: "asset", id: asset.id }} mark={<img src={symbolUrl(assetSymbol(asset).sidc)} alt="" />}
       kind={typeName[asset.description.type] + " " + asset.id} fresh={position && age(now - Date.parse(position.measuredAt))} name={asset.name}
       info={[state, reached && fix && fix.speed > 0.3 && { text: speed(fix.speed) }, reached && fix?.altitude !== undefined && { text: meters(fix.altitude) }]}
-      end={battery(asset)} />
+      end={battery(asset)} onNear={() => openTrail(asset.id)} /* Its history is there by the time of the click. */ />
   );
 }
 

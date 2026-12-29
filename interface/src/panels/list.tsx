@@ -24,12 +24,12 @@ export function PanelHead({ name, search, children }: { name: string; search: Re
 
 type Info = { text?: string; tone?: "bad" | "warn" };
 /** One thing in a menu. What it is and how fresh it is, its name, then what it is doing. */
-export function Tab({ item, mark, kind, fresh, name, info, end }: {
-  item: Selected; mark: ReactNode; kind: string; fresh?: string; name: string; info: (Info | undefined | false)[]; end?: Info;
+export function Tab({ item, mark, kind, fresh, name, info, end, onNear }: {
+  onNear?: () => void; item: Selected; mark: ReactNode; kind: string; fresh?: string; name: string; info: (Info | undefined | false)[]; end?: Info;
 }) {
   const selected = useUi(u => u.selected?.type === item.type && u.selected.id === item.id);
   return (
-    <button className="tab" aria-pressed={selected} onClick={() => useUi.getState().select(item)}>
+    <button className="tab" aria-pressed={selected} onPointerEnter={onNear} onClick={() => useUi.getState().select(item)}>
       <span className="tab-top">{mark}<span>{kind}</span><span className="end">{fresh}</span></span>
       <b className="cap">{name}</b>
       <span className="tab-info">

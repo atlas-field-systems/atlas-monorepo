@@ -124,7 +124,8 @@ export function App() {
   const asset = useAsset(selected?.type === "asset" ? selected.id : undefined);
   const target = useAsset(picking);
   useEffect(() => { void openMap(container.current!).then(setView); }, []);
-  useLayoutEffect(() => view?.enter(screen), [view, screen]);
+  const covered = screen === "system" && !ui.boxing;
+  useLayoutEffect(() => view?.enter(covered ? undefined : screen), [view, covered, screen]);
   useEffect(() => { document.title = (screen === "asset" ? asset?.name + " · " : screen === "home" ? "" : screenName[screen] + " · ") + "Atlas"; }, [screen, asset?.name]);
   useEffect(() => {
     function key(event: KeyboardEvent) {

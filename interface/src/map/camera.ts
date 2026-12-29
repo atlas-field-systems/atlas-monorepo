@@ -2,36 +2,36 @@
 // tilted map off its target and can end inside a mountain, so moves here carry the height along.
 import type { Map } from "maplibre-gl";
 import { metres, point, type Point } from "../geo";
-import { menuOn, useUi, type Screen } from "../ui";
+import { menuOn, useUi } from "../ui";
 
 const at = ({ latitude, longitude }: Point): [number, number] => [longitude, latitude];
 type Spot = Point & { altitude?: number };
-type Move = { center?: Point; zoom?: number; pitch?: number; bearing?: number; padding?: { left?: number; bottom?: number } };
+type Move = { center?: Point; zoom?: number; pitch?: number; bearing?: number; padding?: { left?: number; right?: number; bottom?: number } };
 
-/** Whether the map fills this screen. It waits behind the System screen, where the offline area is chosen on it. */
-export const whole = (screen: Screen) => screen === "map" || screen === "system";
-/** The space the sidebar and timeline leave free, in pixels. */
-function free() {
-  const ui = useUi.getState();
-  if (!whole(ui.screen)) return { left: 0, bottom: 0 };
-  const onMap = ui.screen === "map";
-  return { left: (onMap ? 40 : 0) + (menuOn(ui) ? ui.width : 0), bottom: onMap && ui.selected?.type === "asset" ? 116 : 0 };
+/** How much of the map the panels cover on each side, in pixels. The map always fills the window, so a new screen only moves the panels. */
+export function covered() {
+  const hole = document.querySelector<HTMLElement>(".hole"); // Where Home and an Asset's screen let the map show.
+  if (hole) {
+    const main = hole.offsetParent!;
+    return { left: hole.offsetLeft, right: main.clientWidth - hole.offsetLeft - hole.offsetWidth, bottom: main.clientHeight - hole.offsetHeight };
+  }
+  const ui = useUi.getState(), onMap = ui.screen === "map";
+  return { left: (onMap ? 40 : 0) + (menuOn(ui) ? ui.width : 0), right: 0, bottom: onMap && ui.selected?.type === "asset" ? 116 : 0 };
 }
 
 export function cameraOf(map: Map) {
   const container = map.getContainer();
   const groundAt = (position: Point) => map.queryTerrainElevation(at(position)) ?? 0;
-  /** The ground in the middle of what the sidebar and timeline leave free. */
-  function middle() {
-    const { left, bottom } = free();
-    const { lng, lat } = map.unproject([(left + container.clientWidth) / 2, (container.clientHeight - bottom) / 2]);
-    return point([lng, lat]);
+  /** The ground in the middle of what the panels leave free. */
+  function middle({ left = 0, right = 0, bottom = 0 }: Partial<ReturnType<typeof covered>> = covered()) {
+    return point(map.unproject([(left + container.clientWidth - right) / 2, (container.clientHeight - bottom) / 2]).toArray());
   }
   /** Meters from the camera to a point the map is centered on. */
   const away = (zoom: number, latitude: number) =>
     (1.5 * container.clientHeight * Math.cos((latitude * Math.PI) / 180) * 40_075_016) / (512 * 2 ** zoom);
 
   let frame = 0;
+  let last = () => {};
   // While it follows something in the air, the map centers on that height instead of the ground below.
   let aloft = false;
   function stop() {
@@ -45,12 +45,11 @@ export function cameraOf(map: Map) {
     if (!aloft) return;
     if (held) return void map.once("moveend", land);
     aloft = false;
-    const { left = 0, bottom = 0 } = map.getPadding();
-    const { lng, lat } = map.unproject([(left + container.clientWidth) / 2, (container.clientHeight - bottom) / 2]);
-    const elevation = groundAt({ latitude: lat, longitude: lng });
+    const center = middle(map.getPadding());
+    const elevation = groundAt(center);
     const zoom = map.getZoom(), down = Math.cos((map.getPitch() * Math.PI) / 180);
     const height = map.getCenterElevation() + away(zoom, map.getCenter().lat) * down;
-    map.jumpTo({ center: [lng, lat], zoom: Math.log2((away(0, lat) * down) / (height - elevation)), elevation });
+    map.jumpTo({ center: at(center), zoom: Math.log2((away(0, center.latitude) * down) / (height - elevation)), elevation });
     map.setCenterClampedToGround(true);
   }
   let held = false;
@@ -63,7 +62,7 @@ export function cameraOf(map: Map) {
     stop();
     const start = { center: point(map.getCenter().toArray()), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), height: map.getCenterElevation(), padding: map.getPadding() };
     const center = to.center ?? (useUi.getState().follow ? start.center : middle());
-    const { zoom = start.zoom, pitch = start.pitch, bearing = start.bearing, padding = free() } = to;
+    const { zoom = start.zoom, pitch = start.pitch, bearing = start.bearing, padding = covered() } = to;
     const height = aloft ? start.height : groundAt(center);
     const turn = ((bearing - start.bearing + 540) % 360) - 180;
     const reach = zoom > start.zoom ? Math.min(2, 2 ** (zoom - start.zoom)) : Math.max(0.5, 2 ** (zoom - start.zoom));
@@ -78,11 +77,18 @@ export function cameraOf(map: Map) {
       map.jumpTo({
         center: [mix(start.center.longitude, center.longitude, near), mix(start.center.latitude, center.latitude, near)],
         zoom: mix(start.zoom, zoom), pitch: mix(start.pitch, pitch), bearing: start.bearing + turn * k, elevation: mix(start.height, height),
-        padding: { left: mix(start.padding.left ?? 0, padding.left ?? 0), bottom: mix(start.padding.bottom ?? 0, padding.bottom ?? 0) },
+        padding: { left: mix(start.padding.left ?? 0, padding.left ?? 0), right: mix(start.padding.right ?? 0, padding.right ?? 0), bottom: mix(start.padding.bottom ?? 0, padding.bottom ?? 0) },
       });
       if (!frame) map.setCenterClampedToGround(!aloft);
     }
+    last = () => step(Infinity);
     step(began);
+  }
+  /** Goes straight to the end of the move it is making. */
+  function finish() {
+    if (!frame) return;
+    cancelAnimationFrame(frame);
+    last();
   }
 
   function look(position: Spot, duration = 600, zoom = map.getZoom()) {
@@ -95,7 +101,7 @@ export function cameraOf(map: Map) {
   /** Moves part of the way to a followed Asset. Says whether there is still a way to go. */
   function chase(position: Spot) {
     if (held) return true; // Moving now would turn the drag under the pointer into a click.
-    const center = map.getCenter(), padding = map.getPadding(), wanted = free(), height = map.getCenterElevation();
+    const center = map.getCenter(), padding = map.getPadding(), wanted = covered(), height = map.getCenterElevation();
     aloft = position.altitude !== undefined;
     map.setCenterClampedToGround(!aloft);
     const step = (from: number, to: number) => from + (to - from) * 0.3;
@@ -106,7 +112,7 @@ export function cameraOf(map: Map) {
     const closest = aloft && nearest > 0 ? Math.log2(away(0, position.latitude) / nearest) : Infinity;
     map.jumpTo({
       center: [step(center.lng, position.longitude), step(center.lat, position.latitude)],
-      padding: { left: step(padding.left ?? 0, wanted.left), bottom: step(padding.bottom ?? 0, wanted.bottom) },
+      padding: { left: step(padding.left ?? 0, wanted.left), right: step(padding.right ?? 0, wanted.right), bottom: step(padding.bottom ?? 0, wanted.bottom) },
       ...(zoom > closest && { zoom: step(zoom, closest) }),
       ...(position.altitude !== undefined && { elevation: step(height, position.altitude) }),
     });
@@ -115,7 +121,7 @@ export function cameraOf(map: Map) {
   }
   /** Slides the map just enough that the sidebar and timeline do not open over what was clicked. */
   function uncover({ x, y }: { x: number; y: number }) {
-    const { left, bottom } = free();
+    const { left, bottom } = covered();
     const right = Math.max(0, left + 60 - x), up = Math.max(0, y - (container.clientHeight - bottom - 60));
     if (!right && !up) return;
     const center = map.project(map.getCenter());
@@ -127,9 +133,9 @@ export function cameraOf(map: Map) {
     const lng = spots.map(p => p.longitude), lat = spots.map(p => p.latitude);
     const [west, south, east, north] = [Math.min(...lng), Math.min(...lat), Math.max(...lng), Math.max(...lat)];
     const center = { latitude: (south + north) / 2, longitude: (west + east) / 2 };
-    const { left, bottom } = free();
-    const [aside, above] = whole(useUi.getState().screen) ? [200, 220] : [130, 110]; // Room for the symbols and names at the edges.
-    const width = container.clientWidth - left - aside, height = container.clientHeight - bottom - above;
+    const { left, right, bottom } = covered();
+    const [aside, above] = useUi.getState().screen === "map" ? [200, 220] : [130, 110]; // Room for the symbols and names at the edges.
+    const width = container.clientWidth - left - right - aside, height = container.clientHeight - bottom - above;
     const bearing = level ? 0 : map.getBearing(), turn = (bearing * Math.PI) / 180;
     // Half the size of everything in meters, measured along the screen.
     const half = spots.map(p => {
@@ -143,5 +149,5 @@ export function cameraOf(map: Map) {
     const distance = away(fits, center.latitude);
     ease({ center, zoom: fits - Math.log2((distance + rise) / distance), bearing, ...(level && { pitch: 0 }) }, duration);
   }
-  return { stop, ease, look, land, chase, uncover, zoom, show, moving: () => frame > 0 };
+  return { stop, finish, ease, look, land, chase, uncover, zoom, show, moving: () => frame > 0 };
 }

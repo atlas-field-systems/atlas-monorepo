@@ -85,12 +85,6 @@ function addressed(): [Screen, Selected?] {
   const [name, id] = location.hash.slice(1).split("/");
   return name === "asset" && id ? ["asset", { type: "asset", id }] : [name === "map" || name === "system" ? name : "home"];
 }
-/** Changes the screen in one go, so the browser can slide the old one into the new one. */
-function turn(change: () => Partial<Ui>, then?: () => void) {
-  const swap = () => { flushSync(() => useUi.setState(change())); then?.(); };
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) swap();
-  else document.startViewTransition(swap).ready.catch(() => {}); // Another change already took over.
-}
 export const useUi = create<Ui>((set, get) => ({
   screen: "home",
   panel: "assets",
@@ -117,7 +111,10 @@ export const useUi = create<Ui>((set, get) => ({
     const { screen: old, selected } = get();
     if (screen === old && (!item || screen === "asset" && same(item, selected))) return then?.();
     history.pushState(null, "", addressOf(screen, item));
-    turn(() => entering(screen, get(), item), then);
+    const next = entering(screen, get(), item);
+    if (!then) return set(next);
+    flushSync(() => set(next)); // The rest needs the new screen to be there.
+    then();
   },
   tell(fields) {
     const id = ++notice;
@@ -128,5 +125,5 @@ export const useUi = create<Ui>((set, get) => ({
 }));
 const arrive = () => { const [screen, item] = addressed(); return entering(screen, useUi.getState(), item); };
 useUi.setState(arrive());
-addEventListener("popstate", () => turn(arrive));
+addEventListener("popstate", () => useUi.setState(arrive()));
 useUi.subscribe(({ panel, layers, width }) => localStorage.setItem("atlas-view", JSON.stringify({ panel: panel ?? null, layers, width })));

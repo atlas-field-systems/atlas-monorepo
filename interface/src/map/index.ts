@@ -14,7 +14,7 @@ import { tracksOf } from "../tracks";
 import { useUi, type Screen } from "../ui";
 import { basemap, nameLayers, roadLayers } from "./basemap";
 import { assetSymbol, colors, draw, everySymbol, featureColors, headingIcon, sightingSymbol, stopIcon, targetIcon, type Variant } from "./symbols";
-import { cameraOf, whole } from "./camera";
+import { cameraOf, covered } from "./camera";
 import { beamPieces } from "./beam";
 import { blockOf, solidLayer, type Piece } from "./solids";
 import { sampler, useHeights } from "./tiles";
@@ -91,8 +91,16 @@ export async function openMap(container: HTMLElement) {
   const sources = ["offline", "features", "regions", "reports", "trail", "tail", "plan", "draft"] as const;
   for (const id of sources)
     map.addSource(id, { type: "geojson", lineMetrics: id === "trail", tolerance: 0.2, data: { type: "FeatureCollection", features: [] } });
-  const put = (id: typeof sources[number], ...features: Line[]) =>
-    (map.getSource(id) as GeoJSONSource).setData({ type: "FeatureCollection", features } as GeoJSON.FeatureCollection);
+  // Handing the map something it already shows makes it rebuild every symbol, so only changes go through.
+  const drawn = new Map<unknown, string>();
+  function changed(what: unknown, features: unknown[]) {
+    const text = JSON.stringify(features);
+    return drawn.get(what) !== text && !!drawn.set(what, text);
+  }
+  const put = (id: typeof sources[number], ...features: Line[]) => {
+    if (changed(id, features)) (map.getSource(id) as GeoJSONSource).setData({ type: "FeatureCollection", features } as GeoJSON.FeatureCollection);
+  };
+  const fill = (group: typeof assets, features: MapFeature<Properties>[]) => { if (changed(group, features)) group.set(features); };
   const round = { "line-cap": "round", "line-join": "round" } as const;
   const shape = (type: string): ExpressionSpecification => ["==", ["geometry-type"], type];
   // An area carries its name on one extra point in its middle. On the outline itself the name repeats in every tile.
@@ -125,9 +133,12 @@ export async function openMap(container: HTMLElement) {
   map.addLayer(solids.layer, under);
 
   // Assets glide between reports instead of jumping once a second.
+  let on: Screen | undefined;
   const shown = new Map<string, { from: Point; to: Fix; began: number; takes: number }>();
   let painting = 0;
   let painted = 0;
+  let placed = new Map<string, Point>();
+  let chasing = false; // The camera still has a way to go to the Asset it follows.
   function where(id: string, now: number): Point | undefined {
     const glide = shown.get(id);
     return glide && between(glide.from, glide.to, Math.min(1, (now - glide.began) / glide.takes));
@@ -163,14 +174,23 @@ export async function openMap(container: HTMLElement) {
   }
   function paint(now: number) {
     painting = 0;
+    if (!on) return;
     if (now - painted < 40) return void (painting = requestAnimationFrame(paint));
     painted = now;
     const { assets: all } = usePicture.getState();
+    // Everything moves together, once something has moved half a pixel. Less than that nobody can see.
+    const half = 360 / (512 * 2 ** map.getZoom()) / 2;
+    const spots = new Map(all.flatMap(({ id }) => { const spot = where(id, now); return spot ? [[id, spot] as const] : []; }));
+    const stirred = [...spots].some(([id, { latitude, longitude }]) => {
+      const old = placed.get(id);
+      return !old || Math.abs(old.longitude - longitude) > half || Math.abs(old.latitude - latitude) > half;
+    });
+    if (stirred) placed = spots;
     const { selected, follow } = useUi.getState();
     const features: MapFeature<Properties>[] = [], ticks: MapFeature<Properties>[] = [];
     let gliding = false;
     for (const asset of all) {
-      const position = where(asset.id, now);
+      const position = placed.get(asset.id);
       if (!position) continue;
       const { began, takes, to } = shown.get(asset.id)!;
       gliding ||= now - began < takes;
@@ -185,11 +205,11 @@ export async function openMap(container: HTMLElement) {
         if (trail?.length) put("tail", lineOf([trail.at(-2) ?? position, position]));
         route(asset, position);
       }
-      if (follow === asset.id && !camera.moving() && !map.isZooming() && !map.isRotating()) gliding = camera.chase({ ...position, altitude: to.altitude }) || gliding;
+      if (follow === asset.id && (stirred || chasing) && !camera.moving() && !map.isZooming() && !map.isRotating()) chasing = camera.chase({ ...position, altitude: to.altitude });
     }
-    assets.set(features);
-    headings.set(ticks);
-    if (gliding) painting = requestAnimationFrame(paint);
+    fill(assets, features);
+    fill(headings, ticks);
+    if (gliding || follow && chasing) painting = requestAnimationFrame(paint);
   }
 
   const destination = (asset: Asset, id: string): Point | undefined => {
@@ -231,13 +251,16 @@ export async function openMap(container: HTMLElement) {
     }));
   }
 
+  let laid: Fix[] | undefined;
   function selection() {
+    if (!on) return;
     const { selected, at: instant, draft, picking } = useUi.getState();
     const { assets: all } = usePicture.getState();
     const asset = selected?.type === "asset" ? all.find(a => a.id === selected.id) : undefined;
     const trail = asset && useTrails.getState()[asset.id];
     if (asset) openTrail(asset.id);
-    put("trail", ...(trail && trail.length > 2 ? [lineOf(trail.slice(0, -1))] : []));
+    if (trail !== laid) (map.getSource("trail") as GeoJSONSource).setData({ type: "FeatureCollection", features: trail && trail.length > 2 ? [lineOf(trail.slice(0, -1))] as GeoJSON.Feature[] : [] });
+    laid = trail;
     if (!asset) for (const id of ["tail", "plan", "draft"] as const) put(id);
 
     const marks: MapFeature<Properties>[] = [];
@@ -250,10 +273,10 @@ export async function openMap(container: HTMLElement) {
       });
     });
     if (draft) marks.push({ type: "Feature", id: "draft", geometry: { type: "Point", coordinates: at(draft) }, properties: { name: "Draft", icon: "target" } });
-    stops.set(marks);
+    fill(stops, marks);
 
     const then = instant !== undefined && trail && fixAt(trail, instant);
-    ghost.set(asset && then ? [{
+    fill(ghost, asset && then ? [{
       type: "Feature", id: "ghost", geometry: { type: "Point", coordinates: at(then) },
       properties: { name: "Then", icon: symbol(assetSymbol(asset).sidc, "ghost"), label: clock(instant) },
       ...(then.altitude !== undefined && { entity: { altitude: { meters: then.altitude, reference: "sea-level" } } }),
@@ -272,9 +295,9 @@ export async function openMap(container: HTMLElement) {
       properties: { name, icon: symbol(sightingSymbol(from[0]).sidc, selected?.id === id ? "selected" : "plain", 17), label: name },
       ...(position.altitude !== undefined && { entity: { altitude: { meters: position.altitude, reference: "sea-level" } } }),
     }, heading]);
-    tracks.set(standing.map(([track]) => track));
-    courses.set(standing.flatMap(([track, heading]) => heading === undefined ? [] : [{ ...track, id: track.id + "/heading", properties: { name: track.properties.name, icon: "heading", rotation: heading } }]));
-    sightings.set(shown.filter(({ sighting, track }) => !track || track.from.length > 1 || marked(sighting)).map(({ sighting, track }) => {
+    fill(tracks, standing.map(([track]) => track));
+    fill(courses, standing.flatMap(([track, heading]) => heading === undefined ? [] : [{ ...track, id: track.id + "/heading", properties: { name: track.properties.name, icon: "heading", rotation: heading } }]));
+    fill(sightings, shown.filter(({ sighting, track }) => !track || track.from.length > 1 || marked(sighting)).map(({ sighting, track }) => {
       const { location } = sighting.measurement;
       const id = idOf(sighting);
       const altitude = location.form === "point" ? location.position.altitude : location.form === "area" ? location.altitude : undefined;
@@ -340,41 +363,63 @@ export async function openMap(container: HTMLElement) {
   lift();
   offline();
 
-  // The small maps on the other screens are this same map. The map screen gets its own view back when it opens again.
+  // The maps on the other screens are this same map. The map screen gets its own view back when it opens again.
   let view = saved && JSON.parse(saved);
-  let on: Screen | undefined;
-  function enter(screen: Screen) {
-    const old = on;
+  /** Shows the map on this screen, or on none while something covers all of it. */
+  function enter(screen?: Screen) {
+    // Home and the map screen show much the same ground in the same place, so the map glides between them. Anywhere else it cuts.
+    const glides = [on, screen].every(s => s === "home" || s === "map") && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const takes = glides ? 240 : 0;
     camera.stop();
-    map.resize(); // Counts as a move, so the last screen is still the one on.
     on = screen;
-    if (old === screen || old && whole(old) && whole(screen)) return;
+    if (!screen) return;
     const { selected } = useUi.getState();
     const fix = screen === "asset" && selected && useMotion.getState()[selected.id]?.last;
     if (fix) camera.ease({ center: fix, zoom: 14.6, pitch: 50, bearing: 0 }, 0);
-    else if (view && whole(screen)) map.jumpTo(view);
-    else frameAll(0);
+    else if (view && screen !== "home") camera.ease({ ...view, center: pointOf(view.center) }, takes);
+    else frameAll(takes);
+    selection();
+    const hole = document.querySelector(".hole");
+    watch.disconnect();
+    if (hole) watch.observe(hole);
+    fit();
   }
+  /** Keeps the map's own buttons and credits inside the part that shows. Says whether that part changed. */
+  let sides = "";
+  function fit() {
+    const { style } = container.parentElement!, old = sides;
+    sides = document.querySelector(".hole") ? Object.entries(covered()).map(([side, pixels]) => `--${side}: ${pixels}px`).join("; ") : "";
+    style.cssText = sides;
+    return sides !== old;
+  }
+  const watch = new ResizeObserver(() => { if (fit() && on === "home") frameAll(0); });
 
   useMotion.subscribe((now, old) => {
     moved();
     const joined = Object.keys(now).length > Object.keys(old).length;
     if (joined && (on === "home" || on === "map" && !view)) frameAll();
   });
-  useTrails.subscribe(selection);
-  useSeen.subscribe(selection);
+  // Reports and ground heights come in bursts. One redraw covers all that came since the last frame.
+  let due = 0;
+  const later = () => { due ||= requestAnimationFrame(() => { due = 0; selection(); }); };
+  useTrails.subscribe((now, old) => {
+    const { selected } = useUi.getState();
+    if (selected && now[selected.id] !== old[selected.id]) later();
+  });
+  useSeen.subscribe(later);
   useSeen.subscribe(reports);
   useReports.subscribe(reports);
-  useHeights.subscribe(selection);
+  useHeights.subscribe(later);
   usePicture.subscribe((now, old) => {
     if (now.run !== old.run) shown.clear();
-    if (now.assets !== old.assets || now.tasks !== old.tasks || now.features !== old.features) selection();
+    if (now.assets !== old.assets || now.tasks !== old.tasks || now.features !== old.features) later();
     if (now.area !== old.area) offline();
   });
   useUi.subscribe((now, old) => {
     if (now.layers !== old.layers) show();
     if (now.follow !== old.follow) {
       if (!now.follow) camera.land();
+      chasing = !!now.follow;
       // While following, the wheel zooms on the Asset. Zooming on the pointer would drag the map off it and snap back.
       map.scrollZoom.disable();
       map.scrollZoom.enable(now.follow ? { around: "center" } : undefined);
@@ -395,9 +440,20 @@ export async function openMap(container: HTMLElement) {
     if (camera.moving()) return;
     settle();
     const { lng, lat } = map.getCenter();
-    if (!on || !whole(on)) return;
+    if (on !== "map" && on !== "system") return;
     view = { center: [lng, lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), padding: map.getPadding() };
     localStorage.setItem("atlas-camera", JSON.stringify(view));
+  });
+  // Names fade in and out while the view moves. At rest a fade would redraw the whole map over and over, because some report
+  // always just arrived. MapLibre only takes this setting when it starts, and Ridgeline does not pass it on.
+  const fading = map as unknown as { _fadeDuration: number };
+  let rest: ReturnType<typeof setTimeout> | undefined;
+  fading._fadeDuration = 0;
+  map.on("move", () => {
+    if (!camera.moving() && !map.isMoving()) return;
+    fading._fadeDuration = 300;
+    clearTimeout(rest);
+    rest = setTimeout(() => { fading._fadeDuration = 0; }, 400);
   });
   map.on("dragstart", () => useUi.setState({ follow: undefined }));
 
@@ -474,10 +530,10 @@ export async function openMap(container: HTMLElement) {
   /** Asking for a place opens the map screen first, unless the small map beside an Asset can show it. */
   const onMap = <A extends unknown[]>(go: (...where: A) => void, small = false) => (...where: A) => {
     if (small && useUi.getState().screen === "asset") go(...where);
-    else useUi.getState().go("map", undefined, () => go(...where));
+    else useUi.getState().go("map", undefined, () => { camera.finish(); go(...where); });
   };
   return {
-    map, enter, look: onMap(camera.look, true), lookAt: onMap(lookAt), goTo: onMap(leave(camera.look), true), showAll: onMap(leave(() => frameAll())), showArea: onMap(leave(showArea)),
+    map, enter, covered, look: onMap(camera.look, true), lookAt: onMap(lookAt), goTo: onMap(leave(camera.look), true), showAll: onMap(leave(() => frameAll())), showArea: onMap(leave(showArea)),
     ease: camera.ease, zoom: camera.zoom,
   };
 }
