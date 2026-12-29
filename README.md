@@ -23,7 +23,7 @@ Follow the [rehearsal order](core/docs/build.md#rehearsals). Give each rehearsal
 
 ## Automated checks
 
-[GitHub Actions](.github/workflows/checks.yml) runs the same 12 checks on every pull request and push to `main`. They cover Protocol, Core and the shared client, the Gateway and rover across networks, both Chrome suites, the Interface build, [all three programs together with fake Assets](test/integration/README.md), Docker Plugins, installation and updates, and startup after a restart. Open a failed check and expand the failed step for the test output.
+[GitHub Actions](.github/workflows/checks.yml) runs the same 16 checks on every pull request and push to `main`. They cover Protocol, Core and the shared client, the Gateway and rover across networks, both Chrome suites, the Interface build, [all three programs together with fake Assets](test/integration/README.md) in five parts, Docker Plugins, installation and updates, and startup after a restart. Open a failed check and expand the failed step for the test output.
 
 Run these commands in order from the repository root. Use Linux with Node 26, OpenSSL, Chrome, `certutil`, [Docker with the containerd image store](core/docs/installation.md#verification), a [systemd user session with lingering enabled](gateway/README.md#boot-update-and-remove) and [network namespaces](gateway/README.md#check-a-routed-connection).
 

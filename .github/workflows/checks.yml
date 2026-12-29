@@ -47,9 +47,22 @@ jobs:
               npm run build
               npm --prefix interface run build
               npm --prefix interface test
-          - name: Fake Assets through all three programs
+          # Each part gets its own machine, because drawing the map takes all of one.
+          - name: Fake Assets through all three programs, 1 of 5
             project: interface
-            run: npm run test:integration
+            run: PART=1/5 npm run test:integration
+          - name: Fake Assets through all three programs, 2 of 5
+            project: interface
+            run: PART=2/5 npm run test:integration
+          - name: Fake Assets through all three programs, 3 of 5
+            project: interface
+            run: PART=3/5 npm run test:integration
+          - name: Fake Assets through all three programs, 4 of 5
+            project: interface
+            run: PART=4/5 npm run test:integration
+          - name: Fake Assets through all three programs, 5 of 5
+            project: interface
+            run: PART=5/5 npm run test:integration
           - name: Plugins in Docker
             project: core
             docker: true

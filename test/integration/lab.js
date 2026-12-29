@@ -13,13 +13,16 @@ import { chromium } from "playwright-core";
 import { connect } from "@atlas-field-systems/client";
 import { fixture } from "../../core/test/fixture.js";
 
+// A computer without a graphics card needs many seconds to draw the map.
+const patience = 60000;
+
 export function same(label, actual, expected) {
   try { assert.deepStrictEqual(actual, expected); }
   catch (error) { throw new Error(label + "\n" + error.message); }
 }
 
 export async function expect(label, read, expected) {
-  const deadline = performance.now() + 15000;
+  const deadline = performance.now() + patience;
   for (;;) {
     const actual = await read();
     if (isDeepStrictEqual(actual, expected)) return;
@@ -158,7 +161,7 @@ export async function lab(t) {
   async function open(index = 0) {
     const screen = screens[index];
     const page = await browser.newPage({ permissions: ["local-network-access"], ignoreHTTPSErrors: true, reducedMotion: "reduce", deviceScaleFactor: 0.75, viewport: { width: 1280, height: 860 } });
-    page.setDefaultTimeout(15000);
+    page.setDefaultTimeout(patience);
     page.on("pageerror", error => errors.push(error.message));
     // Serve only Vite's output. All API traffic goes to the real Core.
     await page.route(screen.url + "/**", route => {
