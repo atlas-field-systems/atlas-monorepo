@@ -139,3 +139,16 @@ test("Review unfinished work, cancel it, then end the Run with reports at both l
   same("no old trail", (await desk.trail(scout.id)).points, []);
   same("archive unchanged", field.archive(run), archive);
 });
+
+test("An End Run confirmation expires when another operator ends the Run", async t => {
+  const field = await lab(t);
+  const { desk } = field;
+  const { page } = await field.open();
+  await page.locator(".home-system h2").click();
+  await button(page, "End Run").click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.waitFor();
+  await desk.request({ type: "endRun", run: desk.run, requestId: "end" });
+  await visible(page.getByRole("status"), "A new Run started");
+  same("old confirmation closed", await dialog.count(), 0);
+});

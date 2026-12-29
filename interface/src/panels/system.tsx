@@ -125,11 +125,12 @@ function Offline({ view }: { view: MapView }) {
 export const Meter = ({ part, tone }: { part: number; tone?: "bad" | "warn" }) => <div className="meter" data-tone={tone}><i style={{ width: part * 100 + "%" }} /></div>;
 
 export function System({ view }: { view: MapView }) {
+  const run = usePicture(p => p.run);
   return (
     <>
       <header className="panel-head"><h2>System</h2></header>
       <div className="scroll">
-        <Run />
+        <Run key={run} />
         <Offline view={view} />
         <Log about={isChange} />
       </div>
