@@ -156,9 +156,10 @@ function SettingRow({ gateway, target, name, setting }: { gateway: Gateway; targ
   const { value, unit, description, requiresRestart } = setting;
   useEffect(() => { if (last?.outcome.status === "succeeded") setText(undefined); }, [last]);
   const save = (value: string | number | boolean) => void ask({ type: "manageGateway", gatewayId: gateway.id, action: { type: "edit", target, setting: name, value } });
+  const valid = typeof value !== "number" || Number.isFinite(Number(text));
   const changed = text !== undefined && text.trim() !== "" && text !== String(value);
   return (
-    <form className="setting" onSubmit={e => { e.preventDefault(); if (changed) save(typeof value === "number" ? Number(text) : text); }}>
+    <form className="setting" onSubmit={e => { e.preventDefault(); if (changed && valid) save(typeof value === "number" ? Number(text) : text); }}>
       <label htmlFor={target + name}>{description}</label>
       {typeof value === "boolean"
         ? <input id={target + name} type="checkbox" checked={value} disabled={!live || waiting} onChange={e => save(e.target.checked)} />
@@ -166,7 +167,7 @@ function SettingRow({ gateway, target, name, setting }: { gateway: Gateway; targ
           onChange={e => setText(typeof value === "number" ? e.target.value.replace(/[^\d.-]/g, "") : e.target.value)}
           onKeyDown={e => { if (e.key === "Escape" && text !== undefined) { e.stopPropagation(); setText(undefined); } }} /> {unit}</span>}
       {waiting ? <p data-tone="warn">Awaiting {gateway.name}</p> : refused ? <p data-tone="bad">{refused}</p>
-        : changed ? <p>{requiresRestart && <span>Used after a restart</span>}<button className="text-button">Save</button></p>
+        : changed ? <p>{requiresRestart && <span>Used after a restart</span>}<button className="text-button" disabled={!valid}>Save</button></p>
           : requiresRestart && unused && <p data-tone="warn">Used after a restart</p>}
     </form>
   );

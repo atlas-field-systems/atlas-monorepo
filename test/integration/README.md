@@ -46,7 +46,7 @@ The middle column names a test in this folder. The last column lists existing te
 | 23. Stale work outside queues | Work checks System, cancellation and Core restart while the Asset is away. | `core/test/work.test.js` covers delayed outcomes. |
 | 24. Buffered reports | Recovery checks both buffers, newest-first delivery, trails and catch-up. | `gateway/test/outage.test.js`, `core/test/contact.test.js` check independent backlogs. |
 | 25. One disconnected Interface | Work checks both operators, the stale picture, missed history and no replay. | `core/test/client.test.js`, `core/test/activity.test.js` check the reconnect data. The page has no missed-activity summary link. |
-| 26. Three roles | System checks open-Run Admin actions, bad settings, offline management and a device that just left. | No sign-in screen. `core/test/access.test.js`, `core/test/management.test.js` check role boundaries. |
+| 26. Three roles | System checks open-Run Admin actions, malformed numbers, refused settings, offline management and a device that just left. | No sign-in screen. `core/test/access.test.js`, `core/test/management.test.js` check role boundaries. |
 | 27. Core restart during work | Recovery checks the same ID, Task, gap measurements and cancellation. It also restarts the Asset and Gateway and reloads Chrome. | `gateway/test/restart.test.js` |
 | 28. Maintenance during a Run | Only the CLI can stop Core, change modes or update it. | `core/test/installer/maintenance.test.js` |
 | 29. Maintenance after Run end | The page ends a Run and starts another. Stopping for maintenance belongs to the CLI. | `core/test/installer/maintenance.test.js`, `core/test/run.test.js` |
@@ -57,9 +57,8 @@ Field also opens a shared drawing in both browsers. The shared client creates it
 
 ## Open page findings
 
-After the build, run `node --test test/integration/reproduce.js` separately. These two checks currently fail on the page and stay outside the nine passing scenarios while the operator experience is undecided.
+After the build, run `node --test test/integration/reproduce.js` separately. This check currently fails on the page.
 
-- System lets an operator save `1..2` as a numeric Gateway setting. The client rejects the value before Core receives it. The page gives no explanation.
 - When a terrain tile returns HTTP 503, the Asset screen keeps showing new Positions but leaves a rejected terrain request uncaught.
 
 Move each check into the main suite when its behavior is settled.

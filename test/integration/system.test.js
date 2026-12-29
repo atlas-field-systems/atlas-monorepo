@@ -35,6 +35,10 @@ test("System controls the real Gateway and grants and removes Plugin control", a
     await button(form, "Save").click();
     return form;
   }
+  const diagnostics = page.locator("form.setting").filter({ hasText: "diagnostics" });
+  await diagnostics.locator("input").fill("1..2");
+  same("malformed numbers cannot be saved", await button(diagnostics, "Save").isDisabled(), true);
+  await diagnostics.locator("input").press("Enter");
   await visible(await edit("diagnostics", "0"), "Use a whole number of seconds from 1 to 3600.");
   await visible(await edit("File data", "1025"), "Use a whole number from 1 to 1024 KiB per chunk.");
   await edit("diagnostics", "2");
