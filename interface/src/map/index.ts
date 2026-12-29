@@ -356,7 +356,11 @@ export async function openMap(container: HTMLElement) {
     else frameAll(0);
   }
 
-  useMotion.subscribe(moved);
+  useMotion.subscribe((now, old) => {
+    moved();
+    const joined = Object.keys(now).length > Object.keys(old).length;
+    if (joined && (on === "home" || on === "map" && !view)) frameAll();
+  });
   useTrails.subscribe(selection);
   useSeen.subscribe(selection);
   useSeen.subscribe(reports);
