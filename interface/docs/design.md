@@ -4,7 +4,7 @@ Watch the field, direct Assets and explore on one continuous map. With Core runn
 
 ## Joining a Run in progress
 
-1. Open Atlas and sign in. A rover is already partway around its course. The map shows its latest Position and the rest of the field.
+1. Open Atlas, sign in and open the map. A rover is already partway around its course. The map shows its latest Position and the rest of the field.
 2. Select the rover in **Assets**. Its details slide over the list, in the same space. The map highlights the rover and draws its trail from the start of the Run, including the stretch you missed.
 3. Pick a point on the trail. Inspect the rover's state and the Task it was running at that instant. The whole map stays live, including the rover.
 4. Pull the rover panel out and select a drone. The sidebar now follows the drone while the rover panel keeps updating. Selecting either Asset leaves the map where you put it. Choose **Follow** to keep a moving Asset centered.
@@ -12,7 +12,9 @@ Watch the field, direct Assets and explore on one continuous map. With Core runn
 
 ## The workspace
 
-A narrow icon strip opens one sidebar on the left of the map. It has a menu for Assets, Observations, Tracks, Geo features, Activity, the map itself and the System. The System menu replaces the map with a live diagram of Core and everything connected to it. Opening something in a menu slides it over the list. Clicking something on the map opens its details over the menu that is showing. Every local time follows the time zone at the middle of the map, with UTC beside the clock. Use [Anduril Lattice](https://www.anduril.com/news/anduril-s-lattice-showcased-in-u-s-central-command-s-desert-guardian-1-0) as a visual reference for compact dark panels, dense information and restrained color.
+Atlas opens on a home screen with the live map, the state of the System and every Asset. The map, the System and each Asset open from there as full screens. The System screen is a live diagram of Core and everything connected to it. An Asset's screen gives about a quarter to a map that follows it and the rest to its Commands, readings, Tasks and history over the Run.
+
+On the map screen, a narrow icon strip opens one sidebar on the left. It has a menu for Assets, Observations, Tracks, Geo features, Activity and the map's layers. Opening something in a menu slides it over the list. Clicking something on the map opens its details over the menu that is showing. Every local time follows the time zone at the middle of the map, with UTC beside the clock. Use [Anduril Lattice](https://www.anduril.com/news/anduril-s-lattice-showcased-in-u-s-central-command-s-desert-guardian-1-0) as a visual reference for compact dark panels, dense information and restrained color.
 
 The workspace owns one active selection. Every sidebar panel can be pulled out, moved, resized, floated or docked to a screen edge. Each feature decides whether multiple copies make sense. Two Assets lists can have different filters. Settings needs one panel.
 

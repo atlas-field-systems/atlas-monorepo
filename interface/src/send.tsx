@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { queueFor } from "./commands";
 import { desk, useAsset, useMotion, usePicture, useTrails } from "./core";
 import { degrees, distance, meters, place } from "./format";
@@ -11,7 +11,7 @@ import { send } from "./work";
 /** Keeps an element beside a place on the map while the map moves. */
 export function useAnchor(view: MapView, point: Point) {
   const ref = useRef<HTMLFormElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const { map } = view;
     function put() {
       const box = ref.current!;

@@ -15,8 +15,10 @@ export function actionsFor(asset: Asset): Action[] {
     off: !(asset.availability as string[]).includes(command),
     run() {
       if (command === "move-to") {
-        useUi.setState({ picking: picking ? undefined : asset.id, draft: undefined });
-        useUi.getState().showMap();
+        const { screen, go } = useUi.getState();
+        const pick = () => useUi.setState({ picking: picking ? undefined : asset.id, draft: undefined });
+        if (screen === "asset") pick();
+        else go("map", undefined, pick);
       }
       else if (command === "land") useUi.setState({ landing: asset.id, open: true });
       else void ask({ type: "command", assetId: asset.id, action: { command } });

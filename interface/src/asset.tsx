@@ -1,0 +1,127 @@
+// One Asset on the whole screen. The map beside it follows it.
+import { useEffect, useMemo } from "react";
+import { report, useAsset, useEvents, useMotion, usePicture, useTrails, type Asset } from "./core";
+import { clock, degrees, distance, meters, speed } from "./format";
+import { metres } from "./geo";
+import { inLanes, Lanes } from "./lanes";
+import { fixAt, type MapView } from "./map";
+import { assetSymbol, symbolUrl } from "./map/symbols";
+import { Commands, History, Queue, Readings } from "./panels/details";
+import { Facts } from "./panels/list";
+import { doing, typeName } from "./state";
+import { useUi } from "./ui";
+import { assetOf, jobsOf, timeOf } from "./work";
+
+const around = (bearing: number, away: number): [number, number] => [Math.sin((bearing * Math.PI) / 180) * away, -Math.cos((bearing * Math.PI) / 180) * away];
+
+/** Which way it moves and which way its camera looks, seen from above with north up. */
+function Compass({ asset }: { asset: Asset }) {
+  const at = useUi(u => u.at);
+  const heading = useMotion(m => m[asset.id]?.last.heading);
+  const trail = useTrails(t => t[asset.id]);
+  const then = at !== undefined && trail?.length ? fixAt(trail, at).heading : undefined;
+  const camera = report(asset, "camera");
+  if (heading === undefined && !camera) return null;
+  const arrow = (bearing: number) => `M${[around(bearing, 33), around(bearing + 145, 17), around(bearing + 180, 8), around(bearing - 145, 17)].join("L")}Z`;
+  const half = camera && Math.min(359, camera.horizontalFov) / 2;
+  return (
+    <div className="compass">
+      <svg viewBox="-46 -58 92 104" aria-hidden="true">
+        {camera && <path className="view-cone" d={`M0,0L${around(camera.orientation.bearing - half!, 44)}A44,44 0 ${half! > 90 ? 1 : 0} 1 ${around(camera.orientation.bearing + half!, 44)}Z`} />}
+        <circle r={44} />
+        {Array.from({ length: 24 }, (_, i) => i * 15).map(b => <path key={b} d={`M${around(b, 44)}L${around(b, b % 90 ? 41 : 37)}`} />)}
+        <text y={-48}>N</text>
+        {then !== undefined && <path className="heading-then" d={arrow(then)} />}
+        {heading !== undefined && <path className="heading-now" d={arrow(heading)} />}
+      </svg>
+      <dl>
+        {heading !== undefined && <><dt>Heading</dt><dd>{degrees(heading)}</dd></>}
+        {camera && <>
+          <dt>Camera</dt>
+          <dd>{degrees(camera.orientation.bearing)}, {Math.abs(camera.orientation.elevation)}° {camera.orientation.elevation < 0 ? "down" : "up"}</dd>
+          <dt>Field of view</dt><dd>{camera.horizontalFov}° × {camera.verticalFov}°</dd>
+        </>}
+      </dl>
+    </div>
+  );
+}
+
+function SoFar({ asset }: { asset: Asset }) {
+  const trail = useTrails(t => t[asset.id]);
+  const events = useEvents();
+  const jobs = useMemo(() => jobsOf(events, asset.id), [events, asset.id]);
+  const moved = useMemo(() => {
+    if (!trail?.length || asset.description.type === "sensor") return;
+    const altitudes = trail.flatMap(f => f.altitude ?? []);
+    return { far: trail.slice(1).reduce((sum, f, i) => sum + metres(trail[i], f), 0), fast: Math.max(...trail.map(f => f.speed)), high: altitudes.length ? Math.max(...altitudes) : undefined };
+  }, [trail]);
+  const ended = (end: "done" | "failed" | "cancelled") => { const count = jobs.filter(j => j.end === end).length; return count > 0 && `${count} ${end === "done" ? "finished" : end}`; };
+  const tasks = [ended("done"), ended("failed"), ended("cancelled")].filter(Boolean).join(", ");
+  if (!moved && !tasks) return null;
+  return (
+    <section>
+      <h3>This Run</h3>
+      <Facts rows={[["Travelled", moved && distance(moved.far)], ["Top speed", moved && speed(moved.fast)], ["Highest", moved?.high !== undefined && meters(moved.high)], ["Tasks", tasks || asset.description.commands.length > 0 && "None finished"]]} />
+    </section>
+  );
+}
+
+const reportName = { position: "position", battery: "battery", camera: "camera", observation: "Observations", setting: "" } as const;
+function About({ asset }: { asset: Asset }) {
+  const events = useEvents();
+  const { description: { reports, limits } } = asset;
+  const registered = events.find(e => e.type === "registered" && assetOf(e) === asset.id);
+  const { sidc, affiliation } = assetSymbol(asset);
+  const sends = reports.map(r => reportName[r]).filter(Boolean).join(", ");
+  return (
+    <section>
+      <h3>About</h3>
+      <Facts rows={[
+        ["Registered", registered && clock(timeOf(registered))],
+        ["Reports", <span className="cap">{sends}</span>],
+        ["Ceiling", limits.maxAltitude !== undefined && meters(limits.maxAltitude)],
+        ["Side", <span className="cap">{affiliation}</span>],
+        ["Symbol", sidc],
+      ]} />
+    </section>
+  );
+}
+
+export function AssetScreen({ view }: { view: MapView }) {
+  const id = useUi(u => u.selected?.id);
+  const asset = useAsset(id);
+  const tasks = usePicture(p => p.tasks);
+  const fix = useMotion(m => id === undefined ? undefined : m[id]?.last);
+  // An Asset lives as long as its Run.
+  useEffect(() => { if (!asset) useUi.getState().go("home"); }, [!asset]);
+  if (!asset) return null;
+  const state = doing(asset, tasks, fix);
+  const works = asset.description.commands.length > 0;
+  return (
+    <div className="asset-screen" key={asset.id}>
+      <section className="asset-info">
+        <div className="detail-head">
+          <img src={symbolUrl(assetSymbol(asset).sidc)} alt="" />
+          <div>
+            <h2 className="cap">{asset.name}</h2>
+            <p><span data-tone={state.tone}>{state.text}</span><span>{typeName[asset.description.type]} {asset.id}</span></p>
+          </div>
+        </div>
+        <Commands asset={asset} />
+        <div className="asset-body" data-works={works}>
+          <div className="scroll">
+            <Compass asset={asset} />
+            <Readings asset={asset} view={view} without={[...inLanes(asset), "Heading", "Camera"]} />
+            <SoFar asset={asset} />
+            <About asset={asset} />
+          </div>
+          <Lanes asset={asset} />
+        </div>
+      </section>
+      <section className="asset-side" data-works={works}>
+        {works && <div className="scroll"><Queue asset={asset} /></div>}
+        <div className="scroll"><History asset={asset} /></div>
+      </section>
+    </div>
+  );
+}

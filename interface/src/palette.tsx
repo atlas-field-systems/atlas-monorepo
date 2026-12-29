@@ -4,7 +4,7 @@ import { useAsset, useMotion, usePicture } from "./core";
 import type { MapView } from "./map";
 import { assetSymbol, symbolUrl } from "./map/symbols";
 import { doing, typeName } from "./state";
-import { layerNames, menuOn, panelNames, useUi, type Layer, type Panel } from "./ui";
+import { layerNames, menuOn, panelNames, screenName, useUi, type Layer, type Panel } from "./ui";
 
 type Entry = { text: string; note?: string; image?: string; /** More words that find it. */ also?: string; run(): void };
 
@@ -20,19 +20,23 @@ export function Palette({ view }: { view: MapView }) {
   useEffect(() => dialog.current!.showModal(), []);
   const close = () => useUi.setState({ palette: false });
 
-  const entries: Entry[] = !selected || !live ? [] : actionsFor(selected).filter(action => !action.waiting).map(({ text, run }) => ({ text, note: selected.name, run }));
+  const { screen, go, select, toggle } = useUi.getState();
+  const entries: Entry[] = !selected || !live || screen === "home" ? [] : actionsFor(selected).filter(action => !action.waiting).map(({ text, run }) => ({ text, note: selected.name, run }));
   entries.push(...assets.map((asset): Entry => ({
     text: asset.name, note: doing(asset, tasks, motion[asset.id]?.last).text, image: symbolUrl(assetSymbol(asset).sidc), also: typeName[asset.description.type] + " " + asset.id,
     run() {
-      useUi.setState({ panel: "assets" });
-      useUi.getState().select({ type: "asset", id: asset.id });
+      if (screen === "map") useUi.setState({ panel: "assets" });
+      select({ type: "asset", id: asset.id });
       const fix = motion[asset.id]?.last;
-      if (fix) view.look(fix, 800, Math.max(view.map.getZoom(), 14));
+      if (fix && screen === "map") view.look(fix, 800, Math.max(view.map.getZoom(), 14));
     },
   })));
+  if (selected && (screen === "map" || screen === "system")) entries.push({ text: "Full screen", note: selected.name, run: () => go("asset", { type: "asset", id: selected.id }) });
+  for (const [to, name] of Object.entries(screenName) as [keyof typeof screenName, string][])
+    if (to !== screen) entries.push({ text: "Go to " + name, run: () => go(to) });
   entries.push({ text: "Show all Assets", run: () => view.showAll() });
   for (const [panel, name] of Object.entries(panelNames) as [Panel, string][])
-    entries.push({ text: "Open " + name, run: () => { if (menuOn(useUi.getState()) !== panel) useUi.getState().toggle(panel); } });
+    entries.push({ text: "Open " + name, run: () => go("map", undefined, () => { if (menuOn(useUi.getState()) !== panel) toggle(panel); }) });
   for (const layer of Object.keys(layerNames) as Layer[])
     entries.push({ text: (layers[layer] ? "Hide " : "Show ") + layerNames[layer].toLowerCase(), run: () => useUi.setState({ layers: { ...layers, [layer]: !layers[layer] } }) });
   const found = /^\s*(-?\d{1,2}(?:\.\d+)?)[\s,]+(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(query);

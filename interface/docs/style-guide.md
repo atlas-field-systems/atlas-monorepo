@@ -7,9 +7,14 @@ What the owner likes and dislikes, learned page by page. Read it before you buil
 - Look to Anduril Lattice: compact dark panels, dense information, restrained color.
 - Pack in information.
 - Keep words to a minimum.
-- Make the hierarchy obvious from structure.
+- Make the hierarchy obvious from structure. A heading sits right on top of the things it names.
 - Keep the look of the map: how Assets appear on it, and the 3D tilt.
 - Keep the size and coloring of the icon strip, and the look of notifications.
+
+## Screens
+
+- Atlas opens on a home screen. The map and the System are screens of their own, opened from there. The map's icon strip only holds what belongs to the map.
+- An Asset can fill the screen. The map takes about a quarter and follows it, and the rest shows everything known about it.
 
 ## Menus
 

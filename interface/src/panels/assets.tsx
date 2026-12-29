@@ -4,7 +4,7 @@ import { assetSymbol, symbolUrl } from "../map/symbols";
 import { battery, doing, typeName } from "../state";
 import { PanelHead, Tab, useSearch } from "./list";
 
-function AssetTab({ asset }: { asset: Asset }) {
+export function AssetTab({ asset }: { asset: Asset }) {
   const now = useNow();
   const tasks = usePicture(p => p.tasks);
   const fix = useMotion(m => m[asset.id]?.last);

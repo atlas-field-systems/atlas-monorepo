@@ -4,7 +4,7 @@ export function Layers() {
   const layers = useUi(u => u.layers);
   return (
     <>
-      <header className="panel-head"><h2>Map</h2></header>
+      <header className="panel-head"><h2>Layers</h2></header>
       <div className="scroll">
         {(Object.keys(layerNames) as Layer[]).map(layer => (
           <label className="row check-row" key={layer}>

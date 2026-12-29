@@ -11,10 +11,10 @@ import { between, metres, middleOf, point as pointOf, type Point } from "../geo"
 import { aimOf, anchorOf, idOf, landingOf, spotOf, timeOf } from "../sightings";
 import { endOf } from "../state";
 import { tracksOf } from "../tracks";
-import { useUi } from "../ui";
+import { useUi, type Screen } from "../ui";
 import { basemap, nameLayers, roadLayers } from "./basemap";
 import { assetSymbol, colors, draw, everySymbol, featureColors, headingIcon, sightingSymbol, stopIcon, targetIcon, type Variant } from "./symbols";
-import { cameraOf } from "./camera";
+import { cameraOf, whole } from "./camera";
 import { beamPieces } from "./beam";
 import { blockOf, solidLayer, type Piece } from "./solids";
 import { sampler, useHeights } from "./tiles";
@@ -339,7 +339,22 @@ export async function openMap(container: HTMLElement) {
   reports();
   lift();
   offline();
-  if (!saved) frameAll(0);
+
+  // The small maps on the other screens are this same map. The map screen gets its own view back when it opens again.
+  let view = saved && JSON.parse(saved);
+  let on: Screen | undefined;
+  function enter(screen: Screen) {
+    const old = on;
+    camera.stop();
+    map.resize(); // Counts as a move, so the last screen is still the one on.
+    on = screen;
+    if (old === screen || old && whole(old) && whole(screen)) return;
+    const { selected } = useUi.getState();
+    const fix = screen === "asset" && selected && useMotion.getState()[selected.id]?.last;
+    if (fix) camera.ease({ center: fix, zoom: 14.6, pitch: 50, bearing: 0 }, 0);
+    else if (view && whole(screen)) map.jumpTo(view);
+    else frameAll(0);
+  }
 
   useMotion.subscribe(moved);
   useTrails.subscribe(selection);
@@ -376,13 +391,16 @@ export async function openMap(container: HTMLElement) {
     if (camera.moving()) return;
     settle();
     const { lng, lat } = map.getCenter();
-    localStorage.setItem("atlas-camera", JSON.stringify({ center: [lng, lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), padding: map.getPadding() }));
+    if (!on || !whole(on)) return;
+    view = { center: [lng, lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), padding: map.getPadding() };
+    localStorage.setItem("atlas-camera", JSON.stringify(view));
   });
   map.on("dragstart", () => useUi.setState({ follow: undefined }));
 
   // The trail answers the pointer. Hover reads it, a click pins that moment.
   const tip = document.createElement("div");
   tip.className = "trail-tip";
+  tip.hidden = true;
   container.append(tip);
   function onTrail(event: { point: { x: number; y: number }; lngLat: { lng: number; lat: number } }) {
     const { selected, picking } = useUi.getState();
@@ -419,7 +437,7 @@ export async function openMap(container: HTMLElement) {
     return corners.every(corner => map.queryRenderedFeatures(corner, { layers: ["rl:icons"] }).some(f => f.properties._rl_feature_id === selected?.id)) ? selected : undefined;
   }
   viewport.on("click", ({ features, point, lngLat }) => {
-    const { picking, menu, boxing, select } = useUi.getState();
+    const { screen, picking, menu, boxing, select } = useUi.getState();
     if (boxing) return;
     const spot = { latitude: lngLat.lat, longitude: lngLat.lng };
     if (menu) return useUi.setState({ menu: undefined });
@@ -429,13 +447,14 @@ export async function openMap(container: HTMLElement) {
     const target = onSelected(point) ?? (hit && { type: group === "sightings" ? "sighting" : group === "tracks" ? "track" : "asset", id: hit.id });
     if (target) {
       select(target);
-      return camera.uncover(point);
+      if (screen === "map") camera.uncover(point);
+      return;
     }
     const fix = onTrail({ point, lngLat });
     if (fix) return useUi.setState({ at: fix.time });
     const [shape] = map.queryRenderedFeatures([point.x, point.y], { layers: ["feature-point", "feature-name", "feature-point-name", "feature-line-name", "feature-reach"] });
-    select(shape && { type: "feature", id: shape.properties.id });
-    if (shape) camera.uncover(point);
+    if (shape || screen === "map") select(shape && { type: "feature", id: shape.properties.id });
+    if (shape && screen === "map") camera.uncover(point);
   });
   viewport.on("doubleclick", ({ features: [hit] }) => {
     const position = hit && where(hit.id, performance.now());
@@ -448,10 +467,13 @@ export async function openMap(container: HTMLElement) {
 
   /** Asking for another place ends Follow. */
   const leave = <A extends unknown[]>(go: (...where: A) => void) => (...where: A) => { useUi.setState({ follow: undefined }); go(...where); };
-  /** Asking for a place on the map also leaves the System page. */
-  const onMap = <A extends unknown[]>(go: (...where: A) => void) => (...where: A) => { useUi.getState().showMap(); go(...where); };
+  /** Asking for a place opens the map screen first, unless the small map beside an Asset can show it. */
+  const onMap = <A extends unknown[]>(go: (...where: A) => void, small = false) => (...where: A) => {
+    if (small && useUi.getState().screen === "asset") go(...where);
+    else useUi.getState().go("map", undefined, () => go(...where));
+  };
   return {
-    map, look: onMap(camera.look), lookAt: onMap(lookAt), goTo: onMap(leave(camera.look)), showAll: onMap(leave(() => frameAll())), showArea: onMap(leave(showArea)),
+    map, enter, look: onMap(camera.look, true), lookAt: onMap(lookAt), goTo: onMap(leave(camera.look), true), showAll: onMap(leave(() => frameAll())), showArea: onMap(leave(showArea)),
     ease: camera.ease, zoom: camera.zoom,
   };
 }

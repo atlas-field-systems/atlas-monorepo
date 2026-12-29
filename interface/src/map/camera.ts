@@ -2,16 +2,20 @@
 // tilted map off its target and can end inside a mountain, so moves here carry the height along.
 import type { Map } from "maplibre-gl";
 import { metres, point, type Point } from "../geo";
-import { menuOn, useUi } from "../ui";
+import { menuOn, useUi, type Screen } from "../ui";
 
 const at = ({ latitude, longitude }: Point): [number, number] => [longitude, latitude];
 type Spot = Point & { altitude?: number };
 type Move = { center?: Point; zoom?: number; pitch?: number; bearing?: number; padding?: { left?: number; bottom?: number } };
 
+/** Whether the map fills this screen. It waits behind the System screen, where the offline area is chosen on it. */
+export const whole = (screen: Screen) => screen === "map" || screen === "system";
 /** The space the sidebar and timeline leave free, in pixels. */
 function free() {
   const ui = useUi.getState();
-  return { left: 40 + (menuOn(ui) ? ui.width : 0), bottom: ui.selected?.type === "asset" ? 116 : 0 };
+  if (!whole(ui.screen)) return { left: 0, bottom: 0 };
+  const onMap = ui.screen === "map";
+  return { left: (onMap ? 40 : 0) + (menuOn(ui) ? ui.width : 0), bottom: onMap && ui.selected?.type === "asset" ? 116 : 0 };
 }
 
 export function cameraOf(map: Map) {
@@ -124,7 +128,8 @@ export function cameraOf(map: Map) {
     const [west, south, east, north] = [Math.min(...lng), Math.min(...lat), Math.max(...lng), Math.max(...lat)];
     const center = { latitude: (south + north) / 2, longitude: (west + east) / 2 };
     const { left, bottom } = free();
-    const width = container.clientWidth - left - 200, height = container.clientHeight - bottom - 220;
+    const [aside, above] = whole(useUi.getState().screen) ? [200, 220] : [130, 110]; // Room for the symbols and names at the edges.
+    const width = container.clientWidth - left - aside, height = container.clientHeight - bottom - above;
     const bearing = level ? 0 : map.getBearing(), turn = (bearing * Math.PI) / 180;
     // Half the size of everything in meters, measured along the screen.
     const half = spots.map(p => {
@@ -138,5 +143,5 @@ export function cameraOf(map: Map) {
     const distance = away(fits, center.latitude);
     ease({ center, zoom: fits - Math.log2((distance + rise) / distance), bearing, ...(level && { pitch: 0 }) }, duration);
   }
-  return { ease, look, land, chase, uncover, zoom, show, moving: () => frame > 0 };
+  return { stop, ease, look, land, chase, uncover, zoom, show, moving: () => frame > 0 };
 }

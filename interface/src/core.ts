@@ -156,7 +156,7 @@ function sync() {
   const next = read(old.sightings);
   if (next.run !== old.run) {
     useUi.getState().select(); // What was selected, and the times picked, belong to the last Run.
-    useUi.setState({ seen: {} });
+    useUi.setState({ seen: {}, left: undefined });
     loaded = 0;
     opened.forEach(trail => trail.stop());
     opened.clear();

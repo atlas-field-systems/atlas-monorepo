@@ -1,4 +1,4 @@
-import { Crosshair, LocateFixed } from "lucide-react";
+import { Crosshair, LocateFixed, Maximize2 } from "lucide-react";
 import { actionsFor, queueFor } from "../commands";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { desk, report, useAsset, useEvents, useMotion, useNow, usePicture, useTrails, type Asset, type Task } from "../core";
@@ -37,7 +37,7 @@ function useThen(asset: Asset) {
   return at === undefined ? undefined : then;
 }
 
-function useGround(point?: { latitude: number; longitude: number }) {
+export function useGround(point?: { latitude: number; longitude: number }) {
   const key = point && [point.latitude.toFixed(4), point.longitude.toFixed(4)].join();
   const [height, setHeight] = useState<number>();
   useEffect(() => {
@@ -74,7 +74,7 @@ function Land({ asset }: { asset: Asset }) {
   );
 }
 
-function Commands({ asset }: { asset: Asset }) {
+export function Commands({ asset }: { asset: Asset }) {
   const live = useOnline();
   useUi(u => u.picking);
   const landing = useUi(u => u.landing === asset.id);
@@ -91,7 +91,8 @@ function Commands({ asset }: { asset: Asset }) {
   );
 }
 
-function Readings({ asset, view }: { asset: Asset; view: MapView }) {
+/** What the Asset reports now, beside what it reported at the inspected instant. */
+export function Readings({ asset, view, without = [] }: { asset: Asset; view: MapView; /** Rows shown elsewhere. */ without?: string[] }) {
   const now = useNow();
   const at = useUi(u => u.at);
   const then = useThen(asset);
@@ -138,10 +139,10 @@ function Readings({ asset, view }: { asset: Asset; view: MapView }) {
   return (
     <table className="readings" data-then={at !== undefined}>
       {at !== undefined && (
-        <thead><tr><th /><th>Now</th><th><button onClick={() => past && view.look(past)}>{clock(at)}</button></th></tr></thead>
+        <thead><tr><th /><th>Now</th><th><button onClick={() => past && view.goTo(past)}>{clock(at)}</button></th></tr></thead>
       )}
       <tbody>
-        {rows.map(([key, value, before, old, tone]) => (
+        {rows.filter(([key]) => !without.includes(key)).map(([key, value, before, old, tone]) => (
           <tr key={key}>
             <th scope="row">{key}</th>
             <td data-tone={tone}>{value || "Not reported"}</td>
@@ -162,7 +163,9 @@ function Steps({ job }: { job: Job }) {
   );
 }
 
-function Queue({ asset, jobs }: { asset: Asset; jobs: Job[] }) {
+export function Queue({ asset }: { asset: Asset }) {
+  const events = useEvents();
+  const jobs = useMemo(() => jobsOf(events, asset.id), [events, asset.id]);
   const tasks = usePicture(p => p.tasks);
   const live = useOnline();
   const fix = useMotion(m => m[asset.id]?.last);
@@ -196,7 +199,7 @@ function Queue({ asset, jobs }: { asset: Asset; jobs: Job[] }) {
   );
 }
 
-function History({ asset }: { asset: Asset }) {
+export function History({ asset }: { asset: Asset }) {
   const events = useEvents();
   const at = useUi(u => u.at);
   const taskOf = useTaskNames();
@@ -220,8 +223,6 @@ function History({ asset }: { asset: Asset }) {
 }
 
 function AssetDetails({ asset, view }: { asset: Asset; view: MapView }) {
-  const events = useEvents();
-  const jobs = useMemo(() => jobsOf(events, asset.id), [events, asset.id]);
   const tasks = usePicture(p => p.tasks);
   const fix = useMotion(m => m[asset.id]?.last);
   const following = useUi(u => u.follow === asset.id);
@@ -233,14 +234,15 @@ function AssetDetails({ asset, view }: { asset: Asset; view: MapView }) {
       <Head mark={<img src={symbolUrl(assetSymbol(asset).sidc)} alt="" />} name={asset.name}
         state={<span data-tone={state.tone}>{state.text + lost}</span>} kind={typeName[asset.description.type] + " " + asset.id}
         tools={<>
+          <button className="icon-button" title="Open full screen" onClick={() => useUi.getState().go("asset", { type: "asset", id: asset.id })}><Maximize2 /></button>
           <button className="icon-button" title="Center on map" onClick={() => fix && view.look(fix)}><Crosshair /></button>
           <button className="icon-button" title="Follow" aria-pressed={following}
-            onClick={() => { useUi.setState({ follow: following ? undefined : asset.id }); useUi.getState().showMap(); }}><LocateFixed /></button>
+            onClick={() => useUi.getState().go("map", undefined, () => useUi.setState({ follow: following ? undefined : asset.id }))}><LocateFixed /></button>
         </>} />
       <Commands asset={asset} />
       <div className="scroll">
         <Readings asset={asset} view={view} />
-        {asset.description.commands.length > 0 && <Queue asset={asset} jobs={jobs} />}
+        {asset.description.commands.length > 0 && <Queue asset={asset} />}
         <History asset={asset} />
       </div>
     </>

@@ -1,10 +1,12 @@
-import { Activity as Pulse, Box, Eye, Layers as Stack, List, MapPin, Maximize, Minus, Navigation2, Network, Plus, Radar } from "lucide-react";
+import { Activity as Pulse, Box, Eye, Layers as Stack, List, LocateFixed, Map as MapIcon, MapPin, Maximize, Minus, Navigation2, Plus, Radar } from "lucide-react";
 import type { MapMouseEvent } from "maplibre-gl";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { AssetScreen } from "./asset";
 import { Bar } from "./bar";
 import { useAsset } from "./core";
 import { Diagram } from "./diagram";
 import { meters, place, stretch, useZone } from "./format";
+import { Home } from "./home";
 import { openMap, type MapView } from "./map";
 import { MapMenu } from "./menu";
 import { Notices } from "./notices";
@@ -18,12 +20,12 @@ import { Observations, Tracks } from "./panels/observations";
 import { System } from "./panels/system";
 import { SendTask } from "./send";
 import { Timeline } from "./timeline";
-import { menuOn, panelNames, useUi, usualWidth, type Panel } from "./ui";
+import { menuNames, menuOn, panelNames, screenName, useUi, usualWidth, type Panel } from "./ui";
 
 const icons: Record<Panel, typeof List> = {
-  assets: List, observations: Eye, tracks: Radar, features: MapPin, activity: Pulse, layers: Stack, system: Network,
+  assets: List, observations: Eye, tracks: Radar, features: MapPin, activity: Pulse, layers: Stack,
 };
-const menus: Record<Panel, (props: { view: MapView }) => ReactNode> = {
+const menus: Record<keyof typeof menuNames, (props: { view: MapView }) => ReactNode> = {
   assets: Assets, observations: Observations, tracks: Tracks, features: Features, activity: Activity, layers: Layers, system: System,
 };
 
@@ -53,7 +55,7 @@ function Sidebar({ view }: { view: MapView }) {
   const { shown, open, item, visit } = next;
   const Menu = shown && menus[shown];
   return (
-    <aside className="sidebar" data-shown={!!panel} inert={!panel} aria-label={shown && panelNames[shown]}>
+    <aside className="sidebar" data-shown={!!panel} inert={!panel} aria-label={shown && menuNames[shown]}>
       <div className="slide" key={visit} data-open={open}>
         <div className="pane" key={shown} inert={open}>{Menu && <Menu view={view} />}</div>
         <div className="pane" inert={!open}>{item && <Details key={item.type + item.id} item={item} view={view} />}</div>
@@ -64,6 +66,7 @@ function Sidebar({ view }: { view: MapView }) {
 }
 
 function MapTools({ view: { map, ease, showAll, zoom } }: { view: MapView }) {
+  const { screen, selected, follow, go } = useUi();
   const [camera, setCamera] = useState({ bearing: map.getBearing(), pitch: map.getPitch() });
   useEffect(() => {
     const read = () => setCamera({ bearing: map.getBearing(), pitch: map.getPitch() });
@@ -77,14 +80,17 @@ function MapTools({ view: { map, ease, showAll, zoom } }: { view: MapView }) {
       <button title="Zoom out" onClick={() => zoom(-1)}><Minus /></button>
       <button title="Face north" onClick={() => ease({ bearing: 0 })}><Navigation2 style={{ transform: `rotate(${-camera.bearing}deg)` }} /></button>
       <button title="Tilt" aria-pressed={camera.pitch > 5} onClick={() => ease({ pitch: camera.pitch > 5 ? 0 : 58 })}><Box /></button>
-      <button title="Show all Assets" onClick={showAll}><Maximize /></button>
+      {screen === "asset" ? <>
+        <button title="Follow" aria-pressed={!!follow} onClick={() => useUi.setState({ follow: follow ? undefined : selected?.id })}><LocateFixed /></button>
+        <button title="Open on the map screen" onClick={() => go("map")}><MapIcon /></button>
+      </> : <button title="Show all Assets" onClick={showAll}><Maximize /></button>}
     </div>
   );
 }
 
 function Pointer({ view: { map } }: { view: MapView }) {
   const text = useRef<HTMLSpanElement>(null), ruler = useRef<HTMLElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => { // Lets go of the map before the next screen moves it.
     let pointer: MapMouseEvent["point"] | undefined;
     function read() {
       if (!pointer) return void (text.current!.textContent = "");
@@ -112,13 +118,14 @@ export function App() {
   const container = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<MapView>();
   const ui = useUi();
-  const { selected, draft, menu, palette, picking } = ui;
+  const { screen, selected, draft, menu, palette, picking } = ui;
   const panel = menuOn(ui);
-  const system = panel === "system" && !ui.boxing;
   useZone(); // Every time on the page is redrawn when the map moves into another time zone.
   const asset = useAsset(selected?.type === "asset" ? selected.id : undefined);
   const target = useAsset(picking);
   useEffect(() => { void openMap(container.current!).then(setView); }, []);
+  useLayoutEffect(() => view?.enter(screen), [view, screen]);
+  useEffect(() => { document.title = (screen === "asset" ? asset?.name + " · " : screen === "home" ? "" : screenName[screen] + " · ") + "Atlas"; }, [screen, asset?.name]);
   useEffect(() => {
     function key(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
@@ -126,12 +133,13 @@ export function App() {
         useUi.setState({ palette: true });
       }
       if (event.key !== "Escape" || useUi.getState().palette) return;
-      const { menu, picking, draft, at, open, boxing, select } = useUi.getState();
+      const { screen, menu, picking, draft, at, open, boxing, select } = useUi.getState();
       if (boxing) useUi.setState({ boxing: false, box: undefined });
       else if (menu) useUi.setState({ menu: undefined });
       else if (picking) useUi.setState({ picking: undefined });
       else if (draft) useUi.setState({ draft: undefined });
       else if (at !== undefined) useUi.setState({ at: undefined });
+      else if (screen !== "map" && screen !== "system") return;
       else if (open) useUi.setState({ open: false });
       else select();
     }
@@ -139,31 +147,39 @@ export function App() {
     return () => removeEventListener("keydown", key);
   }, []);
 
+  const mapped = screen === "map" || screen === "asset" || ui.boxing;
+  const timed = screen === "map" && asset;
   return (
-    <div className="app" data-panel={!!panel} data-timeline={!!asset && !system} style={{ "--sidebar": ui.width + "px" } as CSSProperties}>
+    <div className="app" data-screen={screen} data-panel={!!panel} data-timeline={!!timed} style={{ "--sidebar": ui.width + "px" } as CSSProperties}>
       <Bar />
       <main>
-        <div className="map" ref={container} />
-        <nav className="rail" aria-label="Panels">
+        <div className="stage" inert={!mapped}>
+          <div className="map" ref={container} />
+          {view && mapped && <>
+            <MapTools view={view} />
+            <Pointer view={view} />
+            {(ui.seen.from ?? ui.seen.to) !== undefined && (
+              <p className="past">Observations and Tracks seen {stretch(ui.seen)}<button className="text-button" onClick={() => useUi.setState({ seen: {} })}>Any time</button></p>
+            )}
+            {ui.boxing && <p className="hint">{ui.box ? "Drag again to change it, or press Download." : "Drag a box over the ground to keep. Esc cancels."}</p>}
+            {target && <p className="hint">Click where {target.name} should go. Esc cancels.</p>}
+            {draft && <SendTask key={draft.assetId} view={view} />}
+          </>}
+        </div>
+        {screen === "map" && <nav className="rail" aria-label="Panels">
           {(Object.keys(panelNames) as Panel[]).map(id => {
             const Icon = icons[id];
             const { layers, seen } = ui;
             const less = id !== "observations" ? "" : !layers.sightings ? ", hidden on the map" : seen.from ?? seen.to ? ", filtered by time" : "";
             return <button key={id} title={panelNames[id] + less} aria-label={panelNames[id]} aria-pressed={panel === id} data-less={!!less} onClick={() => useUi.getState().toggle(id)}><Icon /></button>;
           })}
-        </nav>
+        </nav>}
         {view && <>
-          <Sidebar view={view} />
-          {asset && !system && <Timeline key={asset.id} asset={asset} />}
-          <MapTools view={view} />
-          <Pointer view={view} />
-          {(ui.seen.from ?? ui.seen.to) !== undefined && (
-            <p className="past">Observations and Tracks seen {stretch(ui.seen)}<button className="text-button" onClick={() => useUi.setState({ seen: {} })}>Any time</button></p>
-          )}
-          <Diagram shown={system} />
-          {ui.boxing && <p className="hint">{ui.box ? "Drag again to change it, or press Download." : "Drag a box over the ground to keep. Esc cancels."}</p>}
-          {target && <p className="hint">Click where {target.name} should go. Esc cancels.</p>}
-          {draft && <SendTask key={draft.assetId} view={view} />}
+          {screen === "home" && <Home />}
+          {screen === "asset" && <AssetScreen view={view} />}
+          {(screen === "map" || screen === "system") && <Sidebar key={screen} view={view} />}
+          {timed && <Timeline key={asset.id} asset={asset} />}
+          {screen === "system" && <Diagram shown={!ui.boxing} />}
           {menu && <MapMenu view={view} />}
           {palette && <Palette view={view} />}
         </>}

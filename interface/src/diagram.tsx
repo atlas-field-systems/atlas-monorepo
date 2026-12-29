@@ -71,10 +71,10 @@ function CoreNode() {
   const gigabytes = (bytes: number) => whole(bytes / 1e9);
   const full = service?.health === "storageFull";
   return (
-    <button className="node hub" data-node="core" onClick={() => useUi.getState().select()}>
+    <button className="node hub" data-node="core" onClick={() => { const { screen, go, select } = useUi.getState(); if (screen === "system") select(); else go("system"); }}>
       <span><b>Core</b><span className="end" data-tone={!live || full ? "bad" : undefined}>{!live ? "Lost" : full ? "Disk full" : "Healthy"}</span></span>
       {service && <>
-        <span title="Average since Core started">Load<b>{Math.round(service.load * 100)}%</b></span>
+        <span title="Over the last five seconds">Load<b>{Math.round(service.load * 100)}%</b></span>
         <Meter part={service.load} tone={service.load > 0.8 ? "warn" : undefined} />
         <span>Disk<b>{gigabytes(service.usedBytes)} of {gigabytes(service.totalBytes)} GB</b></span>
         <Meter part={service.usedBytes / service.totalBytes} tone={full ? "bad" : undefined} />
@@ -118,7 +118,8 @@ export function Diagram({ shown }: { shown: boolean }) {
   );
 }
 
-function Board() {
+/** The whole diagram, or only Core and its Gateways for the home screen. */
+export function Board({ brief }: { brief?: boolean }) {
   const { assets, controls, sightings, area, ...picture } = usePicture();
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
   const gateways = picture.gateways.toSorted(byName), plugins = picture.plugins.toSorted(byName);
@@ -131,7 +132,7 @@ function Board() {
   const branches = gateways.map(gateway => ({
     gateway, own: assets.filter(a => (gateway.assetIds as string[]).includes(a.id)).sort(byName),
   }));
-  const wires = useMemo<Wire[]>(() => [
+  const wires = useMemo<Wire[]>(() => brief ? gateways.map(g => ({ from: "core", to: g.id, lost: g.contact.status !== "yes" })) : [
     ...connected.map(d => ({ from: d.id, to: "core", input: 0 })),
     ...plugins.map(p => ({ from: p.id, to: "core", input: 1, lost: p.contact.status !== "yes" })),
     ...(sources ? Object.keys(sources) : []).map(id => ({ from: id, to: "core", input: 2 })),
@@ -141,9 +142,9 @@ function Board() {
     ]),
   ], [devices, picture.plugins, sources, picture.gateways, assets]);
   return (
-    <div className="board">
-      <Wires wires={wires} lit={looked ?? selected} />
-      <div className="inputs">
+    <div className="board" data-brief={brief}>
+      <Wires wires={wires} lit={looked ?? (brief ? undefined : selected)} />
+      {!brief && <div className="inputs">
         <section>
           <h3>Devices</h3>
           {connected.map(device => <Node key={device.id} item={{ type: "device", id: device.id }} mark={marks.device} name={device.name} onLook={setLooked}
@@ -165,13 +166,12 @@ function Board() {
           {sources && (["tiles", "terrain"] as SourceId[]).map(id => <Node key={id} item={{ type: "source", id }} mark={marks[id]} name={sourceName[sources[id].provider]} info={[{ text: supplies[id] }]}
             fresh={area && { text: area.status === "ready" ? "Area saved" : area.percent + "% saved", tone: area.status === "failed" ? "bad" : undefined }} onLook={setLooked} />)}
         </section>
-      </div>
+      </div>}
       <CoreNode />
       <div className="branches">
-        <h3>Gateways</h3><h3>Assets</h3>
-        {branches.map(({ gateway, own }) => [
-          <GatewayNode key={gateway.id} gateway={gateway} own={own} onLook={setLooked} />,
-          <div key={gateway.id + "/assets"}>{own.map(asset => <AssetNode key={asset.id} asset={asset} onLook={setLooked} />)}</div>,
+        {branches.map(({ gateway, own }, i) => [
+          <div className="titled" key={gateway.id}>{!i && <h3>Gateways</h3>}<GatewayNode gateway={gateway} own={own} onLook={setLooked} /></div>,
+          !brief && <div className="titled" key={gateway.id + "/assets"}>{!i && <h3>Assets</h3>}{own.map(asset => <AssetNode key={asset.id} asset={asset} onLook={setLooked} />)}</div>,
         ])}
       </div>
     </div>

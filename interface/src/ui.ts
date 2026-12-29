@@ -1,21 +1,31 @@
 // What this browser is showing. Nothing here reaches Core.
+import { flushSync } from "react-dom";
 import { create } from "zustand";
 import type { Api } from "@atlas-field-systems/api";
 import type { Point } from "./geo";
 
 export const panelNames = {
   assets: "Assets", observations: "Observations", tracks: "Tracks", features: "Geo features",
-  activity: "Activity", layers: "Map", system: "System",
+  activity: "Activity", layers: "Layers",
 };
 export type Panel = keyof typeof panelNames;
+/** The map screen has a menu for each panel. The System screen has one of its own. */
+export const menuNames = { ...panelNames, system: "System" };
+export type Screen = "home" | "map" | "system" | "asset";
+export const screenName = { home: "Home", map: "Map", system: "System" };
 export type Selected = { type: "asset" | "sighting" | "track" | "feature" | "gateway" | "device" | "plugin" | "source"; id: string };
 const menuOf = {
   asset: "assets", sighting: "observations", track: "tracks", feature: "features",
   gateway: "system", device: "system", plugin: "system", source: "system",
 } as const;
 /** The menu in the sidebar. Something opened from the map while no menu is open uses the menu that lists it. */
-export const menuOn = ({ panel, open, selected }: { panel?: Panel; open: boolean; selected?: Selected }): Panel | undefined =>
-  panel ?? (open && selected ? menuOf[selected.type] : undefined);
+export const menuOn = ({ screen, panel, open, selected }: Pick<Ui, "screen" | "panel" | "open" | "selected">): keyof typeof menuNames | undefined =>
+  screen === "system" ? "system" : screen !== "map" ? undefined : panel ?? (open && selected ? menuOf[selected.type] : undefined);
+/** Where something opens when the current screen cannot show it. */
+const screenOf = {
+  asset: "asset", sighting: "map", track: "map", feature: "map", gateway: "system", device: "system", plugin: "system", source: "system",
+} as const;
+const shows = (screen: Screen, { type }: Selected) => type === "asset" ? screen !== "home" : screenOf[type] === screen;
 export type Notice = { id: number; tone?: "bad" | "warn"; text: string; detail?: string; item?: Selected };
 export const layerNames = {
   terrain: "3D terrain", hillshade: "Relief shading", roads: "Roads and trails", names: "Place names",
@@ -24,11 +34,14 @@ export const layerNames = {
 export type Layer = keyof typeof layerNames;
 
 type Ui = {
+  screen: Screen;
   panel?: Panel; selected?: Selected; at?: number; follow?: string;
   /** The sidebar shows the selection instead of the menu's list. */
   open: boolean;
   /** How wide the sidebar is, in pixels. */
   width: number;
+  /** What was open on the map screen when it was left. */
+  left?: Pick<Ui, "selected" | "open">;
   draft?: Point & { assetId: string }; picking?: string; landing?: string;
   menu?: Point & { x: number; y: number }; palette: boolean;
   /** Choosing the offline area on the map, and the box dragged so far. */
@@ -39,16 +52,47 @@ type Ui = {
   /** Marks something on the map and opens it in the sidebar. */
   select(selected?: Selected, open?: boolean): void;
   toggle(panel: Panel): void;
-  /** Leaves the System page for the map, keeping what is open. */
-  showMap(): void;
+  /** Opens a screen, on something if given, and then does the rest. */
+  go(screen: Screen, item?: Selected, then?: () => void): void;
   tell(notice: Omit<Notice, "id">): void;
   dismiss(id: number): void;
 };
 export const usualWidth = 280;
 let notice = 0;
 const saved = JSON.parse(localStorage.getItem("atlas-view") ?? "{}");
-if (saved.panel === "gateways") saved.panel = "system"; // Where Gateways live now.
+if (saved.panel && !(saved.panel in panelNames)) saved.panel = "assets"; // Gateways and System were menus here once.
+
+const same = (a?: Selected, b?: Selected) => a?.id === b?.id && a?.type === b?.type;
+const picked = (old: Selected | undefined, selected: Selected | undefined, open: boolean): Partial<Ui> => ({
+  selected, menu: undefined,
+  open: !!selected && open,
+  ...(!same(old, selected) && { at: undefined, draft: undefined, picking: undefined, landing: undefined, follow: undefined }),
+});
+/** What changes when a screen opens. It keeps an open Asset, and the map screen comes back the way it was left. */
+function entering(screen: Screen, { screen: old, selected, open, left }: Ui, item?: Selected): Partial<Ui> {
+  const kept = item ?? (screen !== "home" && selected && shows(screen, selected) ? selected : undefined);
+  const back = screen === "map" && !kept ? left : undefined;
+  return {
+    ...(old === "map" && { left: { selected, open } }),
+    screen, menu: undefined, boxing: false, box: undefined, picking: undefined, draft: undefined, landing: undefined,
+    ...picked(selected, kept ?? back?.selected, !!item || screen === "map" && (back?.open ?? open)),
+    follow: screen === "asset" ? kept?.id : undefined,
+  };
+}
+/** The address names the screen, so a reload, a bookmark and the back button all work. */
+const addressOf = (screen: Screen, item?: Selected) => screen === "home" ? location.pathname : "#" + screen + (screen === "asset" ? "/" + item!.id : "");
+function addressed(): [Screen, Selected?] {
+  const [name, id] = location.hash.slice(1).split("/");
+  return name === "asset" && id ? ["asset", { type: "asset", id }] : [name === "map" || name === "system" ? name : "home"];
+}
+/** Changes the screen in one go, so the browser can slide the old one into the new one. */
+function turn(change: () => Partial<Ui>, then?: () => void) {
+  const swap = () => { flushSync(() => useUi.setState(change())); then?.(); };
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) swap();
+  else document.startViewTransition(swap).ready.catch(() => {}); // Another change already took over.
+}
 export const useUi = create<Ui>((set, get) => ({
+  screen: "home",
   panel: "assets",
   open: false,
   width: usualWidth,
@@ -59,13 +103,9 @@ export const useUi = create<Ui>((set, get) => ({
   ...saved,
   layers: { terrain: true, hillshade: true, roads: true, names: true, tracks: true, sightings: true, features: true, cameras: false, groundLines: true, offline: false, ...saved.layers },
   select(selected, open = true) {
-    const { selected: old } = get();
-    const same = old?.id === selected?.id && old?.type === selected?.type;
-    set({
-      selected, menu: undefined,
-      open: !!selected && open,
-      ...(!same && { at: undefined, draft: undefined, picking: undefined, landing: undefined, follow: undefined }),
-    });
+    const { screen, selected: old, go } = get();
+    if (selected && (screen === "asset" || !shows(screen, selected))) go(screenOf[selected.type], selected);
+    else set(picked(old, selected, open));
   },
   toggle(panel) {
     const { selected } = get();
@@ -73,9 +113,11 @@ export const useUi = create<Ui>((set, get) => ({
     if (panel === menuOn(get())) set({ panel: undefined, open: false });
     else set({ panel, open: !!selected && menuOf[selected.type] === panel });
   },
-  showMap() {
-    const { panel, selected, open } = get();
-    if (panel === "system") set({ panel: selected && open ? menuOf[selected.type] : undefined });
+  go(screen, item, then) {
+    const { screen: old, selected } = get();
+    if (screen === old && (!item || screen === "asset" && same(item, selected))) return then?.();
+    history.pushState(null, "", addressOf(screen, item));
+    turn(() => entering(screen, get(), item), then);
   },
   tell(fields) {
     const id = ++notice;
@@ -84,4 +126,7 @@ export const useUi = create<Ui>((set, get) => ({
   },
   dismiss: id => set(({ notices }) => ({ notices: notices.filter(n => n.id !== id) })),
 }));
+const arrive = () => { const [screen, item] = addressed(); return entering(screen, useUi.getState(), item); };
+useUi.setState(arrive());
+addEventListener("popstate", () => turn(arrive));
 useUi.subscribe(({ panel, layers, width }) => localStorage.setItem("atlas-view", JSON.stringify({ panel: panel ?? null, layers, width })));

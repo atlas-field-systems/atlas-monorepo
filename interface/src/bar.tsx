@@ -1,15 +1,22 @@
-import { Search } from "lucide-react";
-import { desk, useNow, usePicture } from "./core";
+import { ChevronRight, Search } from "lucide-react";
+import { desk, useAsset, useNow, usePicture } from "./core";
 import { clock, span, zoneName, zulu } from "./format";
-import { useUi } from "./ui";
+import { To } from "./home";
+import { screenName, useUi } from "./ui";
 
 export function Bar() {
   const { status, staleSince } = usePicture();
   const now = useNow();
+  const { screen, selected } = useUi();
+  const asset = useAsset(selected?.id);
+  const here = screen === "asset" ? asset?.name : screenName[screen];
   return (
     <header className="bar" data-status={status}>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1 15 15 8 11.5 1 15Z" /></svg>
-      <h1>Atlas</h1>
+      <To screen="home" className="logo" title="Home">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1 15 15 8 11.5 1 15Z" /></svg>
+        <h1>Atlas</h1>
+      </To>
+      {screen !== "home" && <h2><ChevronRight />{here}</h2>}
       {desk.mode === "open" && <span data-tone="warn">Open Run, no sign-in</span>}
       <button className="find" onClick={() => useUi.setState({ palette: true })}><Search /><span>Find</span><kbd>{/Mac/.test(navigator.userAgent) ? "⌘K" : "Ctrl K"}</kbd></button>
       {status === "live" ? <span>Core <b>live</b></span>

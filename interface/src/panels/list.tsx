@@ -1,7 +1,7 @@
 // The parts every menu shares. A title with a search bar, and tabs that say something about each thing.
 import { ChevronLeft, Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { menuOn, panelNames, useUi, type Selected } from "../ui";
+import { menuNames, menuOn, useUi, type Selected } from "../ui";
 
 export function useSearch() {
   const [text, setText] = useState("");
@@ -49,11 +49,11 @@ export function Facts({ rows }: { rows: [string, ReactNode][] }) {
 }
 
 export function Head({ mark, name, state, kind, tools }: { mark: ReactNode; name: string; state: ReactNode; kind: string; tools?: ReactNode }) {
-  const panel = useUi(menuOn);
+  const menu = useUi(menuOn);
   return (
     <>
       <header className="panel-head">
-        <button className="back" onClick={() => useUi.setState({ panel, open: false })}><ChevronLeft />{panel && panelNames[panel]}</button>
+        <button className="back" onClick={() => useUi.setState({ open: false, ...(menu !== "system" && { panel: menu }) })}><ChevronLeft />{menu && menuNames[menu]}</button>
         {tools}
       </header>
       <div className="detail-head">
