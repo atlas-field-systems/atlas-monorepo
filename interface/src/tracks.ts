@@ -47,15 +47,15 @@ export function tracksOf(sightings: Sighting[]): Track[] {
   return groups.map(({ parts: all, from }) => {
     const id = "track-" + idOf(from[0]);
     if (!numbers.has(id)) numbers.set(id, numbers.size + 1);
-    const latest = from.reduce((a, b) => timeOf(a) > timeOf(b) ? a : b);
-    const parts = all.filter(({ sighting }) => timeOf(latest) - timeOf(sighting) < 30_000).map(part => ({ ...part, weight: 1 / part.error ** 2 }));
+    const lastPosition = Math.max(...all.map(p => timeOf(p.sighting)));
+    const parts = all.filter(({ sighting }) => lastPosition - timeOf(sighting) < 30_000).map(part => ({ ...part, weight: 1 / part.error ** 2 }));
     const total = parts.reduce((sum, p) => sum + p.weight, 0);
     const mean = (key: "latitude" | "longitude") => parts.reduce((sum, p) => sum + p.position[key] * p.weight, 0) / total;
     const velocity = parts.find(p => p.sighting.measurement.velocity)?.sighting.measurement.velocity;
     return {
       id, name: "Track " + numbers.get(id), kind: titleOf(from[0]), from,
       position: { latitude: mean("latitude"), longitude: mean("longitude"), altitude: parts.find(p => p.position.altitude !== undefined)?.position.altitude },
-      accuracy: Math.round(1 / Math.sqrt(total)), time: timeOf(latest),
+      accuracy: Math.round(1 / Math.sqrt(total)), time: Math.max(...from.map(timeOf)),
       ...(velocity && {
         speed: Math.hypot(velocity.east, velocity.north),
         heading: ((Math.atan2(velocity.east, velocity.north) * 180) / Math.PI + 360) % 360,
