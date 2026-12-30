@@ -9,7 +9,7 @@ import { openReports, useReports, useSeen } from "../seen";
 import { clock, distance, speed, useZone } from "../format";
 import { between, metres, middleOf, point as pointOf, type Point } from "../geo";
 import { aimOf, anchorOf, idOf, landingOf, spotOf, timeOf } from "../sightings";
-import { legsOf } from "../legs";
+import { legsOf, routeFix } from "../legs";
 import { tracksOf } from "../tracks";
 import { easing, glide, still, takes } from "../moves";
 import { useUi, type Screen } from "../ui";
@@ -202,7 +202,7 @@ export async function openMap(container: HTMLElement) {
     if (!on) return;
     if (now - painted < 40) return void (painting = requestAnimationFrame(paint));
     painted = now;
-    const { assets: all } = usePicture.getState();
+    const { assets: all, tasks } = usePicture.getState();
     // Everything moves together, once something has moved half a pixel. Less than that nobody can see.
     const half = 360 / (512 * 2 ** map.getZoom()) / 2;
     const spots = new Map(all.flatMap(({ id }) => { const spot = where(id, now); return spot ? [[id, spot] as const] : []; }));
@@ -230,7 +230,7 @@ export async function openMap(container: HTMLElement) {
         const { longitude, latitude } = position, step = 16 * half;
         if (reached?.id !== asset.id || Math.abs(reached.longitude - longitude) > step || Math.abs(reached.latitude - latitude) > step) reached = { ...position, id: asset.id };
         if (trail?.length) put("tail", lineOf([trail.at(-2) ?? position, reached]));
-        route(asset, reached);
+        route(asset, routeFix(asset.id, tasks, to) && reached);
       }
       if (follow === asset.id && (stirred || chasing) && !camera.moving() && !map.isZooming() && !map.isRotating()) chasing = camera.chase({ ...position, altitude: to.altitude });
     }
@@ -239,9 +239,9 @@ export async function openMap(container: HTMLElement) {
     if (gliding || follow && chasing) painting = requestAnimationFrame(paint);
   }
 
-  function route(asset: Asset, here: Point) {
+  function route(asset: Asset, here?: Point) {
     const { legs, end } = legsOf(orderOf(asset).flatMap(id => desk.task(id) ?? []), here);
-    const paths: Point[][] = [[here]];
+    const paths: Point[][] = here ? [[here]] : [];
     for (const { from, to } of legs) {
       if (!to) continue;
       if (from) paths.at(-1)!.push(to);

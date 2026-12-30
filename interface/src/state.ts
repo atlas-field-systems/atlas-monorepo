@@ -2,6 +2,7 @@
 import { report, type Asset, type Fix, type Task } from "./core";
 import { commandName, distance } from "./format";
 import { metres } from "./geo";
+import { routeFix } from "./legs";
 import { confirmedQueue } from "./work";
 
 export type Doing = { text: string; tone?: "bad" | "warn" };
@@ -21,7 +22,10 @@ export function doing(asset: Asset, tasks: Task[], fix?: Fix): Doing {
   const running = tasks.find(t => t.id === asset.running?.taskId);
   if (running) {
     const { action } = running;
-    if (action.command === "move-to" && fix) return { text: distance(metres(fix, action.position)) + " to go" };
+    if (action.command === "move-to") {
+      const from = routeFix(asset.id, tasks, fix);
+      if (from) return { text: distance(metres(from, action.position)) + " to go" };
+    }
     return { text: { "move-to": "Moving", takeoff: "Taking off", "return-home": "Returning", land: "Landing" }[action.command] };
   }
   if (asset.wantedQueue.length) {

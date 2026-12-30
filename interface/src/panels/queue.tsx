@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { desk, useMotion, usePicture, type Asset } from "../core";
 import { clock, distance, ordinal } from "../format";
 import { metres } from "../geo";
-import { legsOf } from "../legs";
+import { legsOf, routeFix } from "../legs";
 import { shared, still } from "../moves";
 import { taskName } from "../state";
 import { useUi } from "../ui";
@@ -114,7 +114,7 @@ export function Queue({ asset }: { asset: Asset }) {
   const { held, list, lift, step } = useDragging(asset, waiting, live);
   const queue = wanted.map(id => tasks.find(t => t.id === id)).filter(t => t !== undefined);
   const cancelling = tasks.filter(t => t.assetId === asset.id && t.execution.cancelRequested && !wanted.includes(t.id));
-  const { legs } = legsOf([...queue, ...cancelling], fix);
+  const { legs } = legsOf([...queue, ...cancelling], routeFix(asset.id, tasks, fix));
   return (
     <section>
       <div className="queue-head">

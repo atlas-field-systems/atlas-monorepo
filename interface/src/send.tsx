@@ -3,7 +3,7 @@ import { queueFor } from "./commands";
 import { desk, useAsset, useMotion, usePicture } from "./core";
 import { degrees, distance, meters, place } from "./format";
 import { bearing, metres, type Point } from "./geo";
-import { legsOf } from "./legs";
+import { legsOf, routeFix } from "./legs";
 import type { MapView } from "./map";
 import { useUi } from "./ui";
 import { submit } from "./work";
@@ -51,7 +51,8 @@ export function SendTask({ view }: { view: MapView }) {
   useEffect(() => form.current?.querySelector<HTMLElement>("input, .primary")?.focus(), []);
 
   const { count, replace, note } = queueFor(asset, tasks);
-  const { legs, end: start } = legsOf(asset.wantedQueue.map(id => tasks.find(t => t.id === id)!), fix);
+  const queue = asset.wantedQueue.map(id => tasks.find(t => t.id === id)!);
+  const { legs, end: start } = legsOf(queue, routeFix(asset.id, tasks, fix));
   const fromStop = legs.some(leg => leg.to);
   const altitude = hasFlightHeight && typeof ground === "number" ? ground + Number(height) : undefined;
   const { maxAltitude } = asset.description.limits;

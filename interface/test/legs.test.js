@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { legsOf } from "../src/legs.ts";
+import { legsOf, routeFix } from "../src/legs.ts";
 
 const here = { latitude: 35.911, longitude: -81.88 };
 const a = { latitude: 35.912, longitude: -81.88 }, b = { latitude: 35.915, longitude: -81.88 };
@@ -20,4 +20,14 @@ test("Only a Move supplies a new starting point for the next draft", () => {
   assert.deepEqual(legsOf([takeoff], here).end, here);
   assert.equal(legsOf([move(a), home, land], here).end, undefined);
   assert.deepEqual(legsOf([move(a), land]).end, a);
+});
+
+test("After returning home, estimates wait for a Position measured at or after arrival", () => {
+  const eventTime = "2026-12-30T12:00:00.000Z";
+  const done = { ...home, assetId: "Scout", execution: { state: "done", eventTime } };
+  const before = { ...here, time: Date.parse(eventTime) - 1 };
+  const arrival = { ...a, time: Date.parse(eventTime) };
+  assert.equal(routeFix("Scout", [done], before), undefined);
+  assert.equal(routeFix("Scout", [done], arrival), arrival);
+  assert.equal(routeFix("Mule", [done], before), before);
 });
