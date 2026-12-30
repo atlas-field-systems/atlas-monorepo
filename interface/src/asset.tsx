@@ -53,9 +53,14 @@ function SoFar({ asset }: { asset: Asset }) {
   const records = usePicture(p => p.tasks);
   const moved = useMemo(() => {
     if (!trail?.length || asset.description.type === "sensor") return;
-    const altitudes = trail.flatMap(f => f.altitude ?? []);
-    return { far: trail.slice(1).reduce((sum, f, i) => sum + metres(trail[i], f), 0), fast: Math.max(...trail.map(f => f.speed)), high: altitudes.length ? Math.max(...altitudes) : undefined };
-  }, [trail]);
+    let far = 0, fast = 0, high: number | undefined;
+    for (const [i, fix] of trail.entries()) {
+      if (i > 0) far += metres(trail[i - 1], fix);
+      fast = Math.max(fast, fix.speed);
+      if (fix.altitude !== undefined) high = Math.max(high ?? -Infinity, fix.altitude);
+    }
+    return { far, fast, high };
+  }, [trail, asset.description.type]);
   const ended = (end: "done" | "failed" | "cancelled") => {
     const count = records.filter(task => task.assetId === asset.id && task.execution.state === end).length;
     return count > 0 && `${count} ${end === "done" ? "finished" : end}`;

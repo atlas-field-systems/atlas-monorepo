@@ -619,6 +619,6 @@ export function fixAt(trail: Fix[], time: number) {
 }
 /** The closest fix, taking the latest pass where a road was driven more than once. */
 function nearest(trail: Fix[], point: Point) {
-  const closest = Math.min(...trail.map(f => metres(f, point)));
+  const closest = trail.reduce((least, f) => Math.min(least, metres(f, point)), Infinity);
   return trail.findLast(f => metres(f, point) <= closest + 6)!;
 }
