@@ -44,8 +44,11 @@ test("An open trail gains late fixes while the map and the other screens stay li
   await visible(tab(page, "Scout"), "84%");
   await map(page, "Scout");
   await reading(page, "Position", place(fixes(scout)[0].position));
+  await reading(page, "Speed", "Unknown");
+  await visible(page.locator(".detail-head"), "Motion unknown");
   for (const step of [1, 3, 2]) await scout.do("drive", step);
   await expect("Chrome received the late report", () => frames.find(f => f.lateReport)?.lateReport.measurement, fixes(scout)[2]);
+  await reading(page, "Speed", "29.5 m/s"); // From step 2 to 3, even though 2 arrived last.
   await inspectTrail(page, scout);
   await scout.do("drive", 4);
   await reading(page, "Position", place(fixes(scout)[4].position));
@@ -56,6 +59,8 @@ test("An open trail gains late fixes while the map and the other screens stay li
   await inspectTrail(late.page, scout);
   await browsers(field.desk, first, late);
   for (const screen of [first, late]) {
+    await reading(screen.page, "Speed", "33.7 m/s");
+    await visible(screen.page.locator(".detail-head"), "Moving");
     await screen.page.getByTitle("Open full screen").click();
     const trail = fixes(scout).map(m => m.position);
     const metres = trail.slice(1).reduce((sum, p, i) => sum + 111320 * Math.hypot(p.latitude - trail[i].latitude,
@@ -67,6 +72,9 @@ test("An open trail gains late fixes while the map and the other screens stay li
   await Promise.all([page.locator(".home-system a h2").click(), scout.do("drive", 5)]);
   await page.locator(".diagram .node").filter({ hasText: "Scout" }).click();
   await reading(page, "Position", place(fixes(scout)[5].position));
+  await scout.do("position"); // Report the same coordinates at a later time.
+  await reading(page, "Speed", "0.0 m/s");
+  await visible(page.locator(".detail-head"), "Stopped");
   await parity(field, scout);
   await field.restartCore();
   await parity(field, scout);

@@ -1,6 +1,6 @@
 // What one Asset did over the Run, one lane under another on the same time axis.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { desk, report, useMotion, useNow, usePicture, useTrails, type Asset, type Fix, type Sighting } from "./core";
+import { desk, report, useCurrentFix, useNow, usePicture, useTrails, type Asset, type Fix, type Sighting } from "./core";
 import { age, clock, meters, minute, speed, whole } from "./format";
 import { colors, sightingSymbol } from "./map/symbols";
 import { sampler, useHeights } from "./map/tiles";
@@ -84,10 +84,10 @@ function useGroundAlong(trail: Fix[] | undefined, from: number, now: number, wid
 
 function useLanes(asset: Asset, span: Span): Lane[] {
   const { trail, from, now, width } = span;
-  const fix = useMotion(m => m[asset.id]?.last);
+  const fix = useCurrentFix(asset.id);
   const charge = useCharge(asset, trail);
   const ground = useGroundAlong(trail, from, now, width);
-  const speeds = useMemo(() => (trail ?? []).slice(1).map(({ time, speed }) => ({ time, value: speed })), [trail]);
+  const speeds = useMemo(() => (trail ?? []).flatMap(({ time, speed }) => speed === undefined ? [] : [{ time, value: speed }]), [trail]);
   const heights = useMemo(() => (trail ?? []).flatMap(({ time, altitude }) => altitude === undefined ? [] : [{ time, value: altitude }]), [trail]);
   const topSpeed = useMemo(() => peak(speeds), [speeds]);
   const highest = useMemo(() => peak(heights), [heights]);

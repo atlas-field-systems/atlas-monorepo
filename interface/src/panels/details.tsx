@@ -1,7 +1,7 @@
 import { Crosshair, LocateFixed, Maximize2 } from "lucide-react";
 import { actionsFor, queueFor } from "../commands";
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import { desk, report, useAsset, useEvents, useMotion, useNow, usePicture, useTrails, type Asset, type Task } from "../core";
+import { desk, report, useAsset, useCurrentFix, useEvents, useNow, usePicture, useTrails, type Asset, type Task } from "../core";
 import { describe } from "../describe";
 import { age, clock, degrees, distance, meters, place, speed, whole } from "../format";
 import { areaOf, metres, type Point } from "../geo";
@@ -125,7 +125,7 @@ export function Readings({ asset, view, without = [] }: { asset: Asset; view: Ma
   const at = useUi(u => u.at);
   const then = useThen(asset);
   const trail = useTrails(t => t[asset.id]);
-  const fix = useMotion(m => m[asset.id]?.last);
+  const fix = useCurrentFix(asset.id);
   const tasks = usePicture(p => p.tasks);
   const gateway = usePicture(p => p.gateways.find(g => (g.assetIds as string[]).includes(asset.id)));
   const past = at !== undefined && trail?.length ? fixAt(trail, at) : undefined;
@@ -211,7 +211,7 @@ export function History({ asset }: { asset: Asset }) {
 
 function AssetDetails({ asset, view }: { asset: Asset; view: MapView }) {
   const tasks = usePicture(p => p.tasks);
-  const fix = useMotion(m => m[asset.id]?.last);
+  const fix = useCurrentFix(asset.id);
   const following = useUi(u => u.follow === asset.id);
   const state = doing(asset, tasks, fix);
   const item: Selected = { type: "asset", id: asset.id };
