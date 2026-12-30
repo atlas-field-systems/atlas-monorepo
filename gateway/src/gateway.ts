@@ -61,6 +61,17 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
     workWatches.set(assetId, client.watchAsset(assetId, () => deliver(assetId)));
   }
 
+  function restoreWork() {
+    // Core knows every registration, including replaced ones and those whose reply was lost.
+    for (const assetId of client.gateway(client.session.id)!.assetIds) {
+      if (!workWatches.has(assetId)) {
+        uncertain.add(assetId);
+        watchWork(assetId);
+      }
+      deliver(assetId);
+    }
+  }
+
   function remember(localId: string, assignment: Assignment, availableCommands: Declaration["availableCommands"]) {
     const buffer = reports(assignment.assetId);
     assets.set(localId, { assignment, availableCommands, buffer });
@@ -220,7 +231,7 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
         notify({ type: "availability", assetId, availableCommands, requestId: randomUUID() });
       }
     }
-    for (const assetId of workWatches.keys()) deliver(assetId);
+    restoreWork();
   });
 
   if (returning) {
@@ -230,12 +241,7 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
       remember(localId, assignment, client.asset(assetId)!.availability).resume();
     }
   }
-  // Core also knows the registrations that have lost their local mapping.
-  for (const assetId of client.gateway(client.session.id)!.assetIds) {
-    uncertain.add(assetId);
-    watchWork(assetId);
-    deliver(assetId);
-  }
+  restoreWork();
   persist();
 
   const gateway: Gateway = {
