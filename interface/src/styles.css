@@ -304,7 +304,17 @@ section:has(> .commands:last-child) + .history { border-top: 0; margin-top: 0; }
 .readings[data-then="true"] tr > :first-child { width: 94px; }
 .readings[data-then="true"] td { padding-right: 4px; }
 .readings thead button { font-weight: 650; }
-.task { display: grid; grid-template-columns: 18px auto 1fr auto; gap: 3px 9px; align-items: center; padding: 4px 12px 8px; animation: from-below .2s var(--ease); }
+.queue-head { display: flex; align-items: baseline; justify-content: space-between; padding-right: 12px; }
+.queue-head span, .task .still { animation: appear .2s .8s both; } /* An Asset in contact confirms sooner than this. */
+.queue { position: relative; }
+.queue[data-held="true"] { cursor: grabbing; }
+.task { position: relative; display: grid; grid-template-columns: 18px auto 1fr auto auto; gap: 3px 9px; align-items: center; padding: 4px 12px 8px; background: var(--panel); transition: background .12s; }
+.task > .end { grid-column: 5; }
+.task[data-movable="true"] { cursor: grab; user-select: none; }
+.task[data-held="true"] { cursor: inherit; z-index: 1; background: var(--on); box-shadow: 0 4px 16px #000a; }
+.grip { position: absolute; left: 0; top: 0; width: 12px; height: 26px; display: grid; place-items: center; color: var(--off); cursor: inherit; }
+.grip svg.lucide { width: 12px; height: 12px; stroke-width: 2.2; }
+.task:hover > .grip, .grip:focus-visible { color: var(--text); }
 .task i { width: 18px; height: 18px; display: grid; place-items: center; font: 650 11px/1 "Archivo Variable"; border: 1.5px dashed var(--key); }
 .task i[data-confirmed="true"] { background: var(--text); color: var(--sunk); border: 0; }
 .task > span:not([data-tone]) { color: var(--key); }

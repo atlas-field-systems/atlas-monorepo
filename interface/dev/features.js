@@ -23,4 +23,10 @@ if (!desk.picture().area) {
   const reply = await desk.request({ type: "selectArea", requestId: randomUUID(), outline: { west: -81.9, east: -81.88, south: 35.885, north: 35.9 } });
   if (reply.type !== "accepted") console.error("Offline area", reply);
 }
+// Drover gets a list of stops before it goes quiet. After that, its queue shows what a change looks like that no one has confirmed.
+const drover = await new Promise(resolve => desk.watchPicture(() => { const found = desk.picture().assets.find(a => a.name === "Drover"); if (found) resolve(found.id); }));
+for (const [latitude, longitude] of [roads.tableRock[70], [35.8868, -81.8702], [35.8905, -81.8648], [35.8846, -81.8569]]) {
+  const reply = await desk.request({ type: "command", requestId: randomUUID(), assetId: drover, action: { command: "move-to", position: { latitude, longitude } } });
+  if (reply.type !== "accepted") console.error("Drover", reply);
+}
 desk.close();

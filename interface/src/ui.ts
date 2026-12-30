@@ -43,6 +43,8 @@ type Ui = {
   /** What was open on the map screen when it was left. */
   left?: Pick<Ui, "selected" | "open">;
   draft?: Point & { assetId: string }; picking?: string; landing?: string;
+  /** The order someone is dragging an Asset's waiting Tasks into. */
+  order?: { assetId: string; ids: string[] };
   menu?: Point & { x: number; y: number }; palette: boolean;
   /** Choosing the offline area on the map, and the box dragged so far. */
   boxing: boolean; box?: Api["AreaOutline"];
@@ -66,7 +68,7 @@ const same = (a?: Selected, b?: Selected) => a?.id === b?.id && a?.type === b?.t
 const picked = (old: Selected | undefined, selected: Selected | undefined, open: boolean): Partial<Ui> => ({
   selected, menu: undefined,
   open: !!selected && open,
-  ...(!same(old, selected) && { at: undefined, draft: undefined, picking: undefined, landing: undefined, follow: undefined }),
+  ...(!same(old, selected) && { at: undefined, draft: undefined, picking: undefined, landing: undefined, order: undefined, follow: undefined }),
 });
 /** What changes when a screen opens. It keeps an open Asset, and the map screen comes back the way it was left. */
 function entering(screen: Screen, { screen: old, selected, open, left }: Ui, item?: Selected): Partial<Ui> {

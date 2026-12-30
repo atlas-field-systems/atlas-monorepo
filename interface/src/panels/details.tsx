@@ -19,6 +19,7 @@ import { useNames, useTaskNames } from "./activity";
 import { FeatureMark, shapeName, sizeOf } from "./features";
 import { Facts, Head, Mark, partOf } from "./list";
 import { ObservationTab } from "./observations";
+import { Queue } from "./queue";
 import { DeviceDetails, GatewayDetails, PluginDetails, SourceDetails } from "./system";
 
 function useOnline() { return usePicture(p => p.status === "live"); }
@@ -153,51 +154,6 @@ export function Readings({ asset, view, without = [] }: { asset: Asset; view: Ma
         ))}
       </tbody>
     </table>
-  );
-}
-
-function Steps({ job }: { job: Job }) {
-  const steps: [string, number?][] = [["Sent", job.sentAt], ["Queued", job.queuedAt], ["Started", job.startedAt]];
-  return (
-    <ol className="steps">
-      {steps.map(([name, time]) => <li key={name} data-done={time !== undefined}>{name}<time>{time !== undefined && clock(time)}</time></li>)}
-    </ol>
-  );
-}
-
-export function Queue({ asset }: { asset: Asset }) {
-  const events = useEvents();
-  const jobs = useMemo(() => jobsOf(events, asset.id), [events, asset.id]);
-  const tasks = usePicture(p => p.tasks);
-  const live = useOnline();
-  const fix = useMotion(m => m[asset.id]?.last);
-  const queue = asset.wantedQueue.map(id => tasks.find(t => t.id === id)).filter(t => t !== undefined);
-  const cancelling = tasks.filter(t => t.assetId === asset.id && t.execution.cancelRequested && !asset.wantedQueue.includes(t.id));
-  const trail = useTrails(t => t[asset.id]);
-  let from: Point | undefined = fix;
-  return (
-    <section>
-      <h3 {...shared("asset", asset.id, "Queue")}>Queue</h3>
-      {!queue.length && !cancelling.length && <p className="quiet-line">Empty</p>}
-      {[...queue, ...cancelling].map((task, i) => {
-        const { action, execution } = task;
-        const target = endOf(action, trail);
-        const gap = from && target ? metres(from, target) : undefined;
-        from = target ?? from;
-        const job = jobs.find(j => j.id === task.id);
-        return (
-          <div className="task" key={task.id} {...shared("task", task.id)}>
-            <i data-confirmed={asset.queue?.taskIds.includes(task.id)}>{i + 1}</i>
-            <b>{taskName(action)}</b>
-            <span>{gap !== undefined && distance(gap)}</span>
-            {execution.cancelRequested
-              ? <span className="end" data-tone="warn">Cancel requested</span>
-              : <button className="text-button" disabled={!live} onClick={() => ask({ type: "cancel", taskId: task.id })}>Cancel</button>}
-            {job && <Steps job={job} />}
-          </div>
-        );
-      })}
-    </section>
   );
 }
 

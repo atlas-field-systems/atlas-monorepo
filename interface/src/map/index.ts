@@ -13,6 +13,7 @@ import { endOf } from "../state";
 import { tracksOf } from "../tracks";
 import { easing, glide, still, takes } from "../moves";
 import { useUi, type Screen } from "../ui";
+import { orderOf } from "../work";
 import { basemap, nameLayers, roadLayers } from "./basemap";
 import { assetSymbol, colors, draw, everySymbol, featureColors, headingIcon, sightingSymbol, stopIcon, targetIcon, type Variant } from "./symbols";
 import { cameraOf, covered } from "./camera";
@@ -234,7 +235,7 @@ export async function openMap(container: HTMLElement) {
     return action && endOf(action, useTrails.getState()[asset.id]);
   };
   function route(asset: Asset, from: Point) {
-    const targets = asset.wantedQueue.map(id => destination(asset, id)).filter(p => p !== undefined);
+    const targets = orderOf(asset).map(id => destination(asset, id)).filter(p => p !== undefined);
     put("plan", ...(targets.length ? [lineOf([from, ...targets])] : []));
     const { draft } = useUi.getState();
     put("draft", ...(draft ? [lineOf([targets.at(-1) ?? from, draft])] : []));
@@ -281,9 +282,9 @@ export async function openMap(container: HTMLElement) {
     if (!asset) for (const id of ["tail", "plan", "draft"] as const) put(id);
 
     const marks: MapFeature<Properties>[] = [];
-    asset?.wantedQueue.forEach((id, i) => {
+    if (asset) orderOf(asset).forEach((id, i) => {
       const point = destination(asset, id);
-      const confirmed = asset.queue?.taskIds.includes(id) ?? false;
+      const confirmed = asset.queue?.taskIds[i] === id;
       if (point) marks.push({
         type: "Feature", id: "stop/" + id, geometry: { type: "Point", coordinates: at(point) },
         properties: { name: id, icon: stop(i + 1, confirmed) },
@@ -461,6 +462,7 @@ export async function openMap(container: HTMLElement) {
     }
     if (now.selected !== old.selected) lift();
     if (now.selected !== old.selected || now.at !== old.at || now.draft !== old.draft || now.picking !== old.picking || now.layers !== old.layers) selection();
+    if (now.order !== old.order) later();
     if (now.selected !== old.selected || now.seen !== old.seen) reports();
     if (now.boxing !== old.boxing || now.box !== old.box || now.layers !== old.layers) offline();
     if (now.boxing !== old.boxing) map.getCanvas().style.cursor = now.boxing ? "crosshair" : "";
