@@ -36,7 +36,7 @@ The middle column names a test in this folder. The last column lists existing te
 | 13. Installed Plugin restart | Installation is a CLI operation. | `core/test/docker/install.test.js`, `core/test/plugins.test.js` |
 | 14. Plugin control | [System](system.test.js) grants and removes control and checks real Plugin requests. | `core/test/plugins.test.js` checks feeds, identity and expiry. |
 | 15. Blank Admin password | Setup precedes the page. | `core/test/installer/core.test.js` |
-| 16. Confirm two pending Tasks | Work checks the queue and confirmation marks in both browsers. A shared client reorders work because there is no reorder control. | `core/test/browser/consumer.test.js`, `gateway/test/work.test.js` |
+| 16. Confirm two pending Tasks | Work drags a Task to the front in one browser and checks the wanted order, the last confirmed place and the confirmation marks in both. | `core/test/browser/consumer.test.js`, `gateway/test/work.test.js` |
 | 17. Native device format | The Fieldlink handles conversion before the page sees the reading. | `gateway/test/fleet.test.js`, `gateway/test/cli.test.js`, `core/test/version.test.js` |
 | 18. Plugin Job without Assets | System shows declared Jobs. The page has no Job editor or results screen. | `core/test/browser/consumer.test.js`, `core/test/plugins.test.js` |
 | 19. Late browser | Field compares both trails and keeps live changes visible during inspection. | `core/test/rover.test.js`, `interface/test/trail.test.js` |

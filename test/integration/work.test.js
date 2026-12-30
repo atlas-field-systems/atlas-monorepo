@@ -21,16 +21,25 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   for (const page of [a, b]) await queue(page, ["T1", "T2"], []);
   await scout.do("confirm");
   for (const page of [a, b]) await queue(page, ["T1", "T2"]);
-  // There is no reorder control yet. A third operator changes the order.
+  // One operator drags the second Task above the first. Both see the wanted order before the Asset confirms it.
   const wantedQueue = ["T2", "T1"];
-  const reply = await desk.request({ type: "reorder", requestId: "sort", assetId: scout.id, wantedQueue });
-  same("reorder", reply.type, "accepted");
+  const row = id => a.locator(`[data-shared="task/${id}"]`);
+  const from = await row("T2").boundingBox(), to = await row("T1").boundingBox();
+  await a.mouse.move(from.x + 90, from.y + 12);
+  await a.mouse.down();
+  await a.mouse.move(to.x + 90, to.y + 6, { steps: 8 });
+  await a.mouse.up();
   await order(scout, wantedQueue);
+  for (const page of [a, b]) {
+    await queue(page, wantedQueue, []);
+    await visible(page.locator(".queue-head"), "Awaiting Asset");
+    await visible(page.locator(".task"), "Still 2nd");
+  }
   await scout.do("confirm");
   await expect("confirmed order", () => desk.asset(scout.id).queue.taskIds, wantedQueue);
   for (const page of [a, b]) {
     await queue(page, wantedQueue);
-    await history(page).getByText(/queue reordered by Recorder/i).waitFor();
+    await history(page).getByText(/queue reordered by Linux PC/i).waitFor();
   }
 
   await button(a, "Pause").click();
