@@ -98,12 +98,19 @@ export async function ask(request: Unsent): Promise<Outcome> {
   if (reply?.type === "refused") useUi.getState().tell({ tone: "bad", text: "Core refused", detail: reply.reason });
   return reply;
 }
-/** The order an Asset's Tasks show in. While someone moves one, that is the order they would get. A running Task stays first. */
-export function orderOf({ id, wantedQueue, running }: Asset): string[] {
+export function isWaiting(id: string) {
+  const state = desk.task(id)!.execution.state;
+  return state === "pending" || state === "queued";
+}
+
+/** A drag changes only waiting places. A Task awaiting its outcome keeps its place. */
+export function orderOf({ id, wantedQueue }: Asset): string[] {
   const { order } = useUi.getState();
   if (order?.assetId !== id) return wantedQueue;
-  const waiting = wantedQueue.filter(task => task !== running?.taskId);
-  return [...running ? [running.taskId] : [], ...order.ids.filter(task => waiting.includes(task)), ...waiting.filter(task => !order.ids.includes(task))];
+  const waiting = wantedQueue.filter(isWaiting);
+  const moved = [...order.ids.filter(id => waiting.includes(id)), ...waiting.filter(id => !order.ids.includes(id))];
+  let next = 0;
+  return wantedQueue.map(id => isWaiting(id) ? moved[next++] : id);
 }
 export const confirmedQueue = (asset: Asset): string[] => asset.staleWork?.queues ? [] : asset.queue?.taskIds ?? [];
 export const appliedPause = (asset: Asset) =>

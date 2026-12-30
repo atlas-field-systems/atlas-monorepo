@@ -24,7 +24,7 @@ The Gateway connects with the [Atlas client library](api.md#client-library). It 
 | Registering Gateway to Core | Contact, reports, available Commands, confirmed queues, Task updates, applied settings, Observations and files for its own Assets. |
 | Gateway to Core about itself | Health, active Fieldlink, diagnostic descriptions and values, configurable settings and the result of each management request. |
 
-Visibility and delivery are separate. When Gateways A and B both see a Task for a rover registered through A, only A delivers it. A sends the current wanted queue, outstanding cancellations and requested settings when contact returns. Apply the [cancellation rule](core.md#cancellation) before handing work to the Fieldlink.
+Visibility and delivery are separate. When Gateways A and B both see a Task for a rover registered through A, only A delivers it. A sends the [current running and waiting Tasks](../../gateway/docs/gateway.md#how-work-reaches-the-rover), outstanding cancellations and requested settings when contact returns. Apply the [cancellation rule](core.md#cancellation) before handing work to the Fieldlink.
 
 ## Contact
 

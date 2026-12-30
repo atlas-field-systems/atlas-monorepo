@@ -409,6 +409,33 @@ test("A cancellation reaches Core after another operator or the rover got there 
   await parity(field, scout);
 });
 
+test("Scout receives waiting work and a cancellation while T1 awaits its outcome", async t => {
+  const field = await lab(t);
+  await field.startGateway();
+  const { page } = await field.open();
+  const scout = await field.asset("Scout");
+  await map(page, "Scout");
+  for (let i = 0; i < 3; i++) await button(page, "Return home").click();
+  await order(scout, ["T1", "T2", "T3"]);
+  await scout.do("confirm");
+  await scout.do("start");
+  await reading(page, "Task", "Return home T1");
+  await scout.do("omit");
+  await reading(page, "Task", "None");
+  await scout.receipt();
+  await scout.restart();
+  await order(scout, ["T2", "T3"]);
+  same("T1 stays wanted", field.desk.asset(scout.id).wantedQueue, ["T1", "T2", "T3"]);
+  same("T1 cannot move", await button(page, "Reorder Return home T1").count(), 0);
+  await drag(page, "T3", "T2");
+  await order(scout, ["T3", "T2"]);
+  await button(page.locator('[data-task="T1"]'), "Cancel").click();
+  await order(scout, ["T3", "T2"], ["T1"]);
+  await scout.do("cancel");
+  await queue(page, ["T3", "T2"]);
+  await parity(field, scout);
+});
+
 test("Unresolved work stays off both queues but remains on System through a restart", async t => {
   const field = await lab(t);
   const { desk } = field;

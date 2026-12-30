@@ -25,7 +25,7 @@ Both ends preserve [Atlas Protocol](../../protocol/README.md) meanings. Only the
 
 A new Command, Report or Setting normally passes through the Gateway unchanged. A Fieldlink may need to update its encoding. For native formats it converts altitude to [standard units](../../protocol/README.md#units-and-coordinates) before forwarding. Any device-specific adapter belongs in Asset software, outside Atlas.
 
-For example, the Gateway hands over the whole wanted Task queue. IP sends it in full. A radio might send only changes and rebuild the complete queue at the Asset end.
+For example, the Gateway hands over the complete [delivery order](gateway.md#how-work-reaches-the-rover). IP sends it in full. A radio might send only changes and rebuild the complete queue at the Asset end.
 
 In the other direction, the Asset sets its reporting rate. Its responsibility for delivery ends when its local Fieldlink accepts a report, even while disconnected. When contact returns, the Fieldlink forwards the newest reports first, fills earlier gaps and signals when it has caught up for each Asset. On receipt, the Gateway [takes over delivery to Core](gateway.md#when-the-connection-to-core-drops). The Asset's own log is separate from delivery storage.
 
@@ -88,7 +88,7 @@ The TypeScript SDK defines the information the Gateway and Fieldlink exchange fo
 | Direction | Complete information exchanged |
 | --- | --- |
 | Fieldlink to Gateway | Local ID, previous Run and Asset ID when known, contact verdict, name, fixed Asset description with limits, available Commands, actual queue and Task updates with their event times, applied settings, reports, Observations and files |
-| Gateway to Fieldlink | Active Run, assigned Asset ID and last Observation thread number, wanted queue with Task IDs, Commands and inputs, outstanding cancellations and requested settings |
+| Gateway to Fieldlink | Active Run, assigned Asset ID and last Observation thread number, delivery order with Task IDs, Commands and inputs, outstanding cancellations and requested settings |
 
 A Fieldlink reports health changes through `health`. The Gateway can `stop` and `start` the Fieldlink without closing its own Core connection.
 

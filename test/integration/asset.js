@@ -95,6 +95,10 @@ const actions = {
   start() { update(queue[0].id, "running"); },
   fail(reason) { update(queue.shift().id, "failed", now(), reason); report({ queue: { effectiveAt: now(), taskIds: queue.map(t => t.id) } }); },
   cancel() { for (const id of work.cancellations) update(id, "cancelled"); confirm(); },
+  omit() {
+    queue.shift();
+    report({ queue: { effectiveAt: now(), taskIds: queue.map(t => t.id) } });
+  },
   displace() {
     const [first, second] = queue;
     const end = Date.now();

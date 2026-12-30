@@ -1104,6 +1104,8 @@ export function openRun(
         return refuse("Include each Task in the queue once.");
       if (asset.running && wantedQueue[0] !== asset.running.taskId)
         return refuse("Keep the running Task first.");
+      if (asset.wantedQueue.some((id, i) => id !== wantedQueue[i] && !waiting(tasks.get(id)!)))
+        return refuse("Only waiting Tasks can be reordered.");
       append({ type: "reordered", source: "core", actor, assetId, wantedQueue, decidedAt: now() });
       asset.wantedQueue = [...wantedQueue];
       publish({ gateways: [], assets: [asset] });

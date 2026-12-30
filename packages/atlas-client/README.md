@@ -117,7 +117,7 @@ console.log(await desk.workHistory("A1"))
 
 Send false to resume. Both requests preserve the queue. Work history lists each accepted Task and each refused Command with Core's decision time and refusal reason. The client uses the live Interface's authorization for attributed HTTPS history.
 
-Gateways can inspect every Task without creator information. Read `gateway.delivery(assetId)` after connecting and on Asset changes for the ordered Tasks and requested Settings. It returns a current snapshot only for the live registering Gateway. The Gateway reconciles that snapshot with its Fieldlink when contact returns. Reading it never confirms delivery.
+Gateways can inspect every Task without creator information. Read `gateway.delivery(assetId)` after connecting and on Asset changes for the ordered Tasks and requested Settings. It returns a current snapshot only for the live registering Gateway. A Task last reported running can still be wanted after it leaves the confirmed queue. Unless it is the current running Task, `delivery` leaves it out of `tasks` and still includes any cancellation. The Gateway reconciles that snapshot with its Fieldlink when contact returns. Reading it never confirms delivery.
 
 On restart, supply the key in a normal Run or the saved `gatewayId` in an open Run and reuse the Asset IDs in the snapshot. While the old connection survives, `connect` waits and retries once per second. Pass an AbortSignal through the options to stop waiting. An unknown ID still fails.
 
@@ -141,7 +141,7 @@ await gateway.request({
 const { asset, tasks } = await desk.stateAt("A1", "2026-12-25T10:00:10.500Z")
 ```
 
-Read `queueDiffers` inside an Asset watch to compare the current orders after each update. An unreported queue has no confirmed IDs. All related Tasks are already readable when either watch fires. Keep the running ID first on reorder.
+Read `queueDiffers` inside an Asset watch to compare the current orders after each update. An unreported queue has no confirmed IDs. All related Tasks are already readable when either watch fires. Reorder only pending and queued Tasks. Keep every other ID in its current place in the wanted queue.
 
 Send another running update to change the reason. Report done, failed or cancelled for an Asset outcome. Failure requires a nonblank reason.
 

@@ -506,6 +506,10 @@ test("Only the owning Gateway can confirm membership and only pending members ad
   await north.request(confirm(["T1"], 16));
   assert.equal(north.task("T1").execution.eventTime, atSecond(14));
   assert.equal(north.task("T2").execution.state, "queued");
+  assert.deepEqual(
+    north.delivery("A1").tasks.map((task) => task.id),
+    ["T1", "T2", "T3"],
+  );
 });
 
 function execution(taskId, state, second, reason) {
@@ -1527,13 +1531,12 @@ for (const ids of [[], ["T2", "T3"]]) {
         }
         check(desk);
         check(north);
-        assert.deepEqual(
-          north.delivery("A1").tasks.map((task) => task.id),
-          wanted,
-        );
+        const delivery = (gateway) => gateway.delivery("A1").tasks.map((task) => task.id);
+        assert.deepEqual(delivery(north), second === 10 ? wanted : ids);
         await checkViews(desk, await open({ ...deskId, deviceId: "fresh" }), atSecond(14));
         check(await restart());
         const owner = await open({ ...northId, gatewayId: "G1" });
+        assert.deepEqual(delivery(owner), second === 10 ? wanted : ids);
         await owner.request(execution("T1", "done", 13));
         assert.equal(owner.task("T1").execution.state, "done");
         assert.deepEqual(owner.asset("A1").wantedQueue, ids);
@@ -1586,11 +1589,18 @@ test("Newest-first catch-up keeps the confirmed queue while T1 awaits its outcom
       check(desk);
       check(north);
       await checkViews(desk, await open({ ...deskId, deviceId: "fresh" }), atSecond(14));
+      assert.deepEqual(
+        north.delivery("A1").tasks.map((task) => task.id),
+        count === 3 ? ["T3"] : north.asset("A1").wantedQueue,
+      );
       const past = await desk.stateAt("A1", atSecond(14));
       const resumed = await restart();
       check(resumed);
       assert.deepEqual(await resumed.stateAt("A1", atSecond(14)), past);
       if (count === 3) {
+        assert.equal((await resumed.request(reorder(["T3", "T1"]))).type, "refused");
+        assert.deepEqual(resumed.asset("A1").wantedQueue, ["T1", "T3"]);
+      } else if (count === 2) {
         assert.equal((await resumed.request(reorder(["T3", "T1"]))).type, "accepted");
         const reordered = await restart();
         assert.deepEqual(reordered.asset("A1").wantedQueue, ["T3", "T1"]);

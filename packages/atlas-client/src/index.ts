@@ -824,7 +824,10 @@ async function open(
       const cancellations = outstandingCancellations(assetId);
       return {
         ...(cancellations.length && { cancellations }),
-        tasks: asset.wantedQueue.map((id) => tasks.get(id)!),
+        // A displaced Task can still be wanted while its outcome is unknown.
+        tasks: asset.wantedQueue
+          .map((id) => tasks.get(id)!)
+          .filter((task) => task.execution.state !== "running" || task.id === asset.running?.taskId),
         requestedSettings: asset.requestedSettings,
       };
     },
