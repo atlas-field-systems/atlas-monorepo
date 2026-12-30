@@ -1,4 +1,3 @@
-// Task outcomes come from Core’s picture. Activity supplies the earlier steps.
 import { useMemo } from "react";
 import { TransportError } from "@atlas-field-systems/client";
 import { desk, useEvents, usePicture, type Asset, type Event, type Task } from "./core";
@@ -106,5 +105,6 @@ export function orderOf({ id, wantedQueue, running }: Asset): string[] {
   const waiting = wantedQueue.filter(task => task !== running?.taskId);
   return [...running ? [running.taskId] : [], ...order.ids.filter(task => waiting.includes(task)), ...waiting.filter(task => !order.ids.includes(task))];
 }
+export const confirmedQueue = (asset: Asset): string[] => asset.staleWork?.queues ? [] : asset.queue?.taskIds ?? [];
 export const appliedPause = (asset: Asset) =>
   asset.reports.some(r => r.report === "setting" && r.setting === "pause" && r.value === true);

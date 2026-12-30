@@ -7,7 +7,7 @@ import { metres, type Point } from "../geo";
 import { shared, still } from "../moves";
 import { endOf, taskName } from "../state";
 import { useUi } from "../ui";
-import { ask, orderOf, useJobs, type Job } from "../work";
+import { ask, confirmedQueue, orderOf, useJobs, type Job } from "../work";
 
 function Steps({ job }: { job: Job }) {
   const steps: [string, number?][] = [["Sent", job.sentAt], ["Queued", job.queuedAt], ["Started", job.startedAt]];
@@ -101,7 +101,7 @@ export function Queue({ asset }: { asset: Asset }) {
   const fix = useMotion(m => m[asset.id]?.last);
   const trail = useTrails(t => t[asset.id]);
   const moving = useUi(u => u.order?.assetId === asset.id && u.order);
-  const wanted = orderOf(asset), confirmed: string[] = asset.queue?.taskIds ?? [];
+  const wanted = orderOf(asset), confirmed = confirmedQueue(asset);
   const waiting = wanted.filter(id => id !== asset.running?.taskId);
   const { held, list, lift, step } = useDragging(asset, waiting, live);
   const queue = wanted.map(id => tasks.find(t => t.id === id)).filter(t => t !== undefined);
@@ -111,8 +111,8 @@ export function Queue({ asset }: { asset: Asset }) {
     <section>
       <div className="queue-head">
         <h3 {...shared("asset", asset.id, "Queue")}>Queue</h3>
-        {asset.staleWork?.queues ? <span data-tone="warn">Stale</span>
-          : !moving && desk.queueDiffers(asset.id) && <span data-tone="warn">Awaiting Asset</span>}
+        {asset.staleWork?.queues && <span data-tone="warn">Stale</span>}
+        {!moving && desk.queueDiffers(asset.id) && <span data-tone="warn">Awaiting Asset</span>}
       </div>
       {!queue.length && !cancelling.length && <p className="quiet-line">Empty</p>}
       <div className="queue" data-held={!!held} {...list}>

@@ -14,7 +14,7 @@ import { idOf, landingOf, sensorName, size, spotOf, timeOf as seenAt, titleOf } 
 import type { SourceId } from "../system";
 import { useTracks } from "../tracks";
 import { useUi, type Selected } from "../ui";
-import { appliedPause, ask, assetOf, jobsOf, timeOf, type Job } from "../work";
+import { appliedPause, ask, assetOf, timeOf } from "../work";
 import { useNames, useTaskNames } from "./activity";
 import { DrawingDetails, FeatureDetails } from "./shapes";
 import { Facts, Head, Mark, partOf } from "./list";

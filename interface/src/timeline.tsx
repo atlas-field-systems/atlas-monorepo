@@ -80,12 +80,10 @@ export function SpanHead({ asset, span: { at, now, start, range, setRange }, chi
 
 export function Jobs({ span: { jobs, x, now }, top }: { span: Span; top: number }) {
   return jobs.map(job => {
-    const start = job.startedAt ?? job.endedAt;
-    if (start === undefined) return null;
-    const left = Math.max(0, x(start)), end = x(job.endedAt ?? now);
-    return end >= 0 && (
+    if (job.startedAt === undefined) return null;
+    const left = Math.max(0, x(job.startedAt)), end = x(job.endedAt ?? now);
+    return end > 0 && (
       <g key={job.id} className="job" data-end={job.end}>
-        <title>{taskName(job.action)} {job.id}{job.end && `, ${job.end} at ${clock(job.endedAt!)}`}</title>
         <rect x={left} width={Math.max(3, end - left)} y={top} height={17} />
         {end - left > 46 && <text x={left + 6} y={top + 12}>{taskName(job.action)} {job.id}</text>}
       </g>
