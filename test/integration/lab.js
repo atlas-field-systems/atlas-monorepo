@@ -160,16 +160,23 @@ export async function lab(t) {
   const viewers = [];
   async function open(index = 0) {
     const screen = screens[index];
-    const page = await browser.newPage({ permissions: ["local-network-access"], ignoreHTTPSErrors: true, reducedMotion: "reduce", deviceScaleFactor: 0.75, viewport: { width: 1280, height: 860 } });
-    page.setDefaultTimeout(patience);
-    page.on("pageerror", error => errors.push(error.message));
+    const context = await browser.newContext({ permissions: ["local-network-access"], ignoreHTTPSErrors: true, reducedMotion: "reduce", deviceScaleFactor: 0.75, viewport: { width: 1280, height: 860 } });
+    context.setDefaultTimeout(patience);
+    context.on("weberror", error => errors.push(error.error().message));
     // Serve only Vite's output. All API traffic goes to the real Core.
-    await page.route(screen.url + "/**", route => {
+    await context.route(screen.url + "/**", route => {
       const { pathname } = new URL(route.request().url());
       if (pathname === "/" || pathname.startsWith("/assets/"))
         return route.fulfill({ path: join("interface/dist", pathname === "/" ? "index.html" : pathname) });
       return route.continue();
     });
+    async function tab() {
+      const page = await context.newPage();
+      await page.goto(screen.url);
+      await page.getByText("Open Run, no sign-in").waitFor();
+      return page;
+    }
+    const page = await context.newPage();
     const frames = [];
     viewers.push({ frames, screen });
     page.on("websocket", socket => socket.on("framereceived", ({ payload }) => {
@@ -178,7 +185,7 @@ export async function lab(t) {
     }));
     await page.goto(screen.url);
     await page.getByText("Open Run, no sign-in").waitFor();
-    return { page, frames, down: () => screen.down(), up: () => screen.up(port),
+    return { page, frames, /** Another tab of the same browser. */ tab, down: () => screen.down(), up: () => screen.up(port),
       hold: () => screen.hold(), release: () => screen.release() };
   }
   return {

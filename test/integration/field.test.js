@@ -166,13 +166,18 @@ test("A drawing stays on its device until shared, and a measurement until the pa
   const measured = () => a.locator(".size-chip b").allTextContents();
   const changes = async () => (await desk.activity()).filter(e => e.type.startsWith("feature")).map(e => e.type);
 
-  await draw("Measure", [600, 300], [800, 300]);
+  await draw("Measure", [600, 300], [800, 300], [800, 360]);
   await expect("one measurement", async () => (await measured()).map(text => /^\d.* k?m$/.test(text)), [true]);
   await draw("Area", [600, 400], [800, 400], [800, 560], [600, 560]);
   await a.getByLabel("Name").fill("Camp");
   await a.getByLabel("Note").fill("Meeting place");
   await a.getByRole("radio", { name: "Green" }).click();
   await reading(a, "Seen by", "Only this device");
+  // The distance written along a stretch is no shape to open.
+  for (const x of [680, 690, 700, 710, 720]) {
+    await a.mouse.click(x, 300);
+    await expect("no details", () => a.locator('.slide[data-open="true"]').count(), 0);
+  }
 
   await a.reload();
   await tab(a, "Camp").click();
@@ -181,7 +186,49 @@ test("A drawing stays on its device until shared, and a measurement until the pa
   await expect("note kept", () => a.getByLabel("Note").inputValue(), "Meeting place");
   same("Core never heard of it", [desk.picture().features, await changes(), await names(b)], [undefined, [], []]);
 
+  // A second tab has the same drawing open. What one changes, the other goes on from.
+  const twin = await first.tab();
+  await twin.locator(".home-map a").click();
+  await tab(twin, "Camp").click();
+  const spot = async (page, number) => {
+    const { x, y } = await page.getByLabel("Vertex " + number, { exact: true }).boundingBox();
+    return [Math.round(x), Math.round(y)];
+  };
+  await expect("same view", () => spot(twin, 1), await spot(a, 1));
+  async function move(page, number, dx, dy) {
+    const { x, y, width, height } = await page.getByLabel("Vertex " + number, { exact: true }).boundingBox();
+    await page.mouse.move(x + width / 2, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + width / 2 + dx, y + height / 2 + dy, { steps: 6 });
+    await page.mouse.up();
+  }
+  await a.bringToFront();
+  await move(a, 1, -60, -40);
+  await expect("the twin follows", () => spot(twin, 1), await spot(a, 1));
+  await twin.bringToFront();
+  await move(twin, 3, 60, 40);
+  await expect("both corners stay", () => spot(a, 3), await spot(twin, 3));
+  same("first corner", await spot(a, 1), await spot(twin, 1));
+  await a.bringToFront();
+
+  // The answer to Share never comes.
+  first.hold();
   await button(a, "Share").click();
+  first.down();
+  await visible(a.getByRole("status"), "Camp may already be shared. Check the list before sharing again.");
+  first.up();
+  await a.locator('.bar[data-status="live"]').waitFor();
+  /** Reads the fields in the instant after the click, before Core can answer. */
+  const locked = (page, name) => page.evaluate(async name => {
+    [...document.querySelectorAll(".commands button")].find(button => button.textContent === name).click();
+    await null;
+    return [...document.querySelectorAll("input.title, .note-input, .colors button")].map(field => field.readOnly || field.disabled);
+  }, name);
+  const all = Array(8).fill(true);
+  await expect("Share ready", () => button(a, "Share").isEnabled(), true);
+  same("fields while sharing", await locked(a, "Share"), all);
+  await expect("the twin closes it", () => twin.locator('.slide[data-open="true"], .rl-drawing-handle').count(), 0);
+  await twin.close();
   await select(b, "Camp");
   await reading(b, "Note", "Meeting place");
   for (const page of [a, b]) await reading(page, "Seen by", "Everyone");
@@ -193,13 +240,8 @@ test("A drawing stays on its device until shared, and a measurement until the pa
   // The other operator changes it.
   await button(b, "Edit").click();
   await b.getByLabel("Name").fill("Base camp");
-  await b.getByLabel("Vertex 1", { exact: true }).waitFor();
-  const from = await b.getByLabel("Vertex 1", { exact: true }).boundingBox();
-  await b.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-  await b.mouse.down();
-  await b.mouse.move(from.x - 60, from.y - 40, { steps: 6 });
-  await b.mouse.up();
-  await button(b, "Save").click();
+  await move(b, 1, -60, -40);
+  same("fields while saving", await locked(b, "Save"), all);
   for (const page of [a, b]) await visible(page.locator(".detail-head"), "Base camp");
   await expect("recorded edit", () => desk.feature(camp.id).label, "Base camp");
   const corners = ({ geometry }) => geometry.coordinates[0].slice(0, -1);
