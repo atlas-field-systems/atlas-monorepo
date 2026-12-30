@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { queueFor } from "./commands";
-import { desk, useAsset, useMotion, usePicture } from "./core";
+import { desk, useAsset, useEvents, useMotion, usePicture } from "./core";
 import { degrees, distance, meters, place } from "./format";
 import { bearing, metres, type Point } from "./geo";
 import { legsOf, routeFix } from "./legs";
@@ -33,6 +33,7 @@ export function SendTask({ view }: { view: MapView }) {
   const draft = useUi(u => u.draft)!;
   const asset = useAsset(draft.assetId)!;
   const tasks = usePicture(p => p.tasks);
+  const events = useEvents();
   const live = usePicture(p => p.status === "live");
   const fix = useMotion(m => m[draft.assetId]?.last);
   const aircraft = asset.description.type === "quadcopter" || asset.description.type === "fixed-wing";
@@ -52,7 +53,7 @@ export function SendTask({ view }: { view: MapView }) {
 
   const { count, replace, note } = queueFor(asset, tasks);
   const queue = asset.wantedQueue.map(id => tasks.find(t => t.id === id)!);
-  const { legs, end: start } = legsOf(queue, routeFix(asset, tasks, fix));
+  const { legs, end: start } = legsOf(queue, routeFix(asset, tasks, fix, events));
   const fromStop = legs.some(leg => leg.to);
   const altitude = hasFlightHeight && typeof ground === "number" ? ground + Number(height) : undefined;
   const { maxAltitude } = asset.description.limits;

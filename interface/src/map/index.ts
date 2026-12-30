@@ -4,7 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { createViewport, type MapFeature } from "ridgeline-map";
 import { attachEntities } from "ridgeline-map/entities";
 import "ridgeline-map/style.css";
-import { desk, openTrail, report, useMotion, usePicture, useTrails, type Asset, type Fix, type Sighting } from "../core";
+import { desk, openTrail, report, useEvents, useMotion, usePicture, useTrails, type Asset, type Fix, type Sighting } from "../core";
 import { openReports, useReports, useSeen } from "../seen";
 import { clock, distance, speed, useZone } from "../format";
 import { between, metres, middleOf, point as pointOf, type Point } from "../geo";
@@ -230,7 +230,7 @@ export async function openMap(container: HTMLElement) {
         const { longitude, latitude } = position, step = 16 * half;
         if (reached?.id !== asset.id || Math.abs(reached.longitude - longitude) > step || Math.abs(reached.latitude - latitude) > step) reached = { ...position, id: asset.id };
         if (trail?.length) put("tail", lineOf([trail.at(-2) ?? position, reached]));
-        route(asset, routeFix(asset, tasks, to) && reached);
+        route(asset, routeFix(asset, tasks, to, useEvents.getState()) && reached);
       }
       if (follow === asset.id && (stirred || chasing) && !camera.moving() && !map.isZooming() && !map.isRotating()) chasing = camera.chase({ ...position, altitude: to.altitude });
     }
@@ -467,6 +467,7 @@ export async function openMap(container: HTMLElement) {
     const { selected } = useUi.getState();
     if (selected && now[selected.id] !== old[selected.id]) later();
   });
+  useEvents.subscribe(later);
   useSeen.subscribe(later);
   useSeen.subscribe(reports);
   useReports.subscribe(reports);

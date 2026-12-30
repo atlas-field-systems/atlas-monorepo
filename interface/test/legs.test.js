@@ -46,10 +46,29 @@ test("A Move can start and finish while the Return home outcome is still missing
 
   const eventTime = "2026-12-30T12:00:10.000Z";
   const fresh = { ...a, time: Date.parse(eventTime) };
+  const events = [{ type: "task", update: { ...running, state: "running" } }];
   for (const state of ["done", "failed", "cancelled"]) {
     const finished = { ...started, execution: { state, eventTime } };
-    assert.equal(routeFix(scout, [returning, finished], duringReturn), undefined, state);
-    assert.equal(routeFix(scout, [finished, returning], current), undefined, state);
-    assert.equal(routeFix(scout, [finished, returning], fresh), fresh, state);
+    assert.equal(routeFix(scout, [returning, finished], duringReturn, events), undefined, state);
+    assert.equal(routeFix(scout, [finished, returning], current, events), undefined, state);
+    assert.equal(routeFix(scout, [finished, returning], fresh, events), fresh, state);
   }
+});
+
+test("Cancelling a waiting Move leaves the last measured route intact", () => {
+  const scout = { id: "Scout" };
+  const returning = { ...home, assetId: scout.id, id: "T1", execution: { state: "running", eventTime: "2026-12-30T11:59:50.000Z" } };
+  const running = { taskId: "T2", eventTime: "2026-12-30T12:00:00.000Z" };
+  const started = { ...move(a), assetId: scout.id, id: running.taskId, execution: { state: "running", eventTime: running.eventTime } };
+  const fix = { ...a, time: Date.parse(running.eventTime) + 1000 };
+  const waiting = { ...move(b), assetId: scout.id, id: "T3", execution: { state: "cancelled", eventTime: "2026-12-30T12:00:10.000Z" } };
+  assert.equal(routeFix({ ...scout, running }, [returning, started, waiting], fix), fix);
+
+  const finished = { ...started, execution: { state: "done", eventTime: new Date(fix.time).toISOString() } };
+  const tasks = [returning, finished, waiting];
+  const cancelled = { type: "task", update: { taskId: waiting.id, ...waiting.execution } };
+  assert.equal(routeFix(scout, tasks, fix, []), undefined);
+  assert.equal(routeFix(scout, tasks, fix, [cancelled]), fix);
+  const unsent = { ...waiting, cancellation: { confirmedBy: "core" } };
+  assert.equal(routeFix(scout, [returning, finished, unsent], fix, []), fix);
 });

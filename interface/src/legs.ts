@@ -1,8 +1,21 @@
-import type { Asset, Fix, Task } from "./core";
+import type { Asset, Event, Fix, Task } from "./core";
 import type { Point } from "./geo";
 
+/** Until activity catches up, a failed or cancelled Task might have run. */
+function endedWhileWaiting(task: Task, events: Event[]) {
+  const confirmedBy = task.cancellation?.confirmedBy;
+  if (confirmedBy && confirmedBy !== task.assetId) return true;
+  let ended = false;
+  for (const event of events) {
+    if (event.type !== "task" || event.update.taskId !== task.id) continue;
+    if (event.update.state === "running") return false;
+    ended = true;
+  }
+  return ended;
+}
+
 /** A Position from before the return cannot locate the Asset at home. */
-export function routeFix({ id, running }: Asset, tasks: Task[], fix?: Fix) {
+export function routeFix({ id, running }: Asset, tasks: Task[], fix?: Fix, events: Event[] = []) {
   if (!fix) return;
   let awaitingOutcome = false;
   for (const task of tasks) {
@@ -11,10 +24,16 @@ export function routeFix({ id, running }: Asset, tasks: Task[], fix?: Fix) {
     if (state === "done" && Date.parse(eventTime) > fix.time) return;
     if (state === "running" && running?.taskId !== task.id) awaitingOutcome = true;
   }
-  // A later Task’s outcome replaces its start time, even if it failed or was cancelled.
-  if (awaitingOutcome && tasks.some(({ assetId, execution }) =>
-    assetId === id && execution.state !== "pending" && execution.state !== "queued" && Date.parse(execution.eventTime) > fix.time
-  )) return;
+  if (!awaitingOutcome) return fix;
+  if (running) return Date.parse(running.eventTime) <= fix.time ? fix : undefined;
+
+  // While the return outcome is missing, use the last Task that actually ran.
+  for (const task of tasks) {
+    if (task.assetId !== id) continue;
+    const { state, eventTime } = task.execution;
+    if (state === "pending" || state === "queued" || Date.parse(eventTime) <= fix.time) continue;
+    if (state === "running" || state === "done" || !endedWhileWaiting(task, events)) return;
+  }
   return fix;
 }
 

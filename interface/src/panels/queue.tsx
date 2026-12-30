@@ -1,7 +1,7 @@
 // The Tasks an Asset was given, in the order wanted. Dragging a waiting one changes the order.
 import { GripVertical } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { desk, useMotion, usePicture, type Asset } from "../core";
+import { desk, useEvents, useMotion, usePicture, type Asset } from "../core";
 import { clock, distance, ordinal } from "../format";
 import { metres } from "../geo";
 import { legsOf, routeFix } from "../legs";
@@ -106,6 +106,7 @@ function useDragging(asset: Asset, waiting: string[], live: boolean) {
 export function Queue({ asset }: { asset: Asset }) {
   const jobs = useJobs(asset.id);
   const tasks = usePicture(p => p.tasks);
+  const events = useEvents();
   const live = usePicture(p => p.status === "live");
   const fix = useMotion(m => m[asset.id]?.last);
   const moving = useUi(u => u.order?.assetId === asset.id && u.order);
@@ -114,7 +115,7 @@ export function Queue({ asset }: { asset: Asset }) {
   const { held, list, lift, step } = useDragging(asset, waiting, live);
   const queue = wanted.map(id => tasks.find(t => t.id === id)).filter(t => t !== undefined);
   const cancelling = tasks.filter(t => t.assetId === asset.id && t.execution.cancelRequested && !wanted.includes(t.id));
-  const { legs } = legsOf([...queue, ...cancelling], routeFix(asset, tasks, fix));
+  const { legs } = legsOf([...queue, ...cancelling], routeFix(asset, tasks, fix, events));
   return (
     <section>
       <div className="queue-head">
