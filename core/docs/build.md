@@ -1,6 +1,12 @@
 # Build
 
-The [Atlas overview](systems.md) describes the whole system. Give the building agent the complete plan for the current rehearsal.
+The [Atlas overview](systems.md) describes the whole system. The component blueprints record design decisions.
+
+## Planning work
+
+Start with a goal and a check that shows it works. For example, an operator who joins late should see Scout's current Position immediately. Open a second browser after Scout moves, inspect an earlier point on the trail and check that the live Position keeps updating. The [integration tests](../../test/integration/README.md) show which checks already exist.
+
+GitHub specs and sub-issues are optional. For a fresh rehearsal, follow the order below and keep the work on one integration branch.
 
 ## Rehearsals
 
@@ -26,7 +32,7 @@ Reserve the first version pin for the first real release at `0.0.1`.
 
 - Core uses TypeScript on Node. The shared TypeScript client library runs in browsers and Node. Keep it in [packages/atlas-client](../../packages/atlas-client/README.md).
 - Define API messages in JSON Schema (Draft 2020-12). Use `$ref` to reuse Protocol definitions in requests, replies, live records, history and Run logs. Generate TypeScript checks for Core and the client. Core computes shared state.
-- Exact message shapes live only in the JSON Schemas. Keep the [API](api.md) and [Protocol](../../protocol/README.md) in plain words. A ticket that adds a message gets its shape approved in review.
+- Exact message shapes live only in the JSON Schemas. Keep the [API](api.md) and [Protocol](../../protocol/README.md) in plain words. Get each new message shape approved in review.
 - Check JSON WebSocket messages and HTTPS replies against the API schemas, including [Run history](core.md#history) and Plugin Job results. Core checks each change against its log schema before writing it. Clients receive the resulting records through the [Atlas API](api.md#shared-state).
 - Build Gateway views from explicitly shared fields across the whole operation. Include every Gateway's Assets and Tasks. Omit operator identities and administrative information from snapshots, updates and replies.
 - Each [Run log](core.md#run-log) is one append-only file in Core's data folder, named by its start time, with one entry per line (JSON Lines).
@@ -40,12 +46,6 @@ Reserve the first version pin for the first real release at `0.0.1`.
 - The Atlas client library and the CLIs are public packages on npm.
 - Core and Interface images are public images on GitHub's container registry.
 - The Core CLI is the npm package `@atlas-field-systems/core-cli`, run as `atlas-core`. Core's image is `ghcr.io/atlas-field-systems/atlas-core`.
-
-## Specs and tickets
-
-Specs and tickets are GitHub Issues in this repository. Each ticket is a sub-issue of its spec. The docs stay the design record. Issues hold the build work.
-
-Write each ticket around behavior the current rehearsal can demonstrate. For example, a client submits a move. A test client in the Gateway role sends the Asset's queue and completion reports. A late client checks the outcome and history.
 
 ## First Core exercise
 
