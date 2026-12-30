@@ -204,6 +204,13 @@ function byEventTime(a: TimedChange, b: TimedChange) {
   return eventTime(a).localeCompare(eventTime(b));
 }
 
+function byWorkTime(a: WorkReport, b: WorkReport) {
+  const time = byEventTime(a, b);
+  if (time || a.type === b.type) return time;
+  // Let a queue clear an older head before a new Task starts in the same millisecond.
+  return a.type === "queue" ? -1 : 1;
+}
+
 // Rebuild the requested order and cancellation evidence known at this instant.
 // Then overlay Asset reports in event order, including outcomes predating a request.
 function reconcile(asset: Asset, changes: WorkChange[], at?: string) {
@@ -230,14 +237,20 @@ function reconcile(asset: Asset, changes: WorkChange[], at?: string) {
       case "confirmedUnsent":
         confirmUnsent(asset, tasks, change);
         break;
-      case "reordered":
-        asset.wantedQueue = [...change.wantedQueue];
+      case "reordered": {
+        // A late report can restore a Task the operator couldn't see at reorder time.
+        const included = new Set(change.wantedQueue);
+        let next = 0;
+        asset.wantedQueue = asset.wantedQueue.map((id) =>
+          included.has(id) ? change.wantedQueue[next++] : id,
+        );
         break;
+      }
       default:
         reports.push(change);
     }
   }
-  for (const report of reports.sort(byEventTime)) {
+  for (const report of reports.sort(byWorkTime)) {
     if (report.type === "task") {
       if (tasks.has(report.update.taskId)) applyTask(asset, tasks, report.update);
     } else {
@@ -247,7 +260,11 @@ function reconcile(asset: Asset, changes: WorkChange[], at?: string) {
       });
     }
   }
-  if (asset.running) asset.wantedQueue = ordered(asset, tasks, asset.wantedQueue);
+  if (asset.running) {
+    // Promote the current Task without dropping wanted Tasks awaiting an outcome.
+    const { taskId } = asset.running;
+    asset.wantedQueue = [taskId, ...asset.wantedQueue.filter((id) => id !== taskId)];
+  }
   return tasks;
 }
 
@@ -1191,6 +1208,8 @@ export function openRun(
         return refuse("Include each Task in the queue once.");
       if (asset.running && wantedQueue[0] !== asset.running.taskId)
         return refuse("Keep the running Task first.");
+      if (asset.wantedQueue.some((id, i) => id !== wantedQueue[i] && !waiting(tasks.get(id)!)))
+        return refuse("Only waiting Tasks can be reordered.");
       append({ type: "reordered", source: "core", actor, assetId, wantedQueue, decidedAt: now() });
       asset.wantedQueue = [...wantedQueue];
       publish({ gateways: [], assets: [asset] });

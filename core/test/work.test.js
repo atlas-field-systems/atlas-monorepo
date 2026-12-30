@@ -506,6 +506,10 @@ test("Only the owning Gateway can confirm membership and only pending members ad
   await north.request(confirm(["T1"], 16));
   assert.equal(north.task("T1").execution.eventTime, atSecond(14));
   assert.equal(north.task("T2").execution.state, "queued");
+  assert.deepEqual(
+    north.delivery("A1").tasks.map((task) => task.id),
+    ["T1", "T2", "T3"],
+  );
 });
 
 function execution(taskId, state, second, reason) {
@@ -1527,13 +1531,12 @@ for (const ids of [[], ["T2", "T3"]]) {
         }
         check(desk);
         check(north);
-        assert.deepEqual(
-          north.delivery("A1").tasks.map((task) => task.id),
-          wanted,
-        );
+        const delivery = (gateway) => gateway.delivery("A1").tasks.map((task) => task.id);
+        assert.deepEqual(delivery(north), second === 10 ? wanted : ids);
         await checkViews(desk, await open({ ...deskId, deviceId: "fresh" }), atSecond(14));
         check(await restart());
         const owner = await open({ ...northId, gatewayId: "G1" });
+        assert.deepEqual(delivery(owner), second === 10 ? wanted : ids);
         await owner.request(execution("T1", "done", 13));
         assert.equal(owner.task("T1").execution.state, "done");
         assert.deepEqual(owner.asset("A1").wantedQueue, ids);
@@ -1557,6 +1560,32 @@ for (const [action, request, wanted] of [
     assert.deepEqual(desk.asset("A1").wantedQueue, wanted);
     await checkViews(desk, await open(deskId), desk.task("T3").cancellation.requestedAt);
     assert.deepEqual((await restart()).asset("A1").wantedQueue, wanted);
+  });
+}
+
+for (const [start, late] of [[12, false], [12, true], [14, false], [14, true]]) {
+  test(`T2 starts at :${start}, T1 omission arrives ${late ? "after" : "before"} a reorder`, async (t) => {
+    const omission = confirm(["T2", "T3", "T4"], 12);
+    const { desk, north, restart, entries } = await reportWork(t, 4, [
+      execution("T1", "running", 10),
+      ...(late ? [] : [omission]),
+      confirm(["T2", "T3", "T4"], 15),
+      execution("T2", "running", start),
+    ]);
+    const wanted = late ? ["T2", "T4", "T3"] : ["T2", "T1", "T4", "T3"];
+    const moved = changed(north);
+    assert.equal((await desk.request(reorder(wanted))).type, "accepted");
+    await moved;
+    const reorderedAt = entries().at(-1).decidedAt;
+    if (late) await north.request(omission);
+    assert.deepEqual(north.asset("A1").wantedQueue, ["T2", "T1", "T4", "T3"]);
+    assert.deepEqual(await north.assetAt("A1", reorderedAt), north.asset("A1"));
+    assert.deepEqual(
+      north.delivery("A1").tasks.map((task) => task.id),
+      ["T2", "T4", "T3"],
+    );
+    await north.request(execution("T2", "done", 16));
+    assert.deepEqual((await restart()).asset("A1").wantedQueue, ["T1", "T4", "T3"]);
   });
 }
 
@@ -1586,11 +1615,18 @@ test("Newest-first catch-up keeps the confirmed queue while T1 awaits its outcom
       check(desk);
       check(north);
       await checkViews(desk, await open({ ...deskId, deviceId: "fresh" }), atSecond(14));
+      assert.deepEqual(
+        north.delivery("A1").tasks.map((task) => task.id),
+        count === 3 ? ["T3"] : north.asset("A1").wantedQueue,
+      );
       const past = await desk.stateAt("A1", atSecond(14));
       const resumed = await restart();
       check(resumed);
       assert.deepEqual(await resumed.stateAt("A1", atSecond(14)), past);
       if (count === 3) {
+        assert.equal((await resumed.request(reorder(["T3", "T1"]))).type, "refused");
+        assert.deepEqual(resumed.asset("A1").wantedQueue, ["T1", "T3"]);
+      } else if (count === 2) {
         assert.equal((await resumed.request(reorder(["T3", "T1"]))).type, "accepted");
         const reordered = await restart();
         assert.deepEqual(reordered.asset("A1").wantedQueue, ["T3", "T1"]);

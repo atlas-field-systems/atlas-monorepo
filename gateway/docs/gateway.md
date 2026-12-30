@@ -29,7 +29,7 @@ The Gateway never infers capabilities from the type or implements their behavior
 
 Core accepts Tasks for an offline rover. Pending work has no timeout. It remains valid until cancelled or the Run ends.
 
-For each Asset it registered, the Gateway reads Core's wanted queue from the shared client's cache. It can request several Task handoffs at once and rechecks the queue after each reply. When Core has recorded all handoffs for the current queue, the Gateway gives the Fieldlink the complete order, outstanding cancellations and requested settings together. Each Task includes its ID, Command and inputs.
+For each Asset it registered, the Gateway reads the [shared client's delivery order](../../packages/atlas-client/README.md#queue-work-and-request-pause). The current running Task comes first, followed by waiting Tasks in the requested order. The Gateway can request several Task handoffs at once and rechecks the queue after each reply. When Core has recorded all handoffs for the current queue, the Gateway gives the Fieldlink the complete order, outstanding cancellations and requested settings together. Each Task includes its ID, Command and inputs.
 
 Stopping never waits for new work, because a late stop can't be taken back. The Gateway sends a pause, or a cancellation of work the Asset may already have, as soon as it arrives. It goes with only the Tasks already sent. New Tasks and a resume follow once their handoffs are recorded. For example, an operator adds a Task and then pauses a moving Scout. Scout pauses at once and receives the new Task afterward. After a Gateway restart or a lost handoff reply, the Gateway first checks Core's work history to learn what the Asset may have.
 
@@ -51,7 +51,7 @@ If the rover first receives the Task and cancellation together, it confirms canc
 
 ## When a rover returns
 
-After registration and whenever contact returns, the Gateway sends the current wanted queue, outstanding cancellations and requested settings. It sends them even if nothing changed or the queue is empty. The rover refreshes its available Commands.
+After registration and whenever contact returns, the Gateway sends the current delivery order, outstanding cancellations and requested settings. It sends them even if nothing changed or the queue is empty. The rover refreshes its available Commands.
 
 The rover decides what to do with work in progress when it loses contact. Core marks its last known state stale and waits for confirmation. The Gateway infers no Task outcome from silence.
 
