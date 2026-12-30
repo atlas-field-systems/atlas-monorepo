@@ -2,7 +2,14 @@ import { activeRun } from "./active.js";
 import { regionFor, terrainRegion, validGeometry, type HeightAt } from "./regions.js";
 import { createHash, randomUUID } from "node:crypto";
 import { access } from "./access.js";
-import { writeFileSync, appendFileSync, mkdirSync, renameSync, readFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -248,6 +255,29 @@ function markStale(asset: Asset, tasks: Map<string, Task>) {
   } else delete asset.staleWork;
 }
 
+function finishArchive(data: string, run: string) {
+  const folder = join(data, "archives", run);
+  mkdirSync(folder, { recursive: true });
+  const uploads = join(data, "uploads");
+  if (existsSync(uploads)) renameSync(uploads, join(folder, "uploads"));
+  const log = run + ".jsonl";
+  renameSync(join(data, log), join(folder, log));
+}
+
+function parseEntry(line: string) {
+  const entry: unknown = JSON.parse(line);
+  if (!isEntry(entry)) throw Error("Invalid Run entry");
+  return entry;
+}
+
+function resumeRun(data: string) {
+  const run = activeRun(data);
+  if (!run) return;
+  const lines = readFileSync(join(data, run + ".jsonl"), "utf8").trimEnd().split("\n");
+  if (parseEntry(lines.at(-1)!).type !== "ended") return { run, lines };
+  finishArchive(data, run);
+}
+
 export function openRun(
   data: string,
   mode: Api["RunMode"],
@@ -259,8 +289,8 @@ export function openRun(
 ) {
   const now = () => clock().toISOString();
   const startedAt = now();
-  const active = activeRun(data);
-  const run = active ?? startedAt;
+  const active = resumeRun(data);
+  const run = active?.run ?? startedAt;
   const path = join(data, run + ".jsonl");
   const uploads = join(data, "uploads");
   mkdirSync(uploads, { recursive: true });
@@ -545,9 +575,8 @@ export function openRun(
       history.get(entry.source)!.changes.push(entry);
   }
   if (active) {
-    for (const line of readFileSync(path, "utf8").trimEnd().split("\n")) {
-      const entry: unknown = JSON.parse(line);
-      if (!isEntry(entry)) throw Error("Invalid Run entry");
+    for (const line of active.lines) {
+      const entry = parseEntry(line);
       if (entry.type === "started" && (entry.mode ?? "open") !== mode) {
         db.close();
         throw Error("End the active Run before changing modes");
@@ -1402,14 +1431,11 @@ export function openRun(
     inspectRun,
     archive(actor: Api["Ended"]["actor"], stop: boolean) {
       terrain.abort();
-      const folder = join(data, "archives", run);
-      mkdirSync(folder, { recursive: true });
       if (area)
         db.prepare("INSERT OR REPLACE INTO operatingArea VALUES (1, ?)").run(JSON.stringify(area));
       interruptManagement("Run ended");
       append({ type: "ended", source: "core", actor, decidedAt: now(), stop });
-      renameSync(uploads, join(folder, "uploads"));
-      renameSync(path, join(folder, run + ".jsonl"));
+      finishArchive(data, run);
       db.close();
     },
     recordDispatch(gatewayId: string, records: Records) {
