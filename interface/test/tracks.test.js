@@ -47,7 +47,7 @@ test("Direction updates keep a Track at its last known position", () => {
   assert.deepEqual(tracksOf([fix, bearing(3600)])[0].from, [fix]);
 });
 
-test("Only fixes inside the bearing count when choosing the newest match", () => {
+test("A bearing follows the newest matching Track and cannot revive another one", () => {
   const at = (source, seconds, latitude, longitude) => sighting(source, seconds, { ...point(2), position: { latitude, longitude } });
   const first = at("A1", 0, -35, 145);
   const second = at("A2", 10, -34.995, 145);
@@ -58,6 +58,13 @@ test("Only fixes inside the bearing count when choosing the newest match", () =>
   };
   const tracks = tracksOf([first, second, outside, bearing]);
   assert.deepEqual(tracks.map(t => t.from), [[first, outside], [second, bearing]]);
+
+  const shorter = {
+    ...sighting("A4", 3600, { form: "bearing" }),
+    region: { outline: { coordinates: [[[145, -35.01], [145.001, -34.999], [144.999, -34.999], [145, -35.01]]] } },
+  };
+  const later = tracksOf([first, second, outside, shorter], { "A4.1": [bearing, shorter] });
+  assert.deepEqual(later.map(t => t.from), [[first, outside], [second]]);
 });
 
 test("An exact point and a range error rounded to zero both give finite Track positions", () => {
