@@ -1,0 +1,35 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { workspace } from "./browser.js";
+
+test("Move uses the selected destination's ground even if the first height arrives last", async t => {
+  const first = Promise.withResolvers();
+  const { north, page, openPage } = await workspace(t, async ({ longitude }) => longitude === 145 ? first.promise : 450);
+  const description = { type: "quadcopter", commands: ["move-to"], reports: ["position"], settings: [], limits: {} };
+  await north.request({ type: "register", requestId: "register", asset: { name: "Scout", description, availableCommands: ["move-to"] } });
+  const measurement = { report: "position", measuredAt: new Date().toISOString(), position: { latitude: -35, longitude: 144, altitude: 500 } };
+  await north.request({ type: "report", requestId: "p", reportId: "fix", assetId: "A1", measurement });
+  const pending = page.waitForRequest("**/maps/height?*");
+  await openPage(`
+    import { createRoot } from "react-dom/client";
+    import { SendTask } from "./send";
+    import { useUi } from "./ui";
+    import { desk } from "./core";
+    document.querySelector(".boot").style.width = "300px";
+    const map = { project: () => ({ x: 100, y: 100 }), getContainer: () => document.body, on() {}, off() {} };
+    const view = { map, covered: () => ({ right: 0, bottom: 0 }) };
+    const pick = longitude => useUi.setState({ draft: { assetId: "A1", latitude: -35, longitude } });
+    pick(145);
+    function Editor() { return useUi(u => u.draft) && <SendTask view={view} />; }
+    createRoot(document.querySelector(".boot")).render(<Editor />);
+    window.atlas = { pick, desk };
+  `);
+  const request = await pending;
+  await page.evaluate(() => atlas.pick(146));
+  await page.getByText("550 m").waitFor();
+  first.resolve(200);
+  await (await request.response()).finished();
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.waitForFunction(() => atlas.desk.task("T1"));
+  assert.deepEqual(await page.evaluate(() => atlas.desk.task("T1").action.position), { latitude: -35, longitude: 146, altitude: 550 });
+});

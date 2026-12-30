@@ -206,3 +206,15 @@ test("failed updates and stored executions require a nonblank reason", () => {
     assert.equal(atlas.isPluginJobExecution(execution), !!reason.trim());
   }
 });
+
+test("a bearing gives elevation and its margin together", () => {
+  const [, flat] = read("examples/locations.json");
+  const uncertainty = { bearingError: 4, elevationError: 3 };
+  for (const elevation of [-90, -12, 0, 90])
+    assert(atlas.isLocation({ ...flat, elevation, uncertainty }));
+  for (const invalid of [
+    { elevation: -12 }, { uncertainty },
+    { elevation: 91, uncertainty }, { elevation: -91, uncertainty },
+    { elevation: 0, uncertainty: { ...uncertainty, elevationError: -1 } },
+  ]) assert(!atlas.isLocation({ ...flat, ...invalid }));
+});

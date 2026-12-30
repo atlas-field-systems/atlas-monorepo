@@ -22,6 +22,18 @@ const trail = await desk.trail(rover.id)
 
 Call `stop()` to remove that watch and `desk.close()` to disconnect. See the [Node exercise](../../core/test/rover.test.js) for registration, reports and matching replies.
 
+## Follow the whole picture
+
+`watchPicture` calls you once with the current picture ready, then once after each complete update or replacement snapshot. This includes new Assets, reconnects and the first picture of a new Run. Read the picture inside the callback. Use `watchStatus` separately for loss of contact.
+
+```ts
+const stop = desk.watchPicture(() => {
+  draw(desk.picture())
+})
+```
+
+Call `stop()` when the page closes.
+
 ## Inspect a late report
 
 ```ts
@@ -311,7 +323,7 @@ The watch follows replacements of the current sighting. The HTTPS read returns a
 
 After reconnecting, a Gateway can request `{ type: "resumeAsset", requestId: "resume", assetId: "A1" }` for its own Asset. The accepted reply includes the Asset ID and highest thread number Core has seen. See the [Core contract](../../core/README.md#follow-observation-threads).
 
-Terrain can shorten a bearing after the full wedge arrives. Replace the outline for that source, thread and observed time when the updated sighting reaches `watchObservation` (current) or `watchLateReport` (earlier). The measurement and receipt time stay the same.
+After the full wedge arrives, terrain can shorten it or, when the sighting includes elevation and its margin, narrow it to the ground the sensor could see. Replace the outline for that source, thread and observed time when the updated sighting reaches `watchObservation` (current) or `watchLateReport` (earlier). The measurement and receipt time stay the same.
 
 ## Shared map features
 

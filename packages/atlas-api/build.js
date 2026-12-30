@@ -112,7 +112,7 @@ await writeFile(
   "dist/index.d.ts",
   types +
     '\nexport const version: Api["Version"];\n' +
-    "export function invalidRequest(input: unknown): string;\n" +
+    "export function invalidRequest(input: unknown, forOperator?: boolean): string;\n" +
     names
       .map((n) => "export function is" + n + '(value:unknown): value is Api["' + n + '"];')
       .join("\n"),

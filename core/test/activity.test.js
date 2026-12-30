@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
 import { connect } from "@atlas-field-systems/client";
 import { fixture } from "./fixture.js";
 import { capture } from "./capture.js";
@@ -33,6 +34,18 @@ test("Service clocks follow Core restart and Run rollover independently", async 
   const after = (await next.request(service)).status;
   assert.equal(after.uptimeMs, 8000);
   assert.equal(after.runDurationMs, 5000);
+});
+
+test("Load follows the last few seconds, not the time since Core started", async (t) => {
+  const { url } = await fixture(t).start();
+  const client = await connect(url, desk);
+  t.after(client.close);
+  const load = async () => (await client.request(service)).status.load;
+  const busyUntil = performance.now() + 1500;
+  while (performance.now() < busyUntil);
+  assert.ok((await load()) > 0.5);
+  await delay(5200);
+  assert.ok((await load()) < 0.1);
 });
 
 test("Late work and applied settings sort by event time inside stable acceptance ranges", async (t) => {

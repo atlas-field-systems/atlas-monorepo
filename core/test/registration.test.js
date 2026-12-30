@@ -27,7 +27,7 @@ test("Only a Gateway can register Scout and only its registering Gateway can rep
   assert.deepEqual(await desk.request(registration), {
     type: "refused",
     requestId: registration.requestId,
-    reason: "Gateway required",
+    reason: "Only a Gateway can send this request.",
   });
   assert.deepEqual(desk.picture().assets, []);
 
@@ -48,7 +48,7 @@ test("Only a Gateway can register Scout and only its registering Gateway can rep
   assert.deepEqual(await desk.request(report), {
     type: "refused",
     requestId: report.requestId,
-    reason: "Gateway required",
+    reason: "Only a Gateway can send this request.",
   });
 
   const south = await connect(url, { kind: "gateway", name: "South" });

@@ -4,15 +4,17 @@ Watch the field, direct Assets and explore on one continuous map. With Core runn
 
 ## Joining a Run in progress
 
-1. Open Atlas and sign in. A rover is already partway around its course. The map shows its latest Position and the rest of the field.
-2. Select the rover on the map or in **Assets**. The sidebar opens its details. The map highlights the rover and draws its trail from the start of the Run, including the stretch you missed.
+1. Open Atlas, sign in and open the map. A rover is already partway around its course. The map shows its latest Position and the rest of the field.
+2. Select the rover in **Assets**. Its details slide over the list, in the same space. The map highlights the rover and draws its trail from the start of the Run, including the stretch you missed.
 3. Pick a point on the trail. Inspect the rover's state and the Task it was running at that instant. The whole map stays live, including the rover.
 4. Pull the rover panel out and select a drone. The sidebar now follows the drone while the rover panel keeps updating. Selecting either Asset leaves the map where you put it. Choose **Follow** to keep a moving Asset centered.
-5. Right-click a destination, choose **Move here**, review the height and confirm. The new Task appears as pending in the wanted queue. Another operator can open the activity entry to see who sent it and where the drone is going.
+5. With the drone selected, right-click a destination, choose **Move here**, review the height and confirm. The new Task appears as pending in the wanted queue. Another operator can open the activity entry to see who sent it and where the drone is going.
 
 ## The workspace
 
-A narrow icon strip opens one sidebar beside the map. Use [Anduril Lattice](https://www.anduril.com/news/anduril-s-lattice-showcased-in-u-s-central-command-s-desert-guardian-1-0) as a visual reference for compact dark panels, dense information and restrained color.
+Atlas opens on a home screen with the live map, the state of the System and every Asset. The map, the System and each Asset open from there as full screens. The System screen is a live diagram of Core and everything connected to it. An Asset's screen gives about a quarter to a map that follows it and the rest to its Commands, readings, Tasks and history over the Run. Going from one screen to another, everything both of them show slides to its new place.
+
+On the map screen, a narrow icon strip opens one sidebar on the left. It has a menu for Assets, Observations, Tracks, Geo features, Activity and the map's layers. Opening something in a menu slides it over the list. Clicking something on the map opens its details over the menu that is showing. Every local time follows the time zone at the middle of the map, with UTC beside the clock. Use [Anduril Lattice](https://www.anduril.com/news/anduril-s-lattice-showcased-in-u-s-central-command-s-desert-guardian-1-0) as a visual reference for compact dark panels, dense information and restrained color.
 
 The workspace owns one active selection. Every sidebar panel can be pulled out, moved, resized, floated or docked to a screen edge. Each feature decides whether multiple copies make sense. Two Assets lists can have different filters. Settings needs one panel.
 
@@ -33,15 +35,15 @@ Local presentation preferences change how values appear while preserving [Protoc
 - Airborne Assets appear at their reported altitude above sea level. Lines to the ground are optional.
 - Use **MIL-STD-2525D/E** symbols. Use an Asset’s `sidc` when supplied, otherwise its type. Use Observation `kind` for sightings. Respect reported affiliation, defaulting to friendly for Assets and unknown for Observations.
 - For each Asset, independently toggle camera coverage on the terrain and numbered destinations connected in queue order. Planned stops look distinct from the trail of reported Positions.
-- [Tracks](../../core/docs/core.md#tracks) appear alongside Observations once fusion is built. Select a Track to see the Observations behind it and how it changed.
-- Operators configure how the Interface fades or filters older sightings based on observed time. They stay in the shared picture. Filters also let you hide finished work. Files appear in a list.
+- One symbol stands for each [Track](../../core/docs/core.md#tracks). The Observations behind it show when you select the Track, one of them or the Asset that made them. Observations without a Track show on their own.
+- Operators hide Observations or show only those seen between two times. Older sightings never fade, and they stay in the shared picture. Filters also let you hide finished work. Files appear in a list.
 - Search by coordinates in the first build. Place names need a later Core service.
 
 ### Finding actions
 
 Press **Ctrl+K** or **Cmd+K** to find Assets or locations, open panels and run actions. Each built-in feature supplies its panels, map content and responses to selection. It defines each action once. Menus, shortcuts and the command palette use the same availability rules and behavior.
 
-Right-click always offers general map tools, even with an Asset selected. Selection adds relevant actions. The exact menu items are still open.
+Right-click always offers general map tools, even with an Asset selected. Selection adds relevant actions. With nothing selected, only the general tools show. The exact menu items are still open.
 
 | Selection | Map actions |
 | --- | --- |

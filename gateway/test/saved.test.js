@@ -74,6 +74,7 @@ test("A killed Gateway recovers acknowledged reports and handed work before Scou
   const next = await start();
   await next.wait(r => r.event === "confirmed" && r.reportId === progress.reportId);
   await asset(a => !a.catchingUp && a.running?.reason);
+  assert.equal(desk.asset("A1").contact.status, "no");
   assert.equal(desk.task(id).execution.cancelRequested, true);
   assert.deepEqual((await desk.trail("A1")).points.map(p => p.measurement),
     rover.log.filter(r => r.measurement).map(r => r.measurement));
@@ -261,7 +262,7 @@ test("Scout moves North to South and back without taking old work along", async 
 });
 
 test("Malformed reports are receipted but never saved during a Core outage", async t => {
-  const { start, instance, file, dir, trust, stopCore, restartCore, openDesk } = await saved(t);
+  const { start, spawn, instance, file, dir, trust, stopCore, restartCore, openDesk } = await saved(t);
   const north = await start();
   const other = join(dir, "other");
   issue(trust, other, "other");
@@ -297,8 +298,15 @@ test("Malformed reports are receipted but never saved during a Core outage", asy
   await north.closed;
   await restartCore();
   const desk = await openDesk("west");
-  const back = await start();
-  const arrivals = [await back.wait("forwarded"), await back.wait("forwarded")];
-  assert.deepEqual(arrivals.map(r => r.reportId).sort(), ["one", "two"]);
+  // Saved reports can reach Core before the Fieldlink starts listening.
+  const back = spawn();
+  const arrivals = [];
+  let listening = false;
+  await back.wait(({ event, reportId }) => {
+    if (event === "forwarded") arrivals.push(reportId);
+    if (event === "listening") listening = true;
+    return listening && arrivals.length >= 2;
+  });
+  assert.deepEqual(arrivals.sort(), ["one", "two"]);
   for (const id of ["A1", "A2"]) assert.deepEqual((await desk.trail(id)).points.map(p => p.measurement), [measurement]);
 });

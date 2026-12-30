@@ -1,0 +1,118 @@
+import test from "node:test";
+import { readdirSync } from "node:fs";
+import { lab, expect, same } from "./lab.js";
+import { browsers, button, fixes, map, order, parity, place, queue, reading, visible } from "./parity.js";
+
+test("One running Task through separate and simultaneous link losses and restarts", async t => {
+  const field = await lab(t);
+  const { desk } = field;
+  await field.startGateway();
+  const screen = await field.open();
+  const { page } = screen;
+  const scout = await field.asset("Scout");
+  const id = scout.id;
+  await scout.do("drive", 0);
+  await map(page, "Scout");
+  await scout.do("availability", ["move-to"]);
+  await expect("unavailable hint", () => button(page, "Return home").getAttribute("data-off"), "true");
+  const lost = () => reading(page, "Contact", "Lost");
+  const connected = () => reading(page, "Contact", "Via North");
+  const send = () => button(page, "Return home").click();
+  await scout.receipt();
+  await scout.do("disconnect");
+  await lost();
+  await send();
+  await queue(page, ["T1"], []);
+  await scout.do("availability", ["move-to", "return-home"]);
+  await scout.do("reconnect");
+  await order(scout, ["T1"]);
+  await expect("availability refreshed", () => desk.asset(id).availability, ["move-to", "return-home"]);
+  await scout.do("confirm");
+  await queue(page, ["T1"]);
+  await scout.do("start");
+  async function running() {
+    await connected();
+    await reading(page, "Task", "Return home T1");
+    await reading(page, "Position", place(fixes(scout).at(-1).position));
+    same("registration", scout.id, id);
+    await order(scout, ["T1"]);
+    await parity(field, scout);
+    await browsers(desk, screen);
+  }
+  await running();
+  await scout.receipt();
+  await scout.do("disconnect");
+  await lost();
+  await scout.do("drive", 1);
+  await send();
+  await queue(page, ["T1", "T2"], ["T1"]);
+  await button(page, "Cancel").last().click();
+  await expect("Gateway stopped T2 before handoff", () => desk.task("T2")?.cancellation?.confirmedBy, "G1");
+  await scout.do("reconnect");
+  await running();
+
+  const buffered = () => expect("report saved on Gateway disk", () => readdirSync(field.instance).some(f => f.startsWith("report-")), true);
+  field.disconnect();
+  await lost();
+  await scout.do("drive", 2);
+  await buffered();
+  await send();
+  await queue(page, ["T1", "T3"], ["T1"]);
+  await button(page, "Cancel").last().click();
+  await expect("Core stopped T3 before dispatch", () => desk.task("T3")?.cancellation?.confirmedBy, "core");
+  field.reconnect();
+  await running();
+
+  await scout.restart();
+  await order(scout, ["T1"]);
+  await scout.do("battery", 61);
+  await reading(page, "Battery", "61%");
+  await running();
+  await field.stopGateway();
+  await lost();
+  await scout.do("drive", 3);
+  await field.startGateway();
+  await running();
+  await page.reload();
+  await page.locator(".bar").waitFor();
+  await page.locator(".tab").filter({ hasText: "Scout" }).click();
+  await running();
+
+  field.disconnect();
+  await lost();
+  await scout.do("drive", 4);
+  await buffered();
+  // A file on disk precedes the IP receipt. Cutting the radio in between
+  // legitimately delivers the same Position twice when the Asset retries.
+  await scout.receipt();
+  await scout.do("disconnect");
+  screen.down();
+  await page.getByText(/Core lost/).waitFor();
+  await scout.do("drive", 5);
+  await scout.do("drive", 6);
+  await field.restartCore();
+  same("unfinished work stays stale", desk.asset(id).staleWork, { queues: true, taskIds: ["T1"] });
+  screen.up();
+  await page.locator('.bar[data-status="live"]').waitFor();
+  await lost();
+  field.reconnect();
+  await expect("Gateway backlog reached Core", () => desk.asset(id).reports.find(r => r.report === "position"), fixes(scout)[4]);
+  await scout.do("reconnect");
+  await running();
+  const arrivals = field.log.filter(e => e.frame?.measurement?.report === "position");
+  same("Fieldlink caught up newest first", arrivals.slice(-2).map(e => e.frame.measurement), fixes(scout).slice(-2).reverse());
+  await field.restartCore(async () => {
+    await page.getByText(/Core lost/).waitFor();
+    await scout.do("drive", 7);
+    await buffered();
+  });
+  await running();
+  await button(page, "Cancel").click();
+  await order(scout, ["T1"], ["T1"]);
+  await visible(page.locator(".task"), "Cancel requested");
+  await scout.do("cancel");
+  await queue(page, []);
+  await expect("rover confirmed", () => desk.task("T1").cancellation.confirmedBy, id);
+  await parity(field, scout);
+  same("only T1 ever crossed the link", [...new Set(scout.record.flatMap(e => e.work?.tasks.map(t => t.id) ?? []))], ["T1"]);
+});

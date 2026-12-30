@@ -317,7 +317,7 @@ test("Authenticated observation updates, HTTPS history and replay agree with att
   for (const client of [admin, observer])
     assert.equal((await client.request(report(first))).type, "refused");
   const live = [];
-  for (const [i, location] of locations.entries()) {
+  for (const [i, location] of locations.slice(0, 5).entries()) {
     const measurement = { ...first, location, thread: i + 1 };
     const position = {
       report: "position",
@@ -655,3 +655,156 @@ test("A range across the North Pole closes both rings and leaves the connection 
   for (const ring of rings) assert.deepEqual(ring.at(-1), ring[0]);
   assert.equal((await north.request(report({ ...first, thread: 13 }))).type, "accepted");
 });
+
+test("The report API requires both elevation and margin on the bearing form", async (t) => {
+  const { north } = await setup(t);
+  const flat = locations[1];
+  const angled = locations[5];
+  for (const location of [
+    { ...flat, elevation: 0 },
+    { ...flat, uncertainty: angled.uncertainty },
+    { ...angled, elevation: -91 },
+    { ...angled, elevation: 91 },
+    { ...angled, uncertainty: { bearingError: 4, elevationError: -1 } },
+    { ...locations[2], elevation: 1 },
+  ])
+    await assert.rejects(north.request(report({ ...first, location })), ValidationError);
+  for (const elevation of [-90, 0, 90]) {
+    const measurement = { ...first, location: { ...angled, elevation } };
+    assert.equal((await north.request(report(measurement))).type, "accepted");
+    assert.deepEqual(north.observation("A1", 12).measurement, measurement);
+  }
+});
+
+const downhill = {
+  ...locations[5],
+  maxRange: 100,
+  elevation: -30,
+  uncertainty: { bearingError: 1, elevationError: 15 },
+};
+const wedge = [
+  [0, 0],
+  [52, 100],
+  [51, 100],
+  [50, 100],
+  [0, 0],
+];
+const slope = (_, distance) => 60 - distance / 10;
+test("Looking downhill gives the full wedge first, then just the ground inside the cone", async (t) => {
+  const gate = Promise.withResolvers();
+  const { north, desk } = await setup(t, async ({ longitude, latitude }) => {
+    await gate.promise;
+    return slope(...polar([longitude, latitude]));
+  });
+  const location = downhill;
+  const updates = [];
+  const refined = Promise.withResolvers();
+  desk.watchObservation("A1", 12, (s) => {
+    updates.push(s);
+    if (updates.length === 2) refined.resolve(s);
+  });
+  await north.request(report({ ...first, location }));
+  assert.deepEqual(
+    north.observation("A1", 12).region.outline.coordinates[0].map(polar).slice(1, -1),
+    [
+      [52, 100],
+      [51, 100],
+      [50, 100],
+    ],
+  );
+  gate.resolve();
+  const sighting = await refined.promise;
+  assert.equal(sighting.receivedAt, updates[0].receivedAt);
+  assert.deepEqual(sighting.measurement, updates[0].measurement);
+});
+
+function ridge(angle, distance) {
+  if (!distance) return 60;
+  if (angle === 52) return 60 - distance; // Below the cone.
+  if (distance === 10) return 60;
+  if (distance === 20) return 70; // Blocks everything below a slope of -1/2.
+  return angle === 51 && distance >= 60 ? 60 : 20;
+}
+
+for (const [name, terrain, sensor, elevation, expected] of [
+  // 20 m below the camera and descending 1 m per 10 m, the ground meets
+  // -45° at 22.2 m and reaches 100 m line-of-sight range at 95.5 m.
+  [
+    "downhill",
+    slope,
+    "camera",
+    -30,
+    [
+      [52, 96],
+      [51, 96],
+      [50, 96],
+      [50, 22],
+      [51, 22],
+      [52, 22],
+      [52, 96],
+    ],
+  ],
+  [
+    "partly over a ridge",
+    ridge,
+    "camera",
+    -30,
+    [
+      [51, 75],
+      [50, 20],
+      [50, 15],
+      [51, 15],
+      [51, 75],
+    ],
+  ],
+  [
+    "one clear bearing",
+    (a, d) => ridge(a === 50 ? 52 : a, d),
+    "camera",
+    -30,
+    [
+      [51, 75],
+      [51, 15],
+      [51, 75],
+      [51, 75],
+    ],
+  ],
+  ["sky", slope, "camera", 45, wedge],
+  ["missing terrain", (a, d) => (d === 40 ? undefined : slope(a, d)), "camera", -30, wedge],
+  ...["rf", "acoustic", "other"].map((sensor) => [sensor, slope, sensor, -30, wedge]),
+]) {
+  test(`The recorded ground outline survives late arrival, joining and restart: ${name}`, async (t) => {
+    const { north, desk, open, f } = await setup(t, async ({ longitude, latitude }) =>
+      terrain(...polar([longitude, latitude])),
+    );
+    const measurement = { ...first, sensor, location: { ...downhill, elevation } };
+    const latest = { ...measurement, observedAt: examples[1].observedAt };
+    const live = [];
+    const late = [];
+    desk.watchObservation("A1", 12, (s) => live.push(s));
+    desk.watchLateReport("A1", (s) => late.push(s));
+    for (const sighting of [latest, measurement])
+      assert.equal((await north.request(report(sighting))).type, "accepted");
+    await desk.request({ type: "service", requestId: "sync" });
+    for (const changes of [live, late]) {
+      assert.deepEqual(changes[0].region.outline.coordinates[0].map(polar), wedge);
+      assert.deepEqual(changes.at(-1).region.outline.coordinates[0].map(polar), expected);
+      assert.equal(changes.length, expected === wedge ? 1 : 2);
+    }
+    const { assetId, ...earlier } = late.at(-1);
+    assert.equal(assetId, "A1");
+    assert.deepEqual(earlier.measurement, measurement);
+    assert.deepEqual(live.at(-1).measurement, latest);
+    assert.deepEqual(earlier.region, live.at(-1).region);
+    async function check(client) {
+      assert.deepEqual(client.observation("A1", 12), live.at(-1));
+      assert.deepEqual(await client.sightings("A1", 12), [earlier, live.at(-1)]);
+    }
+    const identity = { kind: "interface", name: "Fresh", deviceId: "east" };
+    const fresh = await open(identity);
+    await check(desk);
+    await check(fresh);
+    for (const client of [north, desk, fresh]) client.close();
+    await check(await open(identity, (await f.restart({ heightAt: async () => 80 })).url));
+  });
+}

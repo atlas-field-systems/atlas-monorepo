@@ -326,11 +326,16 @@ export async function startCore(options: Options) {
   }
   if (state.area?.status === "downloading") prepare(state.area.outline);
   const boot = Date.parse(state.startedAt);
-  const initialLoad = performance.eventLoopUtilization();
+  // One sample a second. The oldest kept is up to five seconds back.
+  const samples = [performance.eventLoopUtilization()];
+  const sampling = setInterval(() => {
+    if (samples.push(performance.eventLoopUtilization()) > 5) samples.shift();
+  }, 1000);
   let closing: Promise<void> | undefined;
   async function shutdown(archived: boolean) {
     download?.abort();
     const closed = Promise.all([once(sockets, "close"), once(server, "close")]);
+    clearInterval(sampling);
     sockets.close();
     for (const socket of sockets.clients) socket.terminate();
     server.close();
@@ -414,8 +419,9 @@ export async function startCore(options: Options) {
           actor.role !== "admin" ||
           (state.auth && !state.auth.active(actor.id))
         )
-          reply = refuse("Admin required");
-        else if (!isSetMapProviders(input)) reply = refuse("Invalid provider selection");
+          reply = refuse("Only an Admin can do this.");
+        else if (!isSetMapProviders(input))
+          reply = refuse("Choose a map provider and a terrain provider from the list.");
         else {
           const providers = maps.select(input.selection);
           state.providersSelected(actor, providers);
@@ -447,7 +453,11 @@ export async function startCore(options: Options) {
       if (!actor || peer.readyState !== WebSocket.OPEN) return res.writeHead(401).end();
       const reply = isReplaceJobResults(input)
         ? state.replaceJobResults(actor, resultsPath[2], input)
-        : { type: "refused", requestId: input.requestId, reason: "Invalid Job results" };
+        : {
+            type: "refused",
+            requestId: input.requestId,
+            reason: "Check the Job results before sending them again.",
+          };
       if (!isJobResultsReply(reply)) return res.writeHead(500).end();
       return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(reply));
     }
@@ -786,7 +796,7 @@ export async function startCore(options: Options) {
               uptimeMs: now - boot,
               runDurationMs: now - Date.parse(state.run),
               connected: state.connected(),
-              load: performance.eventLoopUtilization(initialLoad).utilization,
+              load: performance.eventLoopUtilization(samples[0]).utilization,
               usedBytes: (disk.blocks - disk.bfree) * disk.bsize,
               totalBytes: disk.blocks * disk.bsize,
             },
@@ -795,12 +805,20 @@ export async function startCore(options: Options) {
         if (input.type === "disconnectDevice") {
           const { requestId, deviceId } = input;
           if (session.kind !== "interface" || session.role !== "admin")
-            return send(socket, { type: "refused", requestId, reason: "Admin required" });
+            return send(socket, {
+              type: "refused",
+              requestId,
+              reason: "Only an Admin can do this.",
+            });
           const peers = [...ready].filter(
             ([, user]) => user.kind === "interface" && user.id === deviceId,
           );
           if (state.auth ? !state.auth.disconnect(deviceId) : !peers.length)
-            return send(socket, { type: "refused", requestId, reason: "Unknown device" });
+            return send(socket, {
+              type: "refused",
+              requestId,
+              reason: "That device is no longer connected.",
+            });
           for (const [peer] of peers) detach(peer, session);
           send(socket, { type: "accepted", requestId });
           for (const [peer] of peers) peer.close(4001, "Disconnected by Admin");
@@ -811,7 +829,7 @@ export async function startCore(options: Options) {
             return send(socket, {
               type: "refused",
               requestId: input.requestId,
-              reason: "Signed-in Admin required",
+              reason: "Sign in as an Admin to manage keys.",
             });
           const reply = state.auth.keys(input, state.revoked);
           if (input.type === "revokeKey" && reply.type === "accepted") {
@@ -834,7 +852,10 @@ export async function startCore(options: Options) {
             return send(socket, {
               type: "refused",
               requestId,
-              reason: "Signed-in account and appropriate role required",
+              reason:
+                input.type === "changePassword"
+                  ? "Sign in to change your password."
+                  : "Sign in as an Admin to manage accounts.",
             });
           const reason = state.auth.change(session, input);
           if (reason) return send(socket, { type: "refused", requestId, reason });
@@ -849,12 +870,15 @@ export async function startCore(options: Options) {
         }
         const { requestId } = input;
         if (session.kind !== "interface" || session.role !== "admin")
-          return send(socket, { type: "refused", requestId, reason: "Admin required" });
+          return send(socket, { type: "refused", requestId, reason: "Only an Admin can do this." });
         if (input.run !== state.run)
-          return send(socket, { type: "refused", requestId, reason: "Run no longer active" });
+          return send(socket, { type: "refused", requestId, reason: "That Run has ended." });
         endRun(session, false, () => send(socket, { type: "accepted", requestId }));
       } else if (isRequestId(input?.requestId)) {
-        const reason = invalidRequest(input);
+        const reason = invalidRequest(
+          input,
+          session.kind === "interface" || input.type === "command",
+        );
         if (input.type === "command" && isTargetAsset(input.assetId)) {
           const action = attemptedAction(input.action);
           if (action)

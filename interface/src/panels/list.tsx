@@ -1,0 +1,74 @@
+// The parts every menu shares. A title with a search bar, and tabs that say something about each thing.
+import { ChevronLeft, Search } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { symbolUrl } from "../map/symbols";
+import { shared } from "../moves";
+import { menuNames, menuOn, useUi, type Selected } from "../ui";
+
+export function useSearch() {
+  const [text, setText] = useState("");
+  const wanted = text.trim().toLowerCase();
+  return { text, setText, matches: (...words: (string | undefined)[]) => words.join(" ").toLowerCase().includes(wanted) };
+}
+
+export function PanelHead({ name, search, children }: { name: string; search: ReturnType<typeof useSearch>; children?: ReactNode }) {
+  return (
+    <>
+      <header className="panel-head"><h2 {...shared("title", name)}>{name}</h2></header>
+      <label className="search">
+        <Search />
+        <input type="search" aria-label={"Search " + name} placeholder="Search" value={search.text} onChange={e => search.setText(e.target.value)} />
+      </label>
+      {children}
+    </>
+  );
+}
+
+/** `part` names it, so it can slide to where the next screen shows it. */
+export type Info = { text?: string; tone?: "bad" | "warn"; part?: string };
+export const partOf = ({ type, id }: Selected, part?: string) => part ? shared(type, id, part) : {};
+export const Mark = ({ item, sidc }: { item: Selected; sidc: string }) => <img {...partOf(item, "mark")} src={symbolUrl(sidc)} alt="" />;
+
+/** One thing in a menu. What it is and how fresh it is, its name, then what it is doing. */
+export function Tab({ item, mark, kind, fresh, name, info, end, onNear }: {
+  onNear?: () => void; item: Selected; mark: ReactNode; kind: string; fresh?: string; name: string; info: (Info | undefined | false)[]; end?: Info;
+}) {
+  const selected = useUi(u => u.selected?.type === item.type && u.selected.id === item.id);
+  return (
+    <button className="tab" {...partOf(item, "box")} aria-pressed={selected} onPointerEnter={onNear} onClick={() => useUi.getState().select(item)}>
+      <span className="tab-top">{mark}<span {...partOf(item, "kind")}>{kind}</span><span className="end" {...partOf(item, "age")}>{fresh}</span></span>
+      <b className="cap" {...partOf(item, "name")}>{name}</b>
+      <span className="tab-info">
+        {info.map(part => part && part.text && <span key={part.text} data-tone={part.tone} {...partOf(item, part.part)}>{part.text}</span>)}
+        {end?.text && <span className="end" data-tone={end.tone} {...partOf(item, end.part)}>{end.text}</span>}
+      </span>
+    </button>
+  );
+}
+
+export function Facts({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <table className="readings"><tbody>
+      {rows.filter(([, value]) => value).map(([key, value]) => <tr key={key}><th scope="row">{key}</th><td colSpan={2}>{value}</td></tr>)}
+    </tbody></table>
+  );
+}
+
+export function Head({ item, mark, name, state, kind, tools }: { item: Selected; mark: ReactNode; name: string; state: ReactNode; kind: string; tools?: ReactNode }) {
+  const menu = useUi(menuOn);
+  return (
+    <>
+      <header className="panel-head">
+        <button className="back" onClick={() => useUi.setState({ open: false, ...(menu !== "system" && { panel: menu }) })}><ChevronLeft />{menu && menuNames[menu]}</button>
+        {tools}
+      </header>
+      <div className="detail-head">
+        {mark}
+        <div>
+          <h2 className="cap" {...partOf(item, "name")}>{name}</h2>
+          <p>{typeof state === "string" ? <span>{state}</span> : state}<span {...partOf(item, "kind")}>{kind}</span></p>
+        </div>
+      </div>
+    </>
+  );
+}

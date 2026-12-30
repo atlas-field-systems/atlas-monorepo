@@ -8,6 +8,8 @@ export async function inspect() {
     name: "Browser",
   });
   const initial = desk.asset("A1");
+  window.pictures = [];
+  desk.watchPicture(() => window.pictures.push(desk.picture()));
   const late = Promise.withResolvers();
   const changed = Promise.withResolvers();
   desk.watchLateReport("A1", late.resolve);
@@ -112,7 +114,11 @@ export async function inspect() {
             }
           });
         });
-      const { asset, tasks } = await desk.stateAt("A1", "2026-12-25T10:01:00.000Z");
+      // Heartbeats advance the fixture clock while Chrome starts.
+      const loss = (await desk.activity()).findLast(
+        (event) => event.type === "contact" && event.source === "A1" && event.status === "no",
+      );
+      const { asset, tasks } = await desk.stateAt("A1", loss.receivedAt);
       return { live: desk.asset("A1"), historical: asset, tasks };
     },
     async replace() {

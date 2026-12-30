@@ -27,3 +27,16 @@ gateway.fieldlink.settings;
 const queued: Task["execution"]["state"] = "queued";
 // @ts-expect-error Plugin Jobs never queue.
 const invalid: PluginJob["execution"]["state"] = queued;
+
+const bearing = {
+  form: "bearing", origin: { latitude: 0, longitude: 0 },
+  bearing: 51, maxRange: 500, uncertainty: { bearingError: 4 },
+} as const;
+const uncertainty = { bearingError: 4, elevationError: 3 };
+type Location = Observation["location"];
+const flat: Location = bearing;
+const angled: Location = { ...bearing, elevation: -12, uncertainty };
+// @ts-expect-error Elevation needs a margin.
+const angleOnly: Location = { ...bearing, elevation: -12 };
+// @ts-expect-error The margin needs an elevation.
+const marginOnly: Location = { ...bearing, uncertainty };
