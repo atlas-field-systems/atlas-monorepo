@@ -2,6 +2,7 @@
 import { report, type Asset, type Fix, type Task } from "./core";
 import { commandName, distance } from "./format";
 import { metres, type Point } from "./geo";
+import { confirmedQueue } from "./work";
 
 export type Doing = { text: string; tone?: "bad" | "warn" };
 
@@ -23,7 +24,10 @@ export function doing(asset: Asset, tasks: Task[], fix?: Fix): Doing {
     if (action.command === "move-to" && fix) return { text: distance(metres(fix, action.position)) + " to go" };
     return { text: { "move-to": "Moving", takeoff: "Taking off", "return-home": "Returning", land: "Landing" }[action.command] };
   }
-  if (asset.wantedQueue.length) return { text: "Task sent" };
+  if (asset.wantedQueue.length) {
+    const queued = confirmedQueue(asset);
+    return { text: asset.wantedQueue.every(id => queued.includes(id)) ? "Task queued" : "Task pending" };
+  }
   if (asset.description.type === "sensor") return { text: "Watching" };
   return { text: fix && fix.speed > 0.3 ? "Moving" : "Stopped" };
 }

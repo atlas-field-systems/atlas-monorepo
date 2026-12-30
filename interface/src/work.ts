@@ -5,7 +5,7 @@ import { useUi } from "./ui";
 
 export type Action = Task["action"];
 export type Job = {
-  id: string; action: Action; sentAt?: number;
+  id: string; action: Action; acceptedAt: number; handedOffAt?: number;
   queuedAt?: number; startedAt?: number; endedAt?: number; end?: "done" | "failed" | "cancelled"; reason?: string;
 };
 
@@ -27,7 +27,8 @@ export function jobsOf(events: Event[], assetId: string, tasks: Task[]) {
   for (const task of tasks) {
     if (task.assetId !== assetId) continue;
     const { id, action, execution } = task;
-    const job: Job = { id, action };
+    const acceptedAt = Date.parse("attribution" in task ? task.attribution.createdAt : task.createdAt);
+    const job: Job = { id, action, acceptedAt };
     const { state } = execution;
     if (state === "done" || state === "failed" || state === "cancelled") {
       job.end = state;
@@ -38,9 +39,11 @@ export function jobsOf(events: Event[], assetId: string, tasks: Task[]) {
   }
   for (const event of events) {
     if (assetOf(event) !== assetId) continue;
-    if (event.type === "taskRequested") {
-      const job = jobs.get(event.task.id);
-      if (job) job.sentAt = timeOf(event);
+    if (event.type === "handedOff") {
+      // The Gateway records handoff before sending. Only Asset reports establish the next steps.
+      const job = jobs.get(event.taskId);
+      const at = timeOf(event);
+      if (job) job.handedOffAt = Math.min(job.handedOffAt ?? at, at);
     } else if (event.type === "queue") {
       const at = timeOf(event);
       for (const id of event.queue.taskIds) {

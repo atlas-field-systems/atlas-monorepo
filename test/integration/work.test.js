@@ -255,7 +255,7 @@ test("Each outage opens exactly its own events", async t => {
   await order(scout, ["T1"]);
   await scout.do("confirm");
   await expect("queue at Core", () => desk.asset(scout.id).queue?.taskIds, ["T1"]);
-  await line("Return home T1 sent").waitFor();
+  await line("Return home T1 requested").waitFor();
   // The read before the outage fails. Then a start arrives that is older than what that read was about.
   const search = page.getByLabel("Search Activity");
   await search.fill("Scout");

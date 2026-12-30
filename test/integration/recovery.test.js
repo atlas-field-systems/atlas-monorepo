@@ -18,23 +18,29 @@ test("One running Task through separate and simultaneous link losses and restart
   const lost = () => reading(page, "Contact", "Lost");
   const connected = () => reading(page, "Contact", "Via North");
   const send = () => button(page, "Return home").click();
+  const steps = (taskId, completed) => expect(taskId + " completed steps", () =>
+    page.locator(`[data-task="${taskId}"] .steps li[data-done="true"]`).evaluateAll(items => items.map(item => item.firstChild.textContent)), completed);
   await scout.receipt();
   await scout.do("disconnect");
   await lost();
   await visible(page.locator(".detail-head"), "No contact");
   await send();
   await queue(page, ["T1"], []);
+  await steps("T1", ["Accepted"]);
   await scout.do("availability", ["move-to", "return-home"]);
   await scout.do("reconnect");
   await order(scout, ["T1"]);
+  await steps("T1", ["Handoff"]);
   await expect("availability refreshed", () => desk.asset(id).availability, ["move-to", "return-home"]);
   await scout.do("confirm");
   await queue(page, ["T1"]);
+  await steps("T1", ["Handoff", "Queued"]);
   await scout.do("start");
   async function running() {
     await connected();
     await queue(page, ["T1"]);
     await reading(page, "Task", "Return home T1");
+    await steps("T1", ["Handoff", "Queued", "Started"]);
     await reading(page, "Position", place(fixes(scout).at(-1).position));
     same("registration", scout.id, id);
     await order(scout, ["T1"]);
@@ -61,6 +67,7 @@ test("One running Task through separate and simultaneous link losses and restart
   await buffered();
   await send();
   await queue(page, ["T1", "T3"], []);
+  await steps("T3", ["Accepted"]);
   await button(page, "Cancel").last().click();
   await expect("Core stopped T3 before dispatch", () => desk.task("T3")?.cancellation?.confirmedBy, "core");
   field.reconnect();
