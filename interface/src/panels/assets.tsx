@@ -1,5 +1,5 @@
 import { openTrail, report, useCurrentFix, useNow, usePicture, type Asset } from "../core";
-import { age, meters, speed } from "../format";
+import { meters, reportAge, speed } from "../format";
 import { assetSymbol } from "../map/symbols";
 import type { Selected } from "../ui";
 import { battery, doing, typeName } from "../state";
@@ -16,7 +16,7 @@ export function AssetTab({ asset, search }: { asset: Asset; search?: ReturnType<
   const item: Selected = { type: "asset", id: asset.id };
   return (
     <Tab item={item} mark={<Mark item={item} sidc={assetSymbol(asset).sidc} />}
-      kind={typeName[asset.description.type] + " " + asset.id} fresh={position && age(now - Date.parse(position.measuredAt))} name={asset.name}
+      kind={typeName[asset.description.type] + " " + asset.id} fresh={position && reportAge(now, position.measuredAt)} name={asset.name}
       info={[{ ...state, part: "state" }, reached && fix?.speed !== undefined && fix.speed > 0.3 && { text: speed(fix.speed), part: "Speed" }, reached && fix?.altitude !== undefined && { text: meters(fix.altitude), part: "Altitude" }]}
       end={{ ...battery(asset), part: "Battery" }} onNear={() => openTrail(asset.id)} /* Its history is there by the time of the click. */ />
   );

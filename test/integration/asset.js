@@ -82,6 +82,7 @@ const actions = {
   availability(commands) { link.availability(commands); },
   drive(step) { fix(route[step], new Date(epoch + step * 4000).toISOString()); },
   position(point = position) { fix(point); },
+  positionAt(measuredAt) { fix(position, measuredAt); },
   battery(percentage) { measure({ report: "battery", percentage }); },
   tilt(elevation) { measure({ report: "camera", orientation: { bearing: 90, elevation }, horizontalFov: 60, verticalFov: 30 }); },
   observe(data) {

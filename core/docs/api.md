@@ -53,7 +53,7 @@ Registration includes a configured `name` for each Asset, Gateway and Plugin, su
 
 ## Reports
 
-Core records and streams each accepted [Report](../../protocol/README.md#reports), retaining measurement and receipt times. The newest measurement stays current. Each Report has an ID solely for [diagnostic logs](systems.md#logs).
+Core records and streams each accepted [Report](../../protocol/README.md#reports), retaining measurement and receipt times. The newest measurement stays current, except for [Positions more than five seconds ahead of Core](core.md#history). Each Report has an ID solely for [diagnostic logs](systems.md#logs).
 
 Core accepts an Observation without waiting for terrain. A later [region update](core.md#observation-region) belongs to the same sighting, identified by source, thread number and observed time. It never moves a newer sighting out of the live picture.
 

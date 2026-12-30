@@ -43,7 +43,7 @@ const stopLate = desk.watchLateReport(rover.id, ({ measurement, receivedAt }) =>
 const earlier = await desk.assetAt(rover.id, "2026-12-25T10:00:04.001Z")
 ```
 
-Core keeps the latest Position, Battery, Camera and each applied Setting independently. For equal measurement times the last accepted value wins. A late report triggers its own watch and leaves the current Asset alone. Call `stopLate()` to unsubscribe.
+Core keeps the latest Position, Battery, Camera and each applied Setting independently. For equal measurement times the last accepted value wins. A late report triggers its own watch and leaves the current Asset alone. The same watch receives [Positions too far ahead of Core](../../core/docs/api.md#reports). Call `stopLate()` to unsubscribe.
 
 `assetAt` reads the active Run over HTTPS at the selected UTC millisecond, including reports measured by then and availability changes received by then. Before registration the request returns HTTP 404. Reading history leaves live watches running.
 

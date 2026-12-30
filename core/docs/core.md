@@ -29,6 +29,7 @@ Core alone reconstructs the history of the active Run. An Interface or Gateway r
 - Reconstruct a selected Asset's state at an instant using the events that had happened by then. Include contact, measurements and Task state.
 - Keep requests and responses on one timeline. Show refused Commands alongside accepted ones with the time and reason Core gave for each refusal.
 - Add late reports at their original event times. Keep the newest measurement of each kind live. A late Position fills a gap in the trail without moving the live marker backwards.
+- If a Position is more than five seconds ahead of Core when it arrives, keep both timestamps on the trail and leave the live marker at its last Position. Core uses the recorded receipt time for the same check on restart.
 - Track catch-up for each Asset separately. Its Gateway reports when both the Fieldlink and Gateway have finished forwarding that Asset's outstanding reports. Contact, report age and history completeness are independent.
 
 The Interface can inspect those records without interrupting live updates. History closes when the Run ends. See [Between Runs](#between-runs).
