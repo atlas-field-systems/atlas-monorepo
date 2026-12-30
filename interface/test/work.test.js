@@ -101,12 +101,17 @@ test("Queue and System mark unfinished work stale until contact returns, includi
   await page.evaluate(async () => { await atlas.command(); await atlas.command(); });
   await execution(north, "T1", "running", new Date().toISOString());
   await execution(north, "T2", "running", new Date().toISOString());
+  await north.request({ type: "queue", requestId: "queue", reportId: "queued", assetId: "A1",
+    queue: { effectiveAt: new Date().toISOString(), taskIds: ["T2"] } });
+  const confirmed = page.locator('[data-task="T2"] i[data-confirmed="true"]');
+  await confirmed.waitFor();
   await contact("no");
   await page.waitForFunction(() => atlas.desk.asset("A1").staleWork?.taskIds.length === 2);
   const queue = page.locator("section").filter({ has: page.getByRole("heading", { name: "Queue" }) });
   const displaced = page.locator(".work-row").filter({ hasText: "T1" });
   assert.equal(await queue.locator('[data-task="T1"]').count(), 0);
   assert.match(await queue.locator(".queue-head").innerText(), /stale/i);
+  assert.equal(await confirmed.count(), 0);
   assert.match(await queue.locator('[data-task="T2"]').innerText(), /stale/i);
   assert.match(await displaced.innerText(), /stale/i);
   await displaced.getByRole("button", { name: "Cancel" }).click();
@@ -114,6 +119,7 @@ test("Queue and System mark unfinished work stale until contact returns, includi
   assert.match(await displaced.innerText(), /stale/i);
   await contact("yes");
   await page.waitForFunction(() => !atlas.desk.asset("A1").staleWork);
+  await confirmed.waitFor();
   assert.doesNotMatch(await queue.innerText(), /stale/i);
   assert.doesNotMatch(await displaced.innerText(), /stale/i);
   assert.match(await displaced.innerText(), /Cancelling/);
