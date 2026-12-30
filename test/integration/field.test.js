@@ -265,3 +265,22 @@ test("A drawing stays on its device until shared, and a measurement until the pa
   for (const page of [a, b]) await expect("gone for both", () => names(page), []);
   same("history", await changes(), ["featureCreated", "featureReplaced", "featureDeleted"]);
 });
+
+test("Scout's clock jumps ahead and recovers while the map is open", async t => {
+  const field = await lab(t);
+  await field.startGateway();
+  const scout = await field.asset("Scout");
+  const { page } = await field.open();
+  await map(page, "Scout");
+  const ahead = new Date(Date.now() + 365 * 86_400_000).toISOString();
+  await scout.do("positionAt", ahead);
+  await reading(page, "Position", "Clock ahead");
+
+  await scout.do("drive", 1);
+  const [recovered] = fixes(scout);
+  await reading(page, "Position", place(recovered.position));
+  const row = page.getByRole("row", { name: /^Position / });
+  await row.getByText(/^[1-9]\d* (s|min)$/).waitFor();
+  await page.clock.setFixedTime(new Date(Date.parse(recovered.measuredAt) - 1000));
+  await visible(row, "Clock ahead");
+});

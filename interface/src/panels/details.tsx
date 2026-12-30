@@ -3,7 +3,7 @@ import { actionsFor, queueFor } from "../commands";
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { desk, report, useAsset, useCurrentFix, useEvents, useNow, usePicture, useTrails, type Asset, type Task } from "../core";
 import { describe } from "../describe";
-import { age, clock, degrees, distance, meters, place, speed, whole } from "../format";
+import { age, clock, degrees, distance, meters, place, reportAge, speed, whole } from "../format";
 import { areaOf, metres, type Point } from "../geo";
 import { fixAt, type MapView } from "../map";
 import { assetSymbol, sightingSymbol } from "../map/symbols";
@@ -140,11 +140,11 @@ export function Readings({ asset, view, without = [] }: { asset: Asset; view: Ma
   };
   const measured = (kind: "position" | "battery" | "camera" | "setting") => {
     const r = report(asset, kind);
-    return r && now - Date.parse(r.measuredAt);
+    return r && reportAge(now, r.measuredAt);
   };
   const aim = (c?: typeof camera) => c && `${degrees(c.orientation.bearing)}, ${Math.abs(c.orientation.elevation)}° ${c.orientation.elevation < 0 ? "down" : "up"}`;
 
-  const rows: [string, ReactNode, ReactNode, number?, ("bad" | "warn")?][] = [];
+  const rows: [string, ReactNode, ReactNode, string?, ("bad" | "warn")?][] = [];
   rows.push(["Contact", asset.contact.status === "yes" ? "Via " + gateway?.name : asset.contact.status === "no" ? "Lost" : "Unknown",
     then && (then.asset.contact.status === "yes" ? "Yes" : "Lost"), undefined, asset.contact.status === "no" ? "bad" : undefined]);
   if (asset.catchingUp) rows.push(["History", "Catching up", undefined, undefined, "warn"]);
@@ -157,6 +157,9 @@ export function Readings({ asset, view, without = [] }: { asset: Asset; view: Ma
     } else rows.push(["Ground", ground !== undefined && meters(ground), past && groundThen !== undefined && meters(groundThen)]);
     if (asset.description.type !== "sensor") rows.push(["Speed", speed(fix.speed), past && speed(past.speed)]);
     if (fix.heading !== undefined) rows.push(["Heading", degrees(fix.heading), past?.heading !== undefined && degrees(past.heading)]);
+  } else if (trail?.length) {
+    // Core kept the Positions on the trail but none qualified for the live marker.
+    rows.push(["Position", "Clock ahead", undefined, undefined, "warn"]);
   }
   if (reports.includes("battery")) {
     const charge = battery(asset);
@@ -174,11 +177,11 @@ export function Readings({ asset, view, without = [] }: { asset: Asset; view: Ma
         <thead><tr><th /><th>Now</th><th><button onClick={() => past && view.goTo(past)}>{clock(at)}</button></th></tr></thead>
       )}
       <tbody>
-        {rows.filter(([key]) => !without.includes(key)).map(([key, value, before, old, tone]) => (
+        {rows.filter(([key]) => !without.includes(key)).map(([key, value, before, freshness, tone]) => (
           <tr key={key}>
             <th scope="row" {...shared("asset", asset.id, key, "label")}>{key}</th>
             <td data-tone={tone} {...shared("asset", asset.id, key)}>{value || "Not reported"}</td>
-            {at === undefined ? <td className="end">{old !== undefined && age(old)}</td> : <td className="then">{before || ""}</td>}
+            {at === undefined ? <td className="end">{freshness}</td> : <td className="then">{before || ""}</td>}
           </tr>
         ))}
       </tbody>

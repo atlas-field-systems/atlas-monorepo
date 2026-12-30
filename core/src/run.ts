@@ -48,7 +48,16 @@ function unsupported(available: Availability, declared: Availability) {
   return available.find((command) => !declared.includes(command));
 }
 
-function applyReport(asset: Asset, measurement: AssetReport) {
+// Allow small clock differences, but never let a large jump pin the live marker.
+const positionClockAllowanceMs = 5_000;
+
+function applyReport(asset: Asset, measurement: AssetReport, receivedAt: string) {
+  if (
+    measurement.report === "position" &&
+    Date.parse(measurement.measuredAt) - Date.parse(receivedAt) > positionClockAllowanceMs
+  )
+    return false;
+
   const index = asset.reports.findIndex((current) =>
     measurement.report === "setting"
       ? current.report === "setting" && current.setting === measurement.setting
@@ -1434,7 +1443,7 @@ export function openRun(
         if (!observe(actor, measurement, receivedAt)) return refuse("Invalid Observation polygon");
       } else {
         append({ type: "measured", source: assetId, actor, measurement, receivedAt });
-        if (applyReport(asset, measurement)) publish({ gateways: [], assets: [asset] });
+        if (applyReport(asset, measurement, receivedAt)) publish({ gateways: [], assets: [asset] });
         else publish({ gateways: [], assets: [] }, { assetId, receivedAt, measurement });
       }
       const trace = {
@@ -1485,7 +1494,8 @@ export function openRun(
         if (!at || change.receivedAt <= at) asset.contact = { status: change.status };
       } else if (change.type === "availability") {
         if (!at || change.receivedAt <= at) asset.availability = change.availableCommands;
-      } else if (!at || change.measurement.measuredAt <= at) applyReport(asset, change.measurement);
+      } else if (!at || change.measurement.measuredAt <= at)
+        applyReport(asset, change.measurement, change.receivedAt);
     }
     const connection = timeline.connections.findLast((event) => !at || event.decidedAt <= at);
     if (connection && connection.type !== "connected") asset.contact = { status: "no" };

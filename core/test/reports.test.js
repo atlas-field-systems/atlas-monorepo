@@ -39,7 +39,7 @@ const second = [
 ];
 
 async function setup(t) {
-  const { start, data } = fixture(t);
+  const { start, data, restart } = fixture(t);
   const { url } = await start();
   async function open(identity) {
     const client = await connect(url, identity);
@@ -70,7 +70,7 @@ async function setup(t) {
       reportId: "same",
     });
   }
-  return { north, send, data, desk, open, asset, url };
+  return { north, send, data, desk, open, asset, url, restart };
 }
 
 test("Each latest report replaces its entire value independently, including applied pause", async (t) => {
@@ -127,6 +127,29 @@ test("Late reports fill an open trail without changing the marker or waking Asse
   const { assetId, ...point } = late[0];
   assert.equal(assetId, "A1");
   assert.deepEqual((await live.trail("A1")).points, [point, ...trail.points]);
+});
+
+test("A clock jump cannot pin the live Position after the rover clock recovers", async (t) => {
+  const { north, send, desk, restart } = await setup(t);
+  const future = { ...first[0], measuredAt: "2027-12-25T10:00:00.000Z" };
+  assert.equal((await send(first[0])).type, "accepted");
+  assert.equal((await send(future)).type, "accepted");
+  assert.deepEqual(north.asset("A1").reports, [first[0]]);
+  assert.equal((await send(second[0])).type, "accepted");
+  assert.deepEqual(north.asset("A1").reports, [second[0]]);
+  const late = await desk("west");
+  assert.deepEqual(late.asset("A1").reports, [second[0]]);
+  const trail = await late.trail("A1");
+  assert.deepEqual(trail.points.map((p) => p.measurement), [first[0], second[0], future]);
+  assert.equal(trail.points.at(-1).receivedAt, "2026-12-25T10:00:05.000Z");
+
+  await late.close();
+  await north.close();
+  const { url } = await restart();
+  const restored = await connect(url, { kind: "interface", name: "Desk", deviceId: "west" });
+  t.after(restored.close);
+  assert.deepEqual(restored.asset("A1").reports, [second[0]]);
+  assert.deepEqual(await restored.trail("A1"), trail);
 });
 
 test("History uses measurement time and the availability known at the selected instant", async (t) => {
