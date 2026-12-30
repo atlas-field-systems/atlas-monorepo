@@ -33,6 +33,7 @@ async function connectCore(url: string, name: string, previous?: Instance, key?:
   }
 }
 
+type Connection = { localId: string; sent?: Work };
 type Configuration = { core: string; name: string; fieldlink: string; key?: string };
 
 export async function start(config: Configuration, link: Fieldlink, dir: string, startup: Startup) {
@@ -44,10 +45,11 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
     assignment: Assignment;
     availableCommands: Declaration["availableCommands"];
     buffer: ReturnType<typeof reports>;
-    unwatch: () => void;
   }>();
   let live = true;
-  const connections = new Map<string, { sent?: Work }>();
+  // Every registration can have cancellations, but only the current one has a Fieldlink connection.
+  const workWatches = new Map<string, () => void>();
+  const connections = new Map<string, Connection>();
   const handed = new Set<string>();
   // Tasks sent to the Fieldlink, so the Asset may already have them.
   const given = new Set<string>();
@@ -55,10 +57,24 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
   const uncertain = new Set<string>();
   const pending = new Map<string, Promise<void>>();
 
+  function watchWork(assetId: string) {
+    workWatches.set(assetId, client.watchAsset(assetId, () => deliver(assetId)));
+  }
+
+  function restoreWork() {
+    // Core knows every registration, including replaced ones and those whose reply was lost.
+    for (const assetId of client.gateway(client.session.id)!.assetIds) {
+      if (!workWatches.has(assetId)) {
+        uncertain.add(assetId);
+        watchWork(assetId);
+      }
+      deliver(assetId);
+    }
+  }
+
   function remember(localId: string, assignment: Assignment, availableCommands: Declaration["availableCommands"]) {
     const buffer = reports(assignment.assetId);
-    const unwatch = client.watchAsset(assignment.assetId, () => deliver(localId));
-    assets.set(localId, { assignment, availableCommands, buffer, unwatch });
+    assets.set(localId, { assignment, availableCommands, buffer });
     return buffer;
   }
 
@@ -90,7 +106,7 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
     console.log(JSON.stringify({ event: "refused", at: new Date().toISOString(), reason: error.message }));
   }
 
-  async function handoff(localId: string, assetId: string, taskId: string) {
+  async function handoff(assetId: string, taskId: string) {
     handingOff.add(taskId);
     try {
       const reply = await client.request({ type: "handoff", assetId, taskId, requestId: randomUUID() });
@@ -102,40 +118,40 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
     } finally {
       handingOff.delete(taskId);
     }
-    deliver(localId);
+    deliver(assetId);
   }
 
-  function send(localId: string, connection: { sent?: Work }, work: Work) {
+  function send(connection: Connection, work: Work) {
     if (isDeepStrictEqual(work, connection.sent)) return;
-    link.send(localId, work);
+    link.send(connection.localId, work);
     connection.sent = work;
     for (const { id } of work.tasks) given.add(id);
   }
 
   // A late stop can't be taken back, so it never waits for a handoff. New Tasks and a resume stay behind.
-  function stop(localId: string) {
-    const { assetId } = assets.get(localId)!.assignment;
-    const connection = connections.get(localId);
+  function stop(assetId: string) {
+    const connection = connections.get(assetId);
+    if (!connection || uncertain.has(assetId)) return;
     const delivery = client.delivery(assetId);
-    if (!connection || !delivery || uncertain.has(assetId)) return;
+    if (!delivery) return;
     const { sent } = connection;
     const pause = delivery.requestedSettings.pause === true;
     const cancellations = delivery.cancellations?.filter(id => given.has(id)) ?? [];
     if (!(pause && !sent?.requestedSettings.pause) && cancellations.every(id => sent?.cancellations.includes(id))) return;
-    send(localId, connection, {
+    send(connection, {
       tasks: delivery.tasks.filter(task => given.has(task.id)).map(({ id, action }) => ({ id, action })),
       requestedSettings: { ...sent?.requestedSettings, ...pause && { pause } },
       cancellations,
     });
   }
 
-  function deliver(localId: string) {
+  function deliver(assetId: string) {
     if (!live) return;
-    stop(localId);
-    const { assetId, run: assignedRun } = assets.get(localId)!.assignment;
-    const connection = connections.get(localId);
-    const previous = pending.get(localId) ?? Promise.resolve();
-    pending.set(localId, previous.then(async () => {
+    stop(assetId);
+    const assignedRun = run;
+    const connection = connections.get(assetId);
+    const previous = pending.get(assetId) ?? Promise.resolve();
+    pending.set(assetId, previous.then(async () => {
       // Core records handoffs before delivery. Recover them after a restart or a lost reply.
       if (live && uncertain.has(assetId)) {
         const history = await client.workHistory(assetId);
@@ -146,7 +162,7 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
           given.add(event.taskId);
         }
         uncertain.delete(assetId);
-        stop(localId);
+        stop(assetId);
       }
       const current = client.delivery(assetId);
       if (!current) return;
@@ -155,17 +171,17 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
         const reply = await client.request({ type: "confirmUnsent", assetId, taskId, requestId: randomUUID() });
         if (reply.type === "refused") throw Error(reply.reason);
       }
-      if (!connection || connections.get(localId) !== connection) return;
+      if (!connection || connections.get(assetId) !== connection) return;
       const delivery = client.delivery(assetId);
       if (!delivery) return;
       // Record independent handoffs together. Each reply rechecks the entire current order.
       const waiting = delivery.tasks.filter(task => !handed.has(task.id));
       for (const { id, execution } of waiting) {
         if (handingOff.has(id) || execution.cancelRequested) continue;
-        handoff(localId, assetId, id).catch(deliveryError);
+        handoff(assetId, id).catch(deliveryError);
       }
       if (waiting.length) return;
-      send(localId, connection, {
+      send(connection, {
         tasks: delivery.tasks.map(({ id, action }) => ({ id, action })),
         requestedSettings: delivery.requestedSettings,
         cancellations: delivery.cancellations?.filter(id => handed.has(id)) ?? [],
@@ -191,7 +207,8 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
     admin.online(run !== client.run);
     if (run !== client.run) {
       link.reset();
-      for (const asset of assets.values()) asset.unwatch();
+      for (const unwatch of workWatches.values()) unwatch();
+      workWatches.clear();
       assets.clear();
       connections.clear();
       handed.clear();
@@ -206,15 +223,15 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
     }
     for (const [localId, { assignment, availableCommands, buffer }] of assets) {
       const { assetId } = assignment;
-      const connected = connections.has(localId);
+      const connected = connections.has(assetId);
       buffer.resume();
       notify({ type: "contact", assetId, status: connected ? "yes" : "no", requestId: randomUUID() });
       if (connected) {
-        connections.set(localId, {});
+        connections.set(assetId, { localId });
         notify({ type: "availability", assetId, availableCommands, requestId: randomUUID() });
       }
-      deliver(localId);
     }
+    restoreWork();
   });
 
   if (returning) {
@@ -222,10 +239,9 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
       const { assetId } = assignment;
       notify({ type: "contact", assetId, status: "no", requestId: randomUUID() });
       remember(localId, assignment, client.asset(assetId)!.availability).resume();
-      uncertain.add(assetId);
-      deliver(localId);
     }
   }
+  restoreWork();
   persist();
 
   const gateway: Gateway = {
@@ -256,7 +272,8 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
         known.assignment = assignment;
         await this.availability(localId, asset.availableCommands);
       } else {
-        saved?.unwatch();
+        if (saved) connections.delete(saved.assignment.assetId);
+        watchWork(assignment.assetId);
         remember(localId, assignment, asset.availableCommands);
         persist();
       }
@@ -269,12 +286,12 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
     },
     async contact(localId, status) {
       if (!assets.has(localId)) return;
-      connections.delete(localId);
       const { assetId } = assets.get(localId)!.assignment;
+      connections.delete(assetId);
       await notify({ type: "contact", requestId: randomUUID(), assetId, status });
       if (status === "yes") {
-        connections.set(localId, {});
-        deliver(localId);
+        connections.set(assetId, { localId });
+        deliver(assetId);
       }
     },
     async backlog(localId, fieldlinkPending) {

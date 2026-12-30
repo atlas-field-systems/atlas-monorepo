@@ -324,6 +324,25 @@ test("A lost handoff reply still reconciles cancellation from the next snapshot"
   assert.equal((await east.workHistory("A1")).filter(e => e.type === "handedOff").length, 1);
 });
 
+test("North can confirm unsent work even if it lost the registration reply", async t => {
+  const { desk, file, url, trust, startGateway } = await field(t, { start: false });
+  const network = await relay(t, url);
+  const gateway = await startGateway("North", trust, network.url);
+  const east = await desk("east");
+  network.holdReplies();
+  const rover = drive(t, file);
+  await untilAsset(east, "A1", () => true);
+  network.stop();
+  await gateway.wait("offline");
+  network.resume();
+  await gateway.wait("online");
+  assert.equal((await rover.wait("assigned")).assetId, "A2");
+  const { taskId } = await east.request({ type: "command", assetId: "A1", requestId: "go", action: move });
+  await east.request({ type: "cancel", requestId: "cancel", taskId });
+  await untilAsset(east, "A1", () => east.task(taskId).execution.state === "cancelled");
+  assert.equal(east.task(taskId).cancellation.confirmedBy, "G1");
+});
+
 test("A new rover keeps looking when its first declaration arrives during a Core outage", async t => {
   const { file, desk, gateway, stopCore, restartCore } = await field(t);
   await stopCore();
