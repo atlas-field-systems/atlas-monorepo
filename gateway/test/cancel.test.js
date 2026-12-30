@@ -92,11 +92,12 @@ test("Do it now separates a handed Task from a held Task and runs only the repla
   assert.equal((await state(held, "cancelled")).cancellation.confirmedBy, "G1");
   assert.equal(east.task(sent).execution.cancelRequested, true);
   const returned = await start();
-  const first = await returned.wait(r => r.frame?.tasks);
-  assert.deepEqual(first.frame, {
-    tasks: [{ id: sent, action: move }, { id: replacement, action: move }],
-    cancellations: [sent], requestedSettings: {},
-  });
+  // The cancellation goes ahead of the replacement, which waits for its handoff.
+  const stop = await returned.wait(r => r.frame?.tasks);
+  const stops = { cancellations: [sent], requestedSettings: {} };
+  assert.deepEqual(stop.frame, { tasks: [{ id: sent, action: move }], ...stops });
+  const order = await returned.wait(r => r.frame?.tasks);
+  assert.deepEqual(order.frame, { tasks: [{ id: sent, action: move }, { id: replacement, action: move }], ...stops });
   assert.equal((await state(sent, "cancelled")).cancellation.confirmedBy, "A1");
   await state(replacement, "queued");
   returned.child.stdin.write("step");

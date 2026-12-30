@@ -114,10 +114,12 @@ test("A fresh Core picture restores cancellations, settings, queues and live ava
   await gateway.wait("online");
   await untilAsset(east, "A1", a => a.reports.some(r => r.report === "setting" && r.value));
   await untilAsset(east, "A2", a => !a.availability.length);
-  assert.deepEqual(scout.log.find(r => r.frame?.cancellations?.length).frame, {
-    tasks: [{ id: taskId, action: move }, { id: next.taskId, action: move }],
-    cancellations: [taskId], requestedSettings: { pause: true },
-  });
+  await untilAsset(east, "A1", a => a.queue.taskIds.includes(next.taskId));
+  // Scout stops first. The Task added during the outage follows its handoff.
+  const [stop, order] = scout.log.filter(r => r.frame?.cancellations?.length).map(r => r.frame);
+  const stops = { cancellations: [taskId], requestedSettings: { pause: true } };
+  assert.deepEqual(stop, { tasks: [{ id: taskId, action: move }], ...stops });
+  assert.deepEqual(order, { tasks: [{ id: taskId, action: move }, { id: next.taskId, action: move }], ...stops });
   assert.equal(east.task(taskId).execution.state, "cancelled");
   assert.deepEqual(east.asset("A1").queue.taskIds, [next.taskId]);
   await native.wait(r => r.frame?.tasks);
@@ -252,6 +254,50 @@ for (const change of ["pause", "reorder"]) {
     }
     const history = await east.workHistory("A1");
     assert.deepEqual(history.filter(e => e.type === "handedOff").map(e => e.taskId).sort(), [first, second]);
+  });
+}
+
+for (const kind of ["pause", "cancellation"]) {
+  test(`A ${kind} reaches a driving Scout while a new Task waits for Core`, async t => {
+    const { desk, file, url, trust, startGateway } = await field(t, { start: false });
+    const network = await relay(t, url);
+    await startGateway("North", trust, network.url);
+    const east = await desk("east");
+    const rover = drive(t, file);
+    await rover.wait("assigned");
+    async function request(message) {
+      const reply = await east.request({ ...message, requestId: crypto.randomUUID() });
+      assert.equal(reply.type, "accepted", reply.reason);
+      return reply.taskId;
+    }
+    const running = await request({ type: "command", assetId: "A1", action: move });
+    await untilAsset(east, "A1", a => a.queue?.taskIds.includes(running));
+    rover.child.stdin.write("step");
+    await untilAsset(east, "A1", a => a.running?.reason);
+
+    const release = network.holdRequests();
+    const added = await request({ type: "command", assetId: "A1", action: home });
+    if (kind === "pause") await request({ type: "setting", assetId: "A1", setting: { setting: "pause", value: true } });
+    else await request({ type: "cancel", taskId: running });
+
+    // The handoff is still held, so Scout gets the stop and only the Task it already has.
+    const { frame } = await rover.wait(r => r.frame?.requestedSettings?.pause || r.frame?.cancellations?.length);
+    assert.deepEqual(frame, {
+      tasks: [{ id: running, action: move }],
+      cancellations: kind === "pause" ? [] : [running],
+      requestedSettings: kind === "pause" ? { pause: true } : {},
+    });
+    if (kind === "pause") {
+      await rover.wait(r => r.measurement?.setting === "pause");
+      rover.child.stdin.write("step");
+      await rover.wait("held");
+    } else await rover.wait(r => r.update?.taskId === running && r.update.state === "cancelled");
+    release();
+
+    await rover.wait(r => r.frame?.tasks?.some(task => task.id === added));
+    await untilAsset(east, "A1", a => a.queue.taskIds.includes(added));
+    const history = await east.workHistory("A1");
+    assert.deepEqual(history.filter(e => e.type === "handedOff").map(e => e.taskId), [running, added]);
   });
 }
 

@@ -31,6 +31,8 @@ Core accepts Tasks for an offline rover. Pending work has no timeout. It remains
 
 For each Asset it registered, the Gateway reads Core's wanted queue from the shared client's cache. It can request several Task handoffs at once and rechecks the queue after each reply. When Core has recorded all handoffs for the current queue, the Gateway gives the Fieldlink the complete order, outstanding cancellations and requested settings together. Each Task includes its ID, Command and inputs.
 
+Stopping never waits for new work, because a late stop can't be taken back. The Gateway sends a pause, or a cancellation of work the Asset may already have, as soon as it arrives. It goes with only the Tasks already sent. New Tasks and a resume follow once their handoffs are recorded. For example, an operator adds a Task and then pauses a moving Scout. Scout pauses at once and receives the new Task afterward. After a Gateway restart or a lost handoff reply, the Gateway first checks Core's work history to learn what the Asset may have.
+
 Scout applies cancellations first. A reorder that crosses a start report changes only the waiting order. Scout keeps the running Task first until it finishes, fails or is cancelled.
 
 The rover owns its actual queue. Only it can confirm that work was queued or started. The Gateway relays the rover's queue, Task updates, available Commands, applied settings, reports, Observations and files to Core. Preserve the rover's event times on Task and queue reports through catch-up. Core uses them to [place late reports in history](../../core/docs/core.md#late-task-reports).
