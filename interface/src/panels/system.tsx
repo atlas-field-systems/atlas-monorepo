@@ -65,11 +65,12 @@ function Run() {
       <Facts rows={[["Started", clock(Date.parse(run))], ["Unfinished", !open.length && "No Tasks"]]} />
       {open.map(task => {
         const asset = assets.find(a => a.id === task.assetId)!;
+        const stale = asset.staleWork?.taskIds.includes(task.id);
         return (
           <div className="row work-row" key={task.id}>
             <img src={symbolUrl(assetSymbol(asset).sidc)} alt="" />
             <button className="text-button" onClick={() => useUi.getState().select({ type: "asset", id: asset.id })}>{asset.name}</button>
-            <span>{taskName(task.action)} {task.id}, {task.execution.state}</span>
+            <span data-tone={stale ? "warn" : undefined}>{taskName(task.action)} {task.id}, {task.execution.state}{stale && " · Stale"}</span>
             {task.execution.cancelRequested ? <span data-tone="warn">Cancelling</span>
               : <button className="text-button" disabled={!live} onClick={() => ask({ type: "cancel", taskId: task.id })}>Cancel</button>}
           </div>

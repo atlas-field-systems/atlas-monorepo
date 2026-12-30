@@ -1,13 +1,13 @@
 // The Tasks an Asset was given, in the order wanted. Dragging a waiting one changes the order.
 import { GripVertical } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { desk, useEvents, useMotion, usePicture, useTrails, type Asset } from "../core";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { desk, useMotion, usePicture, useTrails, type Asset } from "../core";
 import { clock, distance, ordinal } from "../format";
 import { metres, type Point } from "../geo";
 import { shared, still } from "../moves";
 import { endOf, taskName } from "../state";
 import { useUi } from "../ui";
-import { ask, jobsOf, orderOf, type Job } from "../work";
+import { ask, orderOf, useJobs, type Job } from "../work";
 
 function Steps({ job }: { job: Job }) {
   const steps: [string, number?][] = [["Sent", job.sentAt], ["Queued", job.queuedAt], ["Started", job.startedAt]];
@@ -95,8 +95,7 @@ function useDragging(asset: Asset, waiting: string[], live: boolean) {
 }
 
 export function Queue({ asset }: { asset: Asset }) {
-  const events = useEvents();
-  const jobs = useMemo(() => jobsOf(events, asset.id), [events, asset.id]);
+  const jobs = useJobs(asset.id);
   const tasks = usePicture(p => p.tasks);
   const live = usePicture(p => p.status === "live");
   const fix = useMotion(m => m[asset.id]?.last);
@@ -112,7 +111,8 @@ export function Queue({ asset }: { asset: Asset }) {
     <section>
       <div className="queue-head">
         <h3 {...shared("asset", asset.id, "Queue")}>Queue</h3>
-        {!moving && desk.queueDiffers(asset.id) && <span data-tone="warn">Awaiting Asset</span>}
+        {asset.staleWork?.queues ? <span data-tone="warn">Stale</span>
+          : !moving && desk.queueDiffers(asset.id) && <span data-tone="warn">Awaiting Asset</span>}
       </div>
       {!queue.length && !cancelling.length && <p className="quiet-line">Empty</p>}
       <div className="queue" data-held={!!held} {...list}>
@@ -128,7 +128,7 @@ export function Queue({ asset }: { asset: Asset }) {
             <div className="task" key={id} data-task={id} data-movable={movable} data-held={held === id} {...shared("task", id)} onPointerDown={movable ? lift(id) : undefined}>
               {movable && <button className="grip" title="Drag to reorder" aria-label={`Reorder ${name} ${id}`} onKeyDown={step(id)}><GripVertical /></button>}
               <i data-confirmed={mine ? place === i : place >= 0}>{i + 1}</i>
-              <b>{name}</b>
+              <b>{name}{asset.staleWork?.taskIds.includes(id) && <span data-tone="warn"> · Stale</span>}</b>
               <span>{gap !== undefined && distance(gap)}</span>
               {!moving && mine && place >= 0 && place !== i && <span className="still" title={`${asset.name} has not confirmed the new order`}>Still {ordinal(place + 1)}</span>}
               {execution.cancelRequested
