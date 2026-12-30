@@ -4,7 +4,7 @@ import { describe } from "./describe";
 import { timeOf } from "./work";
 
 /** Where it sits in the Run's activity feed, and when Core was gone. */
-export type Missed = { after: number; through: number; from: number; to: number };
+export type Missed = { after: number; through: number; from: number; to: number; /** How many things went wrong and still are. */ failed?: number };
 /** This device leaving and coming back is the outage itself. */
 const own = (event: Event) => event.type === "connected" && event.actor.id === desk.session.id || event.type === "disconnected" && event.session.id === desk.session.id;
 

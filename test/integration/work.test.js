@@ -2,6 +2,11 @@ import test from "node:test";
 import { lab, expect, same } from "./lab.js";
 import { browsers, button, draft, history, map, order, parity, queue, reading, visible } from "./parity.js";
 
+const outage = page => page.locator(".notices > div").filter({ hasText: "Core back after" });
+const missed = page => page.locator(".pane:first-child .event-row span").allTextContents();
+/** What the notice says, without how long Core was gone. */
+const says = async page => (await outage(page).locator("button").first().innerText()).replace(/\s+/g, " ").replace(/^Core back after \d+ s /, "");
+
 test("Two operators share the queue, pause, reorder and recover the missed work", async t => {
   const field = await lab(t);
   const { desk } = field;
@@ -73,6 +78,15 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   await expect("late queue logged", () => field.log.some(e => e.reportId === scout.record.findLast(r => r.queue).reportId), true);
   await queue(a, []);
   await queue(b, []);
+  // Everything since then is on the page already. The notice still opens only what the outage hid.
+  same("quiet notice", [await says(a), await outage(a).getAttribute("data-tone")], ["5 missed", null]);
+  await outage(a).locator("button").first().click();
+  const what = (tasks[1].action.command === "move-to" ? "Move" : "Return home") + " T2";
+  await expect("exactly what was missed", () => missed(a), ["Scout cancelled " + what, `Cancel sent to Scout for ${what} by Linux PC`,
+    "Scout started " + what, "Scout resumed", "Resume sent to Scout by Linux PC"]);
+  same("notice dealt with", await outage(a).count(), 0);
+  await button(a, "Show all").click();
+  await expect("the rest is back", async () => (await missed(a)).at(-1), "Run started");
   same("no replay", desk.picture().tasks.map(t => [t.id, t.execution.state]), [["T1", "done"], ["T2", "cancelled"]]);
   const events = await desk.activity();
   same("late reports in event order", events.filter(e => e.update?.taskId === "T1").map(e => e.update.state), ["running", "done"]);
@@ -80,6 +94,81 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   await field.restartCore();
   await browsers(desk, first, other);
   same("late queue stayed empty", desk.asset(scout.id).queue.taskIds, []);
+});
+
+test("The outage notice turns red for what failed and is still wrong", async t => {
+  const field = await lab(t);
+  const { desk } = field;
+  await field.startGateway();
+  const [scout, mule, pilot] = await Promise.all(["Scout", "Mule", "Pilot"].map(field.asset));
+  const screen = await field.open();
+  const { page } = screen;
+  await map(page, "Scout");
+  await button(page, "Return home").click();
+  await order(scout, ["T1"]);
+  await scout.do("confirm");
+  await queue(page, ["T1"]);
+  const contact = (record, status) => expect("contact " + status, () => record()?.contact.status, status);
+  const alarm = page.getByRole("alert");
+  async function during(happens, onReturn) {
+    screen.down();
+    await page.getByText(/Core lost/).waitFor();
+    await happens?.();
+    const from = screen.frames.length;
+    screen.up();
+    await expect("Chrome rejoined", () => screen.frames.slice(from).some(f => f.type === "snapshot"), true);
+    onReturn?.();
+    await outage(page).waitFor();
+  }
+  const dismiss = () => outage(page).getByTitle("Dismiss").click();
+
+  await during(async () => {
+    await scout.do("start");
+    await scout.do("fail", "Wheel stuck");
+    await Promise.all([mule, pilot].map(asset => asset.do("disconnect")));
+    await Promise.all([mule, pilot].map(asset => contact(() => desk.asset(asset.id), "no")));
+    await pilot.do("reconnect");
+    await contact(() => desk.asset(pilot.id), "yes");
+    await expect("failure at Core", () => desk.task("T1").execution.state, "failed");
+  });
+  same("one failed, one still lost, one back", await says(page), "5 missed 2 failed Scout failed Return home T1 Wheel stuck Mule lost contact");
+  same("alarm", [await alarm.count(), await page.title()], [1, "2 failed, Atlas"]);
+  await alarm.locator("button").first().click();
+  await expect("missed", async () => (await missed(page)).sort(), ["Mule lost contact", "Pilot in contact", "Pilot lost contact",
+    "Scout failed Return home T1. Wheel stuck", "Scout started Return home T1"].sort());
+
+  // Mule was out of contact before this one, so that is no news.
+  await during();
+  same("nothing new", [await says(page), await alarm.count()], ["Nothing missed", 0]);
+  await dismiss();
+
+  await mule.do("reconnect");
+  await contact(() => desk.asset(mule.id), "yes");
+  const north = () => desk.picture().gateways[0];
+  await during(async () => {
+    field.disconnect();
+    await contact(north, "no");
+  });
+  same("lost Gateway", (await says(page)).replace(/^\d+ missed /, ""), "1 failed North lost contact 3 Assets out of reach");
+  await dismiss();
+  field.reconnect();
+  await contact(north, "yes");
+
+  // This time it returns right behind Core.
+  await during(async () => {
+    field.disconnect();
+    await contact(north, "no");
+  }, field.reconnect);
+  same("Gateway came back", await alarm.count(), 0);
+  await dismiss();
+  await Promise.all([scout, mule, pilot].map(asset => contact(() => desk.asset(asset.id), "yes")));
+  // Restarting Core drops every Gateway and Asset too, but they all return.
+  await field.restartCore();
+  await outage(page).waitFor();
+  await Promise.all([scout, mule, pilot].map(asset => contact(() => desk.asset(asset.id), "yes")));
+  await outage(page).locator("button").first().click();
+  await expect("the restart itself", async () => (await missed(page)).includes("Core restarted"), true);
+  same("no alarm for a restart", [await alarm.count(), await page.title()], [0, "Atlas"]);
 });
 
 test("A cancellation reaches Core after another operator or the rover got there first", async t => {

@@ -28,7 +28,7 @@ const screenOf = {
   asset: "asset", sighting: "map", track: "map", feature: "map", drawing: "map", gateway: "system", device: "system", plugin: "system", source: "system",
 } as const;
 const shows = (screen: Screen, { type }: Selected) => type === "asset" ? screen !== "home" : screenOf[type] === screen;
-export type Notice = { id: number; tone?: "bad" | "warn"; text: string; detail?: string; item?: Selected; /** Opens these in Activity. It stays until someone does, or dismisses it. */ missed?: Missed };
+export type Notice = { id: number; tone?: "bad" | "warn"; text: string; detail?: string; item?: Selected; /** Opens these in Activity. It stays until someone does, or dismisses it. */ missed?: Missed; /** What went wrong meanwhile. It makes the notice an alarm. */ failures?: { text: string; detail?: string }[] };
 export const layerNames = {
   terrain: "3D terrain", hillshade: "Relief shading", roads: "Roads and trails", names: "Place names",
   tracks: "Tracks", sightings: "Observations", features: "Geo features", cameras: "Camera coverage", groundLines: "Lines to the ground", offline: "Offline area",

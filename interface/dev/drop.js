@@ -1,5 +1,6 @@
 // Stands in front of the page, so one computer can lose Core for a moment while everyone else stays connected.
 // Open /drop to try it. The Planning desk does a few things meanwhile, through the real Core, so there is something to miss.
+// With /drop?fail, Mule also gets an altitude to drive to, which a ground rover cannot do.
 import { randomUUID } from "node:crypto";
 import { createServer, request } from "node:http";
 import { connect as dial } from "node:net";
@@ -13,35 +14,36 @@ const addressOf = req => req.headers["x-forwarded-for"] ?? "this computer";
 const wait = s => new Promise(resolve => setTimeout(resolve, s * 1000));
 
 let busy = false;
-async function work() {
+async function work(fail) {
   if (busy) return;
   busy = true;
   await wait(3);
   const desk = await connect(core, { kind: "interface", name: "Planning desk", deviceId: "planning-desk-drop" });
   const ask = request => desk.request({ ...request, requestId: randomUUID() });
   const { assets, features = [] } = desk.picture();
-  const place = { latitude: 35.8862 + Math.random() * 0.004, longitude: -81.897 + Math.random() * 0.004 };
+  const mule = assets.find(a => a.name === "Mule");
+  const here = mule.reports.find(r => r.report === "position").position, turn = Math.random() * 2 * Math.PI;
+  const place = { latitude: here.latitude + Math.cos(turn) * 0.0004, longitude: here.longitude + Math.sin(turn) * 0.0004 };
   const feature = { label: "Fuel drop", colour: "orange", note: "Moved while you were away.", geometry: { type: "Point", coordinates: [place.longitude, place.latitude] } };
   const old = features.find(f => f.label === feature.label);
   await ask(old ? { type: "replaceFeature", featureId: old.id, feature } : { type: "createFeature", feature });
   await wait(3);
-  const mule = assets.find(a => a.name === "Mule");
-  if (mule) await ask({ type: "command", assetId: mule.id, action: { command: "move-to", position: place } });
-  await wait(8);
+  await ask({ type: "command", assetId: mule.id, action: { command: "move-to", position: { ...place, ...(fail && { altitude: 1500 }) } } });
+  await wait(9);
   desk.close();
   busy = false;
 }
-function drop(address) {
+function drop(address, fail) {
   gone.add(address);
   setTimeout(() => gone.delete(address), seconds * 1000);
   for (const [socket, from] of viewers) if (from === address) socket.destroy();
-  work().catch(error => { busy = false; console.error("Planning desk", error); });
+  work(fail).catch(error => { busy = false; console.error("Planning desk", error); });
 }
 
 const { hostname, port: behind } = new URL(page);
 const server = createServer((req, res) => {
-  if (req.url === "/drop") {
-    drop(addressOf(req));
+  if (/^\/drop(\?fail)?$/.test(req.url)) {
+    drop(addressOf(req), req.url.endsWith("fail"));
     return res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(`<!doctype html><meta name="viewport" content="width=device-width"><title>Core dropped</title>
 <body style="background:#0d1011;color:#edf1f1;font:16px system-ui;padding:40px"><p>This computer has no Core for ${seconds} seconds. Go back to your Atlas tab.</p>`);
   }

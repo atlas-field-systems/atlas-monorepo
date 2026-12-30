@@ -93,7 +93,7 @@ Admins can turn **May command Assets** on or off for a Plugin. It defaults to of
 
 Answer each [Core heartbeat](../../core/docs/api.md#contact). After five seconds without one, mark the last picture visibly stale. Keep navigation, inspection of available data and private map tools usable. Block shared actions. Nothing is queued for later.
 
-The client retries a lost network connection every second. Respect an Admin’s deliberate disconnection. On reconnecting within the same Run, replace the stale picture with Core's fresh one. Keep the map position, layout and open panels. Show the outage duration and missed activity count. Selecting the summary opens those events.
+The client retries a lost network connection every second. Respect an Admin’s deliberate disconnection. On reconnecting within the same Run, replace the stale picture with Core's fresh one. Keep the map position, layout and open panels. Show the outage duration and missed activity count. Selecting the summary opens those events. When something failed meanwhile and is still wrong, the summary is an alarm that names it.
 
 ## Sending a Task
 

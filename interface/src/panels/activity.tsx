@@ -36,7 +36,7 @@ export function Activity() {
   const missed = useUi(u => u.missed);
   const only = useMemo(() => missed && new Set(missedIn(events, missed)), [events, missed]);
   const lines = useMemo(() => events
-    .map((event, index) => ({ event, index, time: timeOf(event), line: describe(event, names, taskOf) }))
+    .map((event, index) => ({ event, index, time: timeOf(event), line: event.type === "started" && index ? { text: "Core restarted" } : describe(event, names, taskOf) }))
     .filter(({ event, line }) => line && (!only || only.has(event)) && search.matches(line.text))
     .sort((a, b) => a.time - b.time).reverse().slice(0, only ? undefined : 400), [events, names, taskOf, only, search.text]);
   function open(event: typeof events[number]) {
@@ -50,7 +50,8 @@ export function Activity() {
     <>
       <PanelHead name="Activity" search={search}>
         {missed && <div className="stretch-head">
-          <b {...shared("missed", missed.after)}>{only!.size} missed</b><span>{stretch(missed)}</span>
+          <b {...shared("missed", missed.after)}>{only!.size} missed</b>
+          {missed.failed && <b data-tone="bad" {...shared("missed", missed.after, "failed")}>{missed.failed} failed</b>}<span>{stretch(missed)}</span>
           <button className="text-button end" onClick={() => restructure(() => useUi.setState({ missed: undefined }))}>Show all</button>
         </div>}
       </PanelHead>

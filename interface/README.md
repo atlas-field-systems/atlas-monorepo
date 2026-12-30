@@ -12,7 +12,7 @@ npm run down  # stop all of it
 npm test      # check an open trail against its own Core, in Chrome
 ```
 
-`up` prints the address. It works on any device signed in to the same Tailscale network. After a change to the page, `npm run build` and a browser reload are enough. Open `/drop` at that address to take Core away from your computer for 20 seconds. Everyone else stays connected. The fleet lives in [`dev/`](dev) and reports through the real Gateway, so the page never sees made-up data. Its roads come from [OpenStreetMap](https://www.openstreetmap.org/copyright).
+`up` prints the address. It works on any device signed in to the same Tailscale network. After a change to the page, `npm run build` and a browser reload are enough. Open `/drop` at that address to take Core away from your computer for 20 seconds. Everyone else stays connected. With `/drop?fail`, a Task also fails meanwhile. The fleet lives in [`dev/`](dev) and reports through the real Gateway, so the page never sees made-up data. Its roads come from [OpenStreetMap](https://www.openstreetmap.org/copyright).
 
 ## Read more
 
