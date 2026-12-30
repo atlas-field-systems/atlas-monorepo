@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { desk, report, useAsset, useEvents, useMotion, useNow, usePicture, useTrails, type Asset, type Task } from "../core";
 import { describe } from "../describe";
 import { age, clock, degrees, distance, meters, place, speed, whole } from "../format";
-import { areaOf, lengthOf, metres, middleOf, type Point } from "../geo";
+import { areaOf, metres, type Point } from "../geo";
 import { fixAt, type MapView } from "../map";
 import { assetSymbol, sightingSymbol } from "../map/symbols";
 import { shared } from "../moves";
@@ -16,7 +16,7 @@ import { useTracks } from "../tracks";
 import { useUi, type Selected } from "../ui";
 import { appliedPause, ask, assetOf, jobsOf, timeOf, type Job } from "../work";
 import { useNames, useTaskNames } from "./activity";
-import { FeatureMark, shapeName, sizeOf } from "./features";
+import { DrawingDetails, FeatureDetails } from "./shapes";
 import { Facts, Head, Mark, partOf } from "./list";
 import { ObservationTab } from "./observations";
 import { Queue } from "./queue";
@@ -283,27 +283,6 @@ function TrackDetails({ id, view }: { id: string; view: MapView }) {
   );
 }
 
-function FeatureDetails({ id, view }: { id: string; view: MapView }) {
-  const feature = usePicture(p => p.features.find(f => f.id === id));
-  if (!feature) return null;
-  const { geometry, label, note, attribution } = feature;
-  const middle = middleOf(geometry);
-  return (
-    <>
-      <Head item={{ type: "feature", id }} mark={<FeatureMark feature={feature} />} name={label} state={sizeOf(feature)} kind={shapeName[geometry.type] + " " + id}
-        tools={<button className="icon-button" title="Center on map" onClick={() => view.look(middle)}><Crosshair /></button>} />
-      <div className="scroll">
-        <Facts rows={[
-          ["Note", note],
-          ["Outline", geometry.type === "Polygon" && distance(lengthOf(geometry.coordinates[0]))],
-          ["Middle", geometry.type !== "Point" && place(middle)],
-          ["Added", clock(Date.parse(attribution.createdAt))],
-        ]} />
-      </div>
-    </>
-  );
-}
-
 /** What the sidebar shows once something slides over its menu. */
 export function Details({ item: { type, id }, view }: { item: Selected; view: MapView }) {
   const asset = useAsset(type === "asset" ? id : undefined);
@@ -311,6 +290,7 @@ export function Details({ item: { type, id }, view }: { item: Selected; view: Ma
   if (type === "sighting") return <SightingDetails id={id} view={view} />;
   if (type === "track") return <TrackDetails id={id} view={view} />;
   if (type === "feature") return <FeatureDetails id={id} view={view} />;
+  if (type === "drawing") return <DrawingDetails id={id} view={view} />;
   if (type === "gateway") return <GatewayDetails id={id} />;
   if (type === "device") return <DeviceDetails id={id} />;
   if (type === "plugin") return <PluginDetails id={id} />;

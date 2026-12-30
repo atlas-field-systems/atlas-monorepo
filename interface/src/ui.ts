@@ -1,6 +1,7 @@
 // What this browser is showing. Nothing here reaches Core.
 import { create } from "zustand";
 import type { Api } from "@atlas-field-systems/api";
+import type { Look, Tool } from "./drawings";
 import type { Point } from "./geo";
 import { restructure } from "./moves";
 
@@ -13,9 +14,9 @@ export type Panel = keyof typeof panelNames;
 export const menuNames = { ...panelNames, system: "System" };
 export type Screen = "home" | "map" | "system" | "asset";
 export const screenName = { home: "Home", map: "Map", system: "System" };
-export type Selected = { type: "asset" | "sighting" | "track" | "feature" | "gateway" | "device" | "plugin" | "source"; id: string };
+export type Selected = { type: "asset" | "sighting" | "track" | "feature" | "drawing" | "gateway" | "device" | "plugin" | "source"; id: string };
 const menuOf = {
-  asset: "assets", sighting: "observations", track: "tracks", feature: "features",
+  asset: "assets", sighting: "observations", track: "tracks", feature: "features", drawing: "features",
   gateway: "system", device: "system", plugin: "system", source: "system",
 } as const;
 /** The menu in the sidebar. Something opened from the map while no menu is open uses the menu that lists it. */
@@ -23,7 +24,7 @@ export const menuOn = ({ screen, panel, open, selected }: Pick<Ui, "screen" | "p
   screen === "system" ? "system" : screen !== "map" ? undefined : panel ?? (open && selected ? menuOf[selected.type] : undefined);
 /** Where something opens when the current screen cannot show it. */
 const screenOf = {
-  asset: "asset", sighting: "map", track: "map", feature: "map", gateway: "system", device: "system", plugin: "system", source: "system",
+  asset: "asset", sighting: "map", track: "map", feature: "map", drawing: "map", gateway: "system", device: "system", plugin: "system", source: "system",
 } as const;
 const shows = (screen: Screen, { type }: Selected) => type === "asset" ? screen !== "home" : screenOf[type] === screen;
 export type Notice = { id: number; tone?: "bad" | "warn"; text: string; detail?: string; item?: Selected };
@@ -45,6 +46,10 @@ type Ui = {
   draft?: Point & { assetId: string }; picking?: string; landing?: string;
   /** The order someone is dragging an Asset's waiting Tasks into. */
   order?: { assetId: string; ids: string[] };
+  /** Placing a new drawing or measurement on the map. */
+  tool?: { kind: Tool; from?: Point };
+  /** The shared Geo feature someone is changing, the way it will look once saved. */
+  changing?: Look & { id: string };
   menu?: Point & { x: number; y: number }; palette: boolean;
   /** Choosing the offline area on the map, and the box dragged so far. */
   boxing: boolean; box?: Api["AreaOutline"];
@@ -66,9 +71,9 @@ if (saved.panel && !(saved.panel in panelNames)) saved.panel = "assets"; // Gate
 
 const same = (a?: Selected, b?: Selected) => a?.id === b?.id && a?.type === b?.type;
 const picked = (old: Selected | undefined, selected: Selected | undefined, open: boolean): Partial<Ui> => ({
-  selected, menu: undefined,
+  selected, menu: undefined, tool: undefined,
   open: !!selected && open,
-  ...(!same(old, selected) && { at: undefined, draft: undefined, picking: undefined, landing: undefined, order: undefined, follow: undefined }),
+  ...(!same(old, selected) && { at: undefined, draft: undefined, picking: undefined, landing: undefined, order: undefined, changing: undefined, follow: undefined }),
 });
 /** What changes when a screen opens. It keeps an open Asset, and the map screen comes back the way it was left. */
 function entering(screen: Screen, { screen: old, selected, open, left }: Ui, item?: Selected): Partial<Ui> {
@@ -76,7 +81,7 @@ function entering(screen: Screen, { screen: old, selected, open, left }: Ui, ite
   const back = screen === "map" && !kept ? left : undefined;
   return {
     ...(old === "map" && { left: { selected, open } }),
-    screen, menu: undefined, boxing: false, box: undefined, picking: undefined, draft: undefined, landing: undefined,
+    screen, boxing: false, box: undefined, picking: undefined, draft: undefined, landing: undefined,
     ...picked(selected, kept ?? back?.selected, !!item || screen === "map" && (back?.open ?? open)),
     follow: screen === "asset" ? kept?.id : undefined,
   };

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { actionsFor } from "./commands";
 import { useAsset, useMotion, usePicture } from "./core";
+import { begin } from "./drawings";
 import type { MapView } from "./map";
 import { assetSymbol, symbolUrl } from "./map/symbols";
 import { doing, typeName } from "./state";
@@ -35,6 +36,7 @@ export function Palette({ view }: { view: MapView }) {
   for (const [to, name] of Object.entries(screenName) as [keyof typeof screenName, string][])
     if (to !== screen) entries.push({ text: "Go to " + name, run: () => go(to) });
   entries.push({ text: "Show all Assets", run: () => view.showAll() });
+  entries.push({ text: "Measure distance", run: () => begin("measure") }, { text: "Draw a point", run: () => begin("Point") }, { text: "Draw a line", run: () => begin("LineString") }, { text: "Draw an area", run: () => begin("Polygon") });
   for (const [panel, name] of Object.entries(panelNames) as [Panel, string][])
     entries.push({ text: "Open " + name, run: () => go("map", undefined, () => { if (menuOn(useUi.getState()) !== panel) toggle(panel); }) });
   for (const layer of Object.keys(layerNames) as Layer[])

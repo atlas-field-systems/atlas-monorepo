@@ -289,9 +289,19 @@ section:has(> .commands:last-child) + .history { border-top: 0; margin-top: 0; }
 .commands p { flex: 1 1 100%; height: 32px; line-height: 32px; padding: 0 12px; background: var(--panel); font-weight: 550; }
 .commands .primary:enabled, .commands .primary:hover:enabled { background: var(--text); color: var(--sunk); }
 .commands .note { height: auto; line-height: inherit; padding: 6px 12px; color: var(--key); font-weight: inherit; }
+.commands .note[data-tone="warn"] { color: var(--warn); }
 .commands button[data-off="true"] { color: var(--key); }
 .commands button[aria-pressed="true"], .commands button[aria-pressed="true"]:hover:enabled { background: var(--text); color: var(--sunk); }
 .commands button[data-waiting="true"], .commands button[data-waiting="true"]:hover:enabled { background: var(--panel); color: var(--warn); }
+.tools { border-top: 0; }
+.tools button { flex-basis: 20%; display: flex; align-items: center; justify-content: center; gap: 5px; }
+.tools svg.lucide { width: 13px; height: 13px; stroke-width: 2; }
+input.title { width: 100%; margin-left: -5px; padding: 0 4px; height: 22px; border: 1px solid transparent; font-size: 16px; font-weight: 650; }
+input.title:hover, input.title:focus, .note-input:hover, .note-input:focus { background: var(--sunk); border-color: var(--line-strong); }
+.note-input { width: calc(100% + 5px); margin-left: -5px; height: 20px; padding: 0 4px; border: 1px solid transparent; }
+.colors { display: flex; gap: 5px; padding: 1px 0; }
+.colors button { width: 16px; height: 16px; }
+.colors button[aria-checked="true"] { box-shadow: 0 0 0 1.5px var(--panel), 0 0 0 3px var(--text); }
 .readings { width: 100%; border-collapse: collapse; }
 .readings th, .readings td { padding: 3px 0; font-weight: inherit; text-align: left; vertical-align: top; }
 .readings tr > :first-child { padding-left: 12px; width: 94px; color: var(--key); }
@@ -357,6 +367,17 @@ section:has(> .commands:last-child) + .history { border-top: 0; margin-top: 0; }
 .trail-tip { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 1; }
 .trail-tip::before { content: ""; position: absolute; width: 9px; height: 9px; left: -4.5px; top: -4.5px; background: #fff; border: 1.5px solid #0b0d0e; border-radius: 50%; }
 .trail-tip::after { content: attr(data-text); position: absolute; left: 12px; top: -9px; padding: 0 6px; background: var(--text); color: var(--sunk); font-weight: 600; white-space: pre; }
+.size-chip { display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 7px; background: var(--panel); border: 1px solid var(--line-strong); white-space: nowrap; pointer-events: none; }
+.size-chip span { color: var(--key); }
+.size-chip button { width: 20px; height: 20px; margin-right: -7px; color: var(--key); font-size: 15px; text-align: center; pointer-events: auto; }
+.size-chip button:hover { color: var(--text); background: var(--hover); }
+main .rl-drawing-handle { width: 11px; min-width: 11px; height: 11px; min-height: 11px; background: var(--text); border: 1.5px solid var(--sunk); font-size: 0; }
+main .rl-drawing-handle:focus-visible { outline: 1.5px solid var(--friend); outline-offset: 1px; }
+main .rl-drawing-handle[title="Position"] { width: 20px; height: 20px; background: none; border: 0; } /* A point is its own handle. */
+main .rl-drawing-insert { width: 8px; min-width: 8px; height: 8px; min-height: 8px; background: var(--sunk); border: 1.5px solid var(--key); }
+main .rl-drawing-insert:hover { background: var(--text); }
+main .rl-drawing-move { width: 22px; height: 22px; border: 1px solid var(--line-strong); background: var(--panel) center / 14px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23edf1f1' stroke-width='2'%3E%3Cpath d='M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3'/%3E%3C/svg%3E") no-repeat; }
+[data-placing="true"] :is(.rl-drawing-insert, .rl-drawing-move) { display: none; }
 .hint { position: absolute; top: 12px; left: calc((var(--left) + 100% - var(--right)) / 2); transform: translateX(-50%); padding: 6px 12px; background: var(--text); color: var(--sunk); font-weight: 600; animation: appear .15s; }
 .past { position: absolute; top: 12px; left: calc(var(--left) + 12px); padding: 5px 12px; display: flex; gap: 12px; background: var(--panel); border: 1px solid var(--warn); animation: appear .15s; transition: left .22s var(--ease); }
 @keyframes appear { from { opacity: 0; } }
@@ -372,7 +393,7 @@ section:has(> .commands:last-child) + .history { border-top: 0; margin-top: 0; }
 .send dd input { width: 62px; height: 20px; text-align: right; padding: 0 5px; background: var(--sunk); border: 1px solid var(--line-strong); }
 .menu { position: fixed; min-width: 190px; padding: 4px 0; background: var(--panel); border: 1px solid var(--line-strong); box-shadow: 0 8px 28px #000a; z-index: 5; animation: appear .1s; }
 .menu p { padding: 3px 12px 5px; color: var(--key); }
-.menu button { width: 100%; height: 28px; padding: 0 12px; }
+.menu button { display: block; width: 100%; height: 28px; padding: 0 12px; }
 .menu button:hover:enabled, .menu button:focus-visible { background: var(--on); outline: 0; }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .notices { position: absolute; top: 12px; right: 10px; display: grid; gap: 6px; z-index: 7; }

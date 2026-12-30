@@ -9,10 +9,12 @@ import { PanelHead, useSearch } from "./list";
 
 export function useNames() {
   const assets = usePicture(p => p.assets), gateways = usePicture(p => p.gateways), plugins = usePicture(p => p.plugins);
+  const events = useEvents();
   return useMemo(() => {
     const names = new Map([...assets, ...gateways, ...plugins].map(r => [r.id as string, r.name]));
+    for (const e of events) if (e.type === "featureCreated" || e.type === "featureReplaced") names.set(e.feature.id, e.feature.label); // A deleted one has no name left.
     return (id?: string) => names.get(id ?? "") ?? id ?? "";
-  }, [assets, gateways, plugins]);
+  }, [assets, gateways, plugins, events]);
 }
 
 /** Names a Task the same way everywhere, by its Command and number. */
@@ -34,6 +36,7 @@ export function Activity() {
     .filter(({ line }) => line && search.matches(line.text))
     .sort((a, b) => a.time - b.time).reverse().slice(0, 400), [events, names, taskOf, search.text]);
   function open(event: typeof events[number]) {
+    if (event.type === "featureCreated" || event.type === "featureReplaced") return useUi.getState().select({ type: "feature", id: event.feature.id }, false);
     const id = assetOf(event);
     if (!id) return;
     useUi.getState().select({ type: "asset", id }, false);

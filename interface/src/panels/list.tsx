@@ -46,15 +46,17 @@ export function Tab({ item, mark, kind, fresh, name, info, end, onNear }: {
   );
 }
 
-export function Facts({ rows }: { rows: [string, ReactNode][] }) {
+/** `of` names what the rows are about, so they can slide when the page changes around them. */
+export function Facts({ rows, of }: { rows: [string, ReactNode][]; of?: string }) {
+  const part = (...name: string[]) => of ? shared(of, ...name) : {};
   return (
     <table className="readings"><tbody>
-      {rows.filter(([, value]) => value).map(([key, value]) => <tr key={key}><th scope="row">{key}</th><td colSpan={2}>{value}</td></tr>)}
+      {rows.filter(([, value]) => value).map(([key, value]) => <tr key={key}><th scope="row" {...part(key, "label")}>{key}</th><td colSpan={2} {...part(key)}>{value}</td></tr>)}
     </tbody></table>
   );
 }
 
-export function Head({ item, mark, name, state, kind, tools }: { item: Selected; mark: ReactNode; name: string; state: ReactNode; kind: string; tools?: ReactNode }) {
+export function Head({ item, mark, name, state, kind, tools }: { item: Selected; mark: ReactNode; name: ReactNode; state: ReactNode; kind: string; tools?: ReactNode }) {
   const menu = useUi(menuOn);
   return (
     <>
@@ -65,7 +67,7 @@ export function Head({ item, mark, name, state, kind, tools }: { item: Selected;
       <div className="detail-head">
         {mark}
         <div>
-          <h2 className="cap" {...partOf(item, "name")}>{name}</h2>
+          {typeof name === "string" ? <h2 className="cap" {...partOf(item, "name")}>{name}</h2> : name}
           <p>{typeof state === "string" ? <span>{state}</span> : state}<span {...partOf(item, "kind")}>{kind}</span></p>
         </div>
       </div>

@@ -5,6 +5,7 @@ import { AssetScreen } from "./asset";
 import { Bar } from "./bar";
 import { useAsset } from "./core";
 import { Diagram } from "./diagram";
+import type { Tool } from "./drawings";
 import { meters, place, stretch, useZone } from "./format";
 import { Home } from "./home";
 import { openMap, type MapView } from "./map";
@@ -27,6 +28,11 @@ const icons: Record<Panel, typeof List> = {
 };
 const menus: Record<keyof typeof menuNames, (props: { view: MapView }) => ReactNode> = {
   assets: Assets, observations: Observations, tracks: Tracks, features: Features, activity: Activity, layers: Layers, system: System,
+};
+
+const toolHint: Record<Tool, string> = {
+  Point: "Click where the point goes.", LineString: "Click along the line. Double-click ends it.",
+  Polygon: "Click each corner. Double-click ends it.", measure: "Click along the way. Double-click ends it.",
 };
 
 /** The sidebar's right edge. Drag it, or double-click it to go back to the usual width. */
@@ -134,9 +140,11 @@ export function App() {
         useUi.setState({ palette: true });
       }
       if (event.key !== "Escape" || useUi.getState().palette) return;
-      const { screen, menu, picking, draft, at, open, boxing, select } = useUi.getState();
+      const { screen, menu, tool, changing, picking, draft, at, open, boxing, select } = useUi.getState();
       if (boxing) useUi.setState({ boxing: false, box: undefined });
       else if (menu) useUi.setState({ menu: undefined });
+      else if (tool) useUi.setState({ tool: undefined });
+      else if (changing) useUi.setState({ changing: undefined });
       else if (picking) useUi.setState({ picking: undefined });
       else if (draft) useUi.setState({ draft: undefined });
       else if (at !== undefined) useUi.setState({ at: undefined });
@@ -164,6 +172,7 @@ export function App() {
               <p className="past">Observations and Tracks seen {stretch(ui.seen)}<button className="text-button" onClick={() => useUi.setState({ seen: {} })}>Any time</button></p>
             )}
             {ui.boxing && <p className="hint">{ui.box ? "Drag again to change it, or press Download." : "Drag a box over the ground to keep. Esc cancels."}</p>}
+            {ui.tool && <p className="hint">{toolHint[ui.tool.kind]} Esc cancels.</p>}
             {target && <p className="hint">Click where {target.name} should go. Esc cancels.</p>}
             {draft && <SendTask key={draft.assetId} view={view} />}
           </>}
