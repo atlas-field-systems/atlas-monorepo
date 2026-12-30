@@ -128,6 +128,7 @@ export function Readings({ asset, view, without = [] }: { asset: Asset; view: Ma
   const rows: [string, ReactNode, ReactNode, number?, ("bad" | "warn")?][] = [];
   rows.push(["Contact", asset.contact.status === "yes" ? "Via " + gateway?.name : asset.contact.status === "no" ? "Lost" : "Unknown",
     then && (then.asset.contact.status === "yes" ? "Yes" : "Lost"), undefined, asset.contact.status === "no" ? "bad" : undefined]);
+  if (asset.catchingUp) rows.push(["History", "Catching up", undefined, undefined, "warn"]);
   if (asset.description.commands.length) rows.push(["Task", taskOf(asset, tasks), then && taskOf(then.asset, then.tasks)]);
   if (fix) {
     rows.push(["Position", place(fix), past && place(past), measured("position")]);
@@ -175,7 +176,7 @@ export function History({ asset }: { asset: Asset }) {
     .sort((a, b) => a.time - b.time).reverse().slice(0, 200), [events, asset.id, taskOf]);
   return (
     <section className="history">
-      <h3 {...shared("asset", asset.id, "History")}>History</h3>
+      <h3 {...shared("asset", asset.id, "history-heading")}>History</h3>
       {lines.map(({ index, time, line }) => (
         <button className="row event-row" key={index} {...shared("asset", asset.id, "event", index)} aria-pressed={at === time && picked === index} onClick={() => { setPicked(index); useUi.setState({ at: time }); }}>
           <time>{clock(time)}</time>
