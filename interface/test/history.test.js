@@ -1,7 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { join } from "node:path";
-import { build } from "esbuild";
 import { workspace } from "./browser.js";
 
 test("Pinned battery and ground readings belong to the selected Asset and instant", async t => {
@@ -21,22 +19,18 @@ test("Pinned battery and ground readings belong to the selected Asset and instan
   await sample("A2", 25, 145);
   const second = await sample("A1", 55, 141);
   await sample("A1", 40, 142);
-  const { outputFiles: [bundle] } = await build({
-    stdin: { resolveDir: join(import.meta.dirname, "../src"), loader: "tsx", contents: `
-      import { createRoot } from "react-dom/client";
-      import { openTrail, useAsset } from "./core";
-      import { Readings } from "./panels/details";
-      import { useUi } from "./ui";
-      function Panel() {
-        const asset = useAsset(useUi(u => u.selected?.id));
-        return asset && <Readings asset={asset} />;
-      }
-      createRoot(document.querySelector(".boot")).render(<Panel />);
-      window.atlas = { pin(id, at) { openTrail(id); useUi.setState({ selected: { type: "asset", id }, at }); } };
-    ` },
-    bundle: true, write: false, format: "esm", target: "esnext", jsx: "automatic", loader: { ".woff2": "dataurl", ".css": "empty" },
-  });
-  await openPage(bundle.text);
+  await openPage(`
+    import { createRoot } from "react-dom/client";
+    import { openTrail, useAsset } from "./core";
+    import { Readings } from "./panels/details";
+    import { useUi } from "./ui";
+    function Panel() {
+      const asset = useAsset(useUi(u => u.selected?.id));
+      return asset && <Readings asset={asset} />;
+    }
+    createRoot(document.querySelector(".boot")).render(<Panel />);
+    window.atlas = { pin(id, at) { openTrail(id); useUi.setState({ selected: { type: "asset", id }, at }); } };
+  `);
   const pin = (id, at) => page.evaluate(([id, at]) => atlas.pin(id, at), [id, at]);
   const cell = name => page.getByRole("row", { name: new RegExp("^" + name + " ") }).locator(".then");
   const readings = () => Promise.all([cell("Battery").innerText(), cell("Ground").innerText()]);

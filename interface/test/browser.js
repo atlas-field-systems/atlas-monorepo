@@ -34,6 +34,7 @@ export async function workspace(t, heightAt) {
   async function openPage(contents) {
     const { outputFiles: [bundle] } = await build({
       stdin: { contents, loader: "tsx", resolveDir: join(import.meta.dirname, "../src") },
+      loader: { ".woff2": "dataurl", ".css": "empty" },
       bundle: true, jsx: "automatic", write: false, format: "esm", target: "esnext",
     });
     await page.goto(`${url}/runs/${north.run}/assets/A1/trail`);
