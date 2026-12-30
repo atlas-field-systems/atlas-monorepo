@@ -98,8 +98,8 @@ const opened = new Map<string, OpenTrail>();
 export function openTrail(id: string) {
   const open = opened.get(id);
   if (open) {
-    // Hover can open a trail before selection. The selected trail also opens on every redraw.
-    if (open.failed && useUi.getState().selected?.id !== id) void load(id);
+    const prefetch = useUi.getState().selected?.id !== id;
+    if (open.failed && prefetch) void load(id);
     return;
   }
   const stop = desk.watchLateReport(id, late => {
@@ -119,7 +119,8 @@ async function load(id: string) {
   open.arriving = arriving;
   open.failed = false;
   const history = await desk.trail(id).catch(() => undefined);
-  if (opened.get(id) !== open || open.arriving !== arriving) return; // A new Run or reconnect superseded this read.
+  const currentRead = opened.get(id)?.arriving === arriving;
+  if (!currentRead) return;
   open.arriving = undefined;
   if (!history) {
     open.failed = true;

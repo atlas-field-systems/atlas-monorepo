@@ -123,7 +123,7 @@ test("Reselecting Scout recovers a failed trail read on the live connection", as
   assert.equal((await failed).status(), 503);
   await position(2);
   await page.waitForFunction(() => atlas.useMotion.getState().A1.last.latitude === 2);
-  await page.evaluate(() => atlas.openTrail("A1")); // Redraw while Scout is still selected.
+  await page.evaluate(() => atlas.openTrail("A1"));
   await page.evaluate(() => atlas.select());
   await select();
   await page.waitForFunction(() => atlas.useTrails.getState().A1?.length === 4, undefined, { timeout: 3000 });
