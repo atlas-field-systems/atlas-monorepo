@@ -10,7 +10,7 @@ import { setTimeout as poll } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import sharp from "sharp";
 import { chromium } from "playwright-core";
-import { connect } from "@atlas-field-systems/client";
+import { connect, login, resume } from "@atlas-field-systems/client";
 import { fixture } from "../../core/test/fixture.js";
 
 // A computer without a graphics card needs many seconds to draw the map.
@@ -59,7 +59,7 @@ async function cable() {
 const cli = "gateway/dist/cli/index.js";
 const here = import.meta.dirname;
 
-export async function lab(t) {
+export async function lab(t, { initialAdmin } = {}) {
   const children = new Set(), errors = [];
   let browser, desk, gateway, core;
   const cables = await Promise.all([cable(), cable(), cable()]);
@@ -81,12 +81,15 @@ export async function lab(t) {
     if (url.endsWith(".json")) return Response.json({ items: [] });
     return new Response(url.endsWith(".webp") ? tile : new Uint8Array());
   }
-  const options = { now: () => new Date(), interfaces: screens.map(s => s.url), mapFetch };
+  const options = { now: () => new Date(), interfaces: screens.map(s => s.url), mapFetch,
+    mode: initialAdmin ? "normal" : "open", initialAdmin };
   core = await f.start(false, options);
   const { url } = core;
   const port = Number(new URL(url).port);
   for (const cable of cables) cable.up(port);
-  desk = await connect(url, { kind: "interface", name: "Recorder", deviceId: "recorder" });
+  desk = initialAdmin
+    ? await resume(url, "Recorder", await login(url, initialAdmin.username, initialAdmin.password))
+    : await connect(url, { kind: "interface", name: "Recorder", deviceId: "recorder" });
   browser = await chromium.launch({
     executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome-stable",
     chromiumSandbox: true, args: ["--enable-unsafe-swiftshader"],
@@ -173,7 +176,7 @@ export async function lab(t) {
     async function tab() {
       const page = await context.newPage();
       await page.goto(screen.url);
-      await page.getByText("Open Run, no sign-in").waitFor();
+      if (!initialAdmin) await page.getByText("Open Run, no sign-in").waitFor();
       return page;
     }
     const page = await context.newPage();
@@ -184,7 +187,7 @@ export async function lab(t) {
       if (frame.type !== "heartbeat") frames.push(frame);
     }));
     await page.goto(screen.url);
-    await page.getByText("Open Run, no sign-in").waitFor();
+    if (!initialAdmin) await page.getByText("Open Run, no sign-in").waitFor();
     return { page, frames, /** Another tab of the same browser. */ tab, down: () => screen.down(), up: () => screen.up(port),
       hold: () => screen.hold(), release: () => screen.release() };
   }
