@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, readdirSync, renameSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync, readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { isEntry } from "@atlas-field-systems/api";
 import test from "node:test";
@@ -133,6 +133,63 @@ test("Only an Admin can end the selected Run with unfinished work and immediatel
   assert.equal(readFileSync(join(folder, "uploads", "F1"), "utf8"), "original bytes");
   assert.deepEqual(readdirSync(join(data, "uploads")), []);
   assert.equal(readFileSync(join(data, "setup"), "utf8"), "retained");
+});
+
+test("A torn final entry leaves the same Run ready for more work across two restarts", async (t) => {
+  const { core, data, admin, gateway, start, open } = await setup(t);
+  const { run } = admin;
+  admin.close();
+  gateway.close();
+  await core.close();
+  const path = join(data, run + ".jsonl");
+  const complete = readFileSync(path);
+  const torn = Buffer.from('{"type":"connected","actor":{"name":"café').subarray(0, -1);
+  appendFileSync(path, torn);
+
+  const resumed = await start();
+  const desk = await open(device, resumed.url);
+  assert.equal(desk.run, run);
+  assert.deepEqual(desk.asset("A1").wantedQueue, ["T1"]);
+  assert.deepEqual(readFileSync(path).subarray(0, complete.length), complete);
+  assert.equal((await desk.request(command)).taskId, "T2");
+  desk.close();
+  await resumed.close();
+
+  const again = await open(device, (await start()).url);
+  assert.equal(again.run, run);
+  assert.deepEqual(again.asset("A1").wantedQueue, ["T1", "T2"]);
+  const recovery = JSON.parse(readFileSync(join(data, "diagnostics.log"), "utf8"));
+  assert.equal(recovery.type, "incompleteEntrySaved");
+  assert.equal(recovery.run, run);
+  assert.equal(recovery.keptBytes, complete.length);
+  assert.deepEqual(readFileSync(join(data, recovery.evidence)), torn);
+});
+
+test("A complete last entry missing only its newline stays separate from the next start", async (t) => {
+  const { data, start } = fixture(t);
+  const core = await start(false);
+  const path = join(data, core.inspectRun().run + ".jsonl");
+  await core.close();
+  const complete = readFileSync(path);
+  writeFileSync(path, complete.subarray(0, -1));
+  await start();
+  assert.deepEqual(readFileSync(path).subarray(0, complete.length), complete);
+});
+
+test("Core refuses a corrupt Run entry even on the last line", async (t) => {
+  const { data, start } = fixture(t);
+  const core = await start(false);
+  const path = join(data, core.inspectRun().run + ".jsonl");
+  await core.close();
+  const complete = readFileSync(path);
+  const malformed = Buffer.concat([Buffer.from('{"type":"sta'), Buffer.from([0xc3, 0x28])]);
+  const tails = ['{"type":"sta\n', '{"type":!}', '{"type":"unknown"}', 'bad\n{"type":', malformed];
+  for (const invalid of tails) {
+    const damaged = Buffer.concat([complete, Buffer.from(invalid)]);
+    writeFileSync(path, damaged);
+    await assert.rejects(start());
+    assert.deepEqual(readFileSync(path), damaged);
+  }
 });
 
 for (const when of ["before", "after"]) {

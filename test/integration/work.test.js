@@ -520,7 +520,7 @@ test("A late start fills in pinned History without reopening the Task or announc
   await queue(page, ["T1"]);
   const eventTime = field.desk.task("T1").execution.eventTime;
   await button(page, "Pause").click();
-  const pin = history(page).getByRole("button", { name: /Pause sent by/ });
+  const pin = history(page).getByRole("button", { name: /Pause requested by/ });
   await pin.click();
   await reading(page, "Task", "None", true);
   await scout.do("finish");
