@@ -40,6 +40,11 @@ test("Direction updates keep a Track at its last known position", () => {
   assert.deepEqual(later.position, position);
   assert.equal(later.accuracy, 2);
 
+  const confirmed = [sighting("A1", 10, point(2)), sighting("A3", 33, point(2))];
+  const update = bearing(64);
+  const [continued] = tracksOf([confirmed[0], update, confirmed[1]], { "A2.1": [first, update] });
+  assert.deepEqual(continued.from, [...confirmed, update]);
+
   const recent = sighting("A3", 60, point(2));
   const direction = bearing(61);
   assert.deepEqual(tracksOf([fix, direction, recent]).map(t => t.from), [[fix], [recent, direction]]);

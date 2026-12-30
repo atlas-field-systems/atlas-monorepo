@@ -49,7 +49,12 @@ export function tracksOf(sightings: Sighting[], reports = useReports.getState())
     if (timeOf(sighting) - time >= 30_000) {
       // An old fix needs a bearing from this thread that picked the same Track at the time.
       openReports(sighting);
-      if (!reports[idOf(sighting)]?.some(earlier => Math.abs(timeOf(earlier) - time) < 30_000 && match(earlier)?.group === group)) continue;
+      const continued = reports[idOf(sighting)]?.some(earlier => {
+        if (timeOf(earlier) >= timeOf(sighting)) return false;
+        const previous = match(earlier);
+        return previous?.group === group && Math.abs(timeOf(earlier) - previous.time) < 30_000;
+      });
+      if (!continued) continue;
     }
     group.from.push(sighting);
   }
