@@ -11,9 +11,9 @@ export function routeFix({ id, running }: Asset, tasks: Task[], fix?: Fix) {
     if (state === "done" && Date.parse(eventTime) > fix.time) return;
     if (state === "running" && running?.taskId !== task.id) awaitingOutcome = true;
   }
-  // Another Task can start and even finish before the Return home outcome arrives.
+  // A later Task’s outcome replaces its start time, even if it failed or was cancelled.
   if (awaitingOutcome && tasks.some(({ assetId, execution }) =>
-    assetId === id && (execution.state === "running" || execution.state === "done") && Date.parse(execution.eventTime) > fix.time
+    assetId === id && execution.state !== "pending" && execution.state !== "queued" && Date.parse(execution.eventTime) > fix.time
   )) return;
   return fix;
 }

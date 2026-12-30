@@ -44,9 +44,12 @@ test("A Move can start and finish while the Return home outcome is still missing
   assert.equal(routeFix({ ...scout, running }, [returning, started], duringReturn), undefined);
   assert.equal(routeFix({ ...scout, running }, [returning, started], current), current);
 
-  const finished = { ...started, execution: { state: "done", eventTime: "2026-12-30T12:00:10.000Z" } };
-  const arrival = { ...a, time: Date.parse(finished.execution.eventTime) };
-  assert.equal(routeFix(scout, [returning, finished], before), undefined);
-  assert.equal(routeFix(scout, [finished, returning], current), undefined);
-  assert.equal(routeFix(scout, [finished, returning], arrival), arrival);
+  const eventTime = "2026-12-30T12:00:10.000Z";
+  const fresh = { ...a, time: Date.parse(eventTime) };
+  for (const state of ["done", "failed", "cancelled"]) {
+    const finished = { ...started, execution: { state, eventTime } };
+    assert.equal(routeFix(scout, [returning, finished], duringReturn), undefined, state);
+    assert.equal(routeFix(scout, [finished, returning], current), undefined, state);
+    assert.equal(routeFix(scout, [finished, returning], fresh), fresh, state);
+  }
 });
