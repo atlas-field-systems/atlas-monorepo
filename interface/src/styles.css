@@ -333,6 +333,8 @@ input.title:hover, input.title:focus, .note-input:hover, .note-input:focus { bac
 .steps { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .steps li { border-top: 2px solid var(--line-strong); padding-top: 3px; color: var(--off); display: flex; flex-direction: column; line-height: 15px; transition: border-color .3s, color .3s; }
 .steps li[data-done="true"] { border-color: var(--text); color: var(--text); }
+.steps[data-handoff="false"] li:first-child { border-color: var(--key); color: var(--key); }
+.steps[data-handoff="true"] li:first-child { border-top-style: dashed; }
 .steps time { min-height: 15px; color: var(--key); }
 .history { border-top: 1px solid var(--line); margin-top: 6px; padding-bottom: 12px; }
 

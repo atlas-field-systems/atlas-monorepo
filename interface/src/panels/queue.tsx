@@ -10,10 +10,18 @@ import { useUi } from "../ui";
 import { ask, confirmedQueue, orderOf, useJobs, type Job } from "../work";
 
 function Steps({ job }: { job: Job }) {
-  const steps: [string, number?][] = [["Sent", job.sentAt], ["Queued", job.queuedAt], ["Started", job.startedAt]];
+  const { acceptedAt, handedOffAt } = job;
+  const accepted = `Core accepted the Task at ${clock(acceptedAt)}.`;
+  const steps: [string, number?, string?][] = [
+    handedOffAt === undefined
+      ? ["Accepted", acceptedAt, accepted]
+      : ["Handoff", handedOffAt, `${accepted} The Gateway records handoff before sending. Only the Asset can confirm receipt.`],
+    ["Queued", job.queuedAt],
+    ["Started", job.startedAt],
+  ];
   return (
-    <ol className="steps">
-      {steps.map(([name, time]) => <li key={name} data-done={time !== undefined}>{name}<time>{time !== undefined && clock(time)}</time></li>)}
+    <ol className="steps" data-handoff={handedOffAt !== undefined}>
+      {steps.map(([name, time, title]) => <li key={name} data-done={time !== undefined} title={title}>{name}<time>{time !== undefined && clock(time)}</time></li>)}
     </ol>
   );
 }
