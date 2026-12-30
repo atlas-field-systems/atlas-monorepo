@@ -21,6 +21,7 @@ test("One running Task through separate and simultaneous link losses and restart
   await scout.receipt();
   await scout.do("disconnect");
   await lost();
+  await visible(page.locator(".detail-head"), "No contact");
   await send();
   await queue(page, ["T1"], []);
   await scout.do("availability", ["move-to", "return-home"]);
