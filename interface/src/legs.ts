@@ -1,10 +1,15 @@
-import type { Fix, Task } from "./core";
+import type { Asset, Fix, Task } from "./core";
 import type { Point } from "./geo";
 
-/** A completed Return home can leave the queue before the Asset reports its new Position. */
-export function routeFix(assetId: string, tasks: Task[], fix?: Fix) {
-  if (fix && tasks.some(t => t.assetId === assetId && t.action.command === "return-home"
-    && t.execution.state === "done" && Date.parse(t.execution.eventTime) > fix.time)) return undefined;
+/** The next Task can start before the outcome of Return home arrives. Either report can put the last Position out of date. */
+export function routeFix({ id, running }: Asset, tasks: Task[], fix?: Fix) {
+  if (!fix) return;
+  for (const task of tasks) {
+    if (task.assetId !== id || task.action.command !== "return-home") continue;
+    const { state, eventTime } = task.execution;
+    if (state === "done" && Date.parse(eventTime) > fix.time) return;
+    if (state === "running" && running && running.taskId !== task.id && Date.parse(running.eventTime) > fix.time) return;
+  }
   return fix;
 }
 

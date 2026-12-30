@@ -230,7 +230,7 @@ export async function openMap(container: HTMLElement) {
         const { longitude, latitude } = position, step = 16 * half;
         if (reached?.id !== asset.id || Math.abs(reached.longitude - longitude) > step || Math.abs(reached.latitude - latitude) > step) reached = { ...position, id: asset.id };
         if (trail?.length) put("tail", lineOf([trail.at(-2) ?? position, reached]));
-        route(asset, routeFix(asset.id, tasks, to) && reached);
+        route(asset, routeFix(asset, tasks, to) && reached);
       }
       if (follow === asset.id && (stirred || chasing) && !camera.moving() && !map.isZooming() && !map.isRotating()) chasing = camera.chase({ ...position, altitude: to.altitude });
     }

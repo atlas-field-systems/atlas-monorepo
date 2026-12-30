@@ -23,7 +23,7 @@ export function doing(asset: Asset, tasks: Task[], fix?: Fix): Doing {
   if (running) {
     const { action } = running;
     if (action.command === "move-to") {
-      const from = routeFix(asset.id, tasks, fix);
+      const from = routeFix(asset, tasks, fix);
       if (from) return { text: distance(metres(from, action.position)) + " to go" };
     }
     return { text: { "move-to": "Moving", takeoff: "Taking off", "return-home": "Returning", land: "Landing" }[action.command] };

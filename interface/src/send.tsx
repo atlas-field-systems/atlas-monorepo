@@ -52,7 +52,7 @@ export function SendTask({ view }: { view: MapView }) {
 
   const { count, replace, note } = queueFor(asset, tasks);
   const queue = asset.wantedQueue.map(id => tasks.find(t => t.id === id)!);
-  const { legs, end: start } = legsOf(queue, routeFix(asset.id, tasks, fix));
+  const { legs, end: start } = legsOf(queue, routeFix(asset, tasks, fix));
   const fromStop = legs.some(leg => leg.to);
   const altitude = hasFlightHeight && typeof ground === "number" ? ground + Number(height) : undefined;
   const { maxAltitude } = asset.description.limits;
