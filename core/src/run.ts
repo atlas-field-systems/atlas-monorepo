@@ -4,10 +4,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { access } from "./access.js";
 import {
   appendFileSync,
+  closeSync,
   existsSync,
+  fsyncSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
+  truncateSync,
   writeFileSync,
 } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
@@ -270,11 +274,60 @@ function parseEntry(line: string) {
   return entry;
 }
 
+function incompleteEntry(line: string) {
+  try {
+    parseEntry(line);
+    return false;
+  } catch (error) {
+    // V8 reports either unexpected EOF or the position where parsing stopped.
+    // Only recover an unfinished object when the parser reached the very end.
+    if (
+      error instanceof SyntaxError &&
+      line.startsWith("{") &&
+      (error.message === "Unexpected end of JSON input" ||
+        error.message.endsWith(`at position ${line.length} (line 1 column ${line.length + 1})`))
+    )
+      return true;
+    throw error;
+  }
+}
+
+function saveIncompleteEntry(data: string, run: string, bytes: Buffer, recoveredAt: string) {
+  const keptBytes = bytes.lastIndexOf("\n") + 1;
+  const tail = bytes.subarray(keptBytes);
+  const evidence = run + ".incomplete-" + randomUUID();
+  writeFileSync(join(data, evidence), tail, { flag: "wx", flush: true, mode: 0o600 });
+  // Persist the new directory entry before removing any bytes from the log.
+  const directory = openSync(data, "r");
+  try {
+    fsyncSync(directory);
+  } finally {
+    closeSync(directory);
+  }
+  const trace = {
+    type: "incompleteEntrySaved",
+    run,
+    recoveredAt,
+    keptBytes,
+    savedBytes: tail.length,
+    evidence,
+  };
+  appendFileSync(join(data, "diagnostics.log"), JSON.stringify(trace) + "\n", { flush: true });
+  truncateSync(join(data, run + ".jsonl"), keptBytes);
+}
+
 function resumeRun(data: string) {
   const run = activeRun(data);
   if (!run) return;
-  const lines = readFileSync(join(data, run + ".jsonl"), "utf8").trimEnd().split("\n");
-  if (parseEntry(lines.at(-1)!).type !== "ended") return { run, lines };
+  const bytes = readFileSync(join(data, run + ".jsonl"));
+  const lines = bytes.toString().split("\n");
+  const tail = lines.at(-1)!;
+  const torn = tail !== "" && lines.length > 1 && incompleteEntry(tail);
+  if (!tail || torn) lines.pop();
+  if (parseEntry(lines.at(-1)!).type !== "ended") {
+    return { run, lines, tornLog: torn ? bytes : undefined, missingNewline: tail !== "" && !torn };
+  }
+  if (torn) throw Error("Unexpected data after Run end");
   finishArchive(data, run);
 }
 
@@ -583,6 +636,9 @@ export function openRun(
       }
       index(entry);
     }
+    // Leave the file untouched until every retained entry has replayed successfully.
+    if (active.tornLog) saveIncompleteEntry(data, run, active.tornLog, startedAt);
+    else if (active.missingNewline) appendFileSync(path, "\n");
   }
   const auth = mode === "normal" ? access(db, clock, initialAdmin) : undefined;
   if (restarting && area?.status === "failed") area = { ...area, status: "downloading" };
