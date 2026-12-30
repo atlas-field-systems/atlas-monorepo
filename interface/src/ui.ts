@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { Api } from "@atlas-field-systems/api";
 import type { Look, Tool } from "./drawings";
 import type { Point } from "./geo";
+import type { Missed } from "./missed";
 import { restructure } from "./moves";
 
 export const panelNames = {
@@ -27,7 +28,7 @@ const screenOf = {
   asset: "asset", sighting: "map", track: "map", feature: "map", drawing: "map", gateway: "system", device: "system", plugin: "system", source: "system",
 } as const;
 const shows = (screen: Screen, { type }: Selected) => type === "asset" ? screen !== "home" : screenOf[type] === screen;
-export type Notice = { id: number; tone?: "bad" | "warn"; text: string; detail?: string; item?: Selected };
+export type Notice = { id: number; tone?: "bad" | "warn"; text: string; detail?: string; item?: Selected; /** Opens these in Activity. It stays until someone does, or dismisses it. */ missed?: Missed };
 export const layerNames = {
   terrain: "3D terrain", hillshade: "Relief shading", roads: "Roads and trails", names: "Place names",
   tracks: "Tracks", sightings: "Observations", features: "Geo features", cameras: "Camera coverage", groundLines: "Lines to the ground", offline: "Offline area",
@@ -55,12 +56,16 @@ type Ui = {
   boxing: boolean; box?: Api["AreaOutline"];
   /** Only Observations seen in this stretch of time show. An open end means the start of the Run, or now. */
   seen: { from?: number; to?: number };
+  /** Activity only shows what happened during this outage. */
+  missed?: Missed;
   layers: Record<Layer, boolean>; notices: Notice[]; hovered?: string;
   /** Marks something on the map and opens it in the sidebar. */
   select(selected?: Selected, open?: boolean): void;
   toggle(panel: Panel): void;
   /** Opens a screen, on something if given, and then does the rest. */
   go(screen: Screen, item?: Selected, then?: () => void): void;
+  /** Opens Activity on what an outage hid. */
+  catchUp(missed: Missed): void;
   tell(notice: Omit<Notice, "id">): void;
   dismiss(id: number): void;
 };
@@ -110,7 +115,7 @@ export const useUi = create<Ui>((set, get) => ({
   },
   toggle(panel) {
     const { selected } = get();
-    set({ boxing: false, box: undefined });
+    set({ boxing: false, box: undefined, missed: undefined });
     if (panel === menuOn(get())) set({ panel: undefined, open: false });
     else set({ panel, open: !!selected && menuOf[selected.type] === panel });
   },
@@ -121,10 +126,15 @@ export const useUi = create<Ui>((set, get) => ({
     restructure(() => set(entering(screen, get(), item)));
     then?.();
   },
+  catchUp(missed) {
+    const open = () => set({ panel: "activity", open: false, missed });
+    if (get().screen === "map") restructure(open);
+    else get().go("map", undefined, open);
+  },
   tell(fields) {
     const id = ++notice;
-    set(({ notices }) => ({ notices: [...notices.slice(-3), { id, ...fields }] }));
-    setTimeout(() => get().dismiss(id), 8000);
+    set(({ notices }) => ({ notices: [...notices.filter((n, i) => n.missed || i > notices.length - 4), { id, ...fields }] }));
+    if (!fields.missed) setTimeout(() => get().dismiss(id), 8000);
   },
   dismiss: id => set(({ notices }) => ({ notices: notices.filter(n => n.id !== id) })),
 }));

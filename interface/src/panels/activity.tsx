@@ -1,7 +1,9 @@
 import { useMemo } from "react";
 import { useEvents, usePicture } from "../core";
 import { describe } from "../describe";
-import { clock } from "../format";
+import { clock, stretch } from "../format";
+import { missedIn } from "../missed";
+import { restructure, shared } from "../moves";
 import { taskName } from "../state";
 import { useUi } from "../ui";
 import { assetOf, timeOf } from "../work";
@@ -31,10 +33,12 @@ export function Activity() {
   const names = useNames();
   const taskOf = useTaskNames();
   const search = useSearch();
+  const missed = useUi(u => u.missed);
+  const only = useMemo(() => missed && new Set(missedIn(events, missed)), [events, missed]);
   const lines = useMemo(() => events
     .map((event, index) => ({ event, index, time: timeOf(event), line: describe(event, names, taskOf) }))
-    .filter(({ line }) => line && search.matches(line.text))
-    .sort((a, b) => a.time - b.time).reverse().slice(0, 400), [events, names, taskOf, search.text]);
+    .filter(({ event, line }) => line && (!only || only.has(event)) && search.matches(line.text))
+    .sort((a, b) => a.time - b.time).reverse().slice(0, only ? undefined : 400), [events, names, taskOf, only, search.text]);
   function open(event: typeof events[number]) {
     if (event.type === "featureCreated" || event.type === "featureReplaced") return useUi.getState().select({ type: "feature", id: event.feature.id }, false);
     const id = assetOf(event);
@@ -44,10 +48,15 @@ export function Activity() {
   }
   return (
     <>
-      <PanelHead name="Activity" search={search} />
+      <PanelHead name="Activity" search={search}>
+        {missed && <div className="stretch-head">
+          <b {...shared("missed", missed.after)}>{only!.size} missed</b><span>{stretch(missed)}</span>
+          <button className="text-button end" onClick={() => restructure(() => useUi.setState({ missed: undefined }))}>Show all</button>
+        </div>}
+      </PanelHead>
       <div className="scroll">
         {lines.map(({ event, index, time, line }) => (
-          <button className="row event-row" key={index} onClick={() => open(event)}>
+          <button className="row event-row" key={index} {...shared("event", index)} onClick={() => open(event)}>
             <time>{clock(time)}</time>
             <span data-tone={line!.tone}>{line!.text}</span>
           </button>

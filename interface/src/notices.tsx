@@ -1,7 +1,10 @@
 import { X } from "lucide-react";
 import { useEffect } from "react";
-import { useEvents, usePicture, type Event } from "./core";
+import { desk, useEvents, usePicture, type Event } from "./core";
 import { describe } from "./describe";
+import { span } from "./format";
+import { missedDuring, missedIn } from "./missed";
+import { shared } from "./moves";
 import { taskName } from "./state";
 import { useUi, type Notice, type Selected } from "./ui";
 import { assetOf } from "./work";
@@ -70,10 +73,17 @@ export function Notices() {
       if (from !== undefined) contactNotices(events.slice(0, from), events.slice(from)).forEach(tell);
       from = undefined;
     };
+    let last = desk.outage;
     return useEvents.subscribe((events, old) => {
       if (events.length < old.length) from = undefined; // Another Run.
+      const { outage } = desk;
+      if (outage && outage !== last && events.length >= outage.through) {
+        last = outage;
+        const missed = missedDuring(outage, events), count = missedIn(events, missed).length;
+        tell({ text: "Core back after " + span(missed.to - missed.from), ...(count ? { detail: count + " missed", missed } : { detail: "Nothing missed" }) });
+      }
       for (const [i, event] of events.slice(old.length).entries()) {
-        if (!isNew(event)) continue;
+        if (!isNew(event) || outage && old.length + i < outage.through) continue; // One notice covers a whole outage.
         const notice = noticeFor(event);
         if (notice) tell(notice);
         if (from === undefined && contactIn(event)) {
@@ -85,9 +95,15 @@ export function Notices() {
   }, []);
   return (
     <div className="notices" role="status">
-      {notices.map(({ id, tone, text, detail, item }) => (
+      {notices.map(({ id, tone, text, detail, item, missed }) => (
         <div key={id} data-tone={tone}>
-          <button onClick={() => { if (item) useUi.getState().select(item); }}><b>{text}</b>{detail && <span>{detail}</span>}</button>
+          <button onClick={() => {
+            const { select, catchUp, dismiss } = useUi.getState();
+            if (item) select(item);
+            if (!missed) return;
+            catchUp(missed);
+            dismiss(id);
+          }}><b>{text}</b>{detail && <span {...(missed && shared("missed", missed.after))}>{detail}</span>}</button>
           <button className="icon-button" title="Dismiss" onClick={() => useUi.getState().dismiss(id)}><X /></button>
         </div>
       ))}
