@@ -32,12 +32,21 @@ test("After returning home, estimates wait for a Position measured at or after a
   assert.equal(routeFix({ id: "Mule" }, [done], before), before);
 });
 
-test("A Move that starts before the Return home outcome arrives cannot reuse the earlier Position", () => {
-  const eventTime = "2026-12-30T12:00:00.000Z";
-  const scout = { id: "Scout", running: { taskId: "T2", eventTime } };
+test("A Move can start and finish while the Return home outcome is still missing", () => {
+  const scout = { id: "Scout" };
   const returning = { ...home, assetId: scout.id, id: "T1", execution: { state: "running", eventTime: "2026-12-30T11:59:50.000Z" } };
-  const before = { ...here, time: Date.parse(eventTime) - 1 };
-  const current = { ...a, time: Date.parse(eventTime) };
-  assert.equal(routeFix(scout, [returning], before), undefined);
-  assert.equal(routeFix(scout, [returning], current), current);
+  const started = { ...move(a), assetId: scout.id, id: "T2", execution: { state: "running", eventTime: "2026-12-30T12:00:00.000Z" } };
+  const running = { taskId: started.id, eventTime: started.execution.eventTime };
+  const before = { ...here, time: Date.parse(returning.execution.eventTime) - 1 };
+  const current = { ...b, time: Date.parse(running.eventTime) };
+  const duringReturn = { ...here, time: current.time - 1 };
+  assert.equal(routeFix({ ...scout, running }, [returning, started], before), undefined);
+  assert.equal(routeFix({ ...scout, running }, [returning, started], duringReturn), undefined);
+  assert.equal(routeFix({ ...scout, running }, [returning, started], current), current);
+
+  const finished = { ...started, execution: { state: "done", eventTime: "2026-12-30T12:00:10.000Z" } };
+  const arrival = { ...a, time: Date.parse(finished.execution.eventTime) };
+  assert.equal(routeFix(scout, [returning, finished], before), undefined);
+  assert.equal(routeFix(scout, [finished, returning], current), undefined);
+  assert.equal(routeFix(scout, [finished, returning], arrival), arrival);
 });

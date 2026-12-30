@@ -1,15 +1,20 @@
 import type { Asset, Fix, Task } from "./core";
 import type { Point } from "./geo";
 
-/** The next Task can start before the outcome of Return home arrives. Either report can put the last Position out of date. */
+/** A Position from before the return cannot locate the Asset at home. */
 export function routeFix({ id, running }: Asset, tasks: Task[], fix?: Fix) {
   if (!fix) return;
+  let awaitingOutcome = false;
   for (const task of tasks) {
     if (task.assetId !== id || task.action.command !== "return-home") continue;
     const { state, eventTime } = task.execution;
     if (state === "done" && Date.parse(eventTime) > fix.time) return;
-    if (state === "running" && running && running.taskId !== task.id && Date.parse(running.eventTime) > fix.time) return;
+    if (state === "running" && running?.taskId !== task.id) awaitingOutcome = true;
   }
+  // Another Task can start and even finish before the Return home outcome arrives.
+  if (awaitingOutcome && tasks.some(({ assetId, execution }) =>
+    assetId === id && (execution.state === "running" || execution.state === "done") && Date.parse(execution.eventTime) > fix.time
+  )) return;
   return fix;
 }
 
