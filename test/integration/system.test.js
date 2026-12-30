@@ -159,3 +159,16 @@ test("An End Run confirmation expires when another operator ends the Run", async
   await visible(page.getByRole("status"), "A new Run started");
   same("old confirmation closed", await dialog.count(), 0);
 });
+
+test("The map opens even when Core was lost as the page opened", async t => {
+  const field = await lab(t);
+  const { page, tab } = await field.open();
+  let refused = 0, lost = true;
+  // Core answers 403 to a page it has lost.
+  await page.context().route("**/maps", route => lost && route.request().frame().page() !== page ? (refused++, route.fulfill({ status: 403 })) : route.continue());
+  const late = await tab(), canvas = late.locator("canvas.maplibregl-canvas");
+  await expect("asked again", () => refused > 3, true);
+  same("no map yet", await canvas.count(), 0);
+  lost = false;
+  await canvas.waitFor();
+});

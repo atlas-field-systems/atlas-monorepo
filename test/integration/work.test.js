@@ -1,6 +1,6 @@
 import test from "node:test";
 import { lab, expect, same } from "./lab.js";
-import { browsers, button, draft, history, map, order, panel, parity, queue, reading, visible } from "./parity.js";
+import { browsers, button, draft, drag, history, map, order, panel, parity, queue, reading, visible } from "./parity.js";
 
 const outage = page => page.locator(".notices > div").filter({ hasText: "Core back after" });
 const missed = page => page.locator(".pane:first-child .event-row span").allTextContents();
@@ -28,12 +28,7 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   for (const page of [a, b]) await queue(page, ["T1", "T2"]);
   // One operator drags the second Task above the first. Both see the wanted order before the Asset confirms it.
   const wantedQueue = ["T2", "T1"];
-  const row = id => a.locator(`[data-shared="task/${id}"]`);
-  const from = await row("T2").boundingBox(), to = await row("T1").boundingBox();
-  await a.mouse.move(from.x + 90, from.y + 12);
-  await a.mouse.down();
-  await a.mouse.move(to.x + 90, to.y + 6, { steps: 8 });
-  await a.mouse.up();
+  await drag(a, "T2", "T1");
   await order(scout, wantedQueue);
   for (const page of [a, b]) {
     await queue(page, wantedQueue, []);
@@ -52,6 +47,8 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   await visible(b.locator(".commands"), "Awaiting Asset");
   await scout.do("apply");
   await reading(b, "Pause", "On");
+  // A slow machine that froze this page has left a notice of its own.
+  while (await outage(a).count()) await outage(a).getByTitle("Dismiss").first().click();
   first.down();
   await a.getByText(/Core lost/).waitFor();
   await expect("offline controls disabled", () => button(a, "Resume").isDisabled(), true);
@@ -132,7 +129,9 @@ test("The outage notice turns red for what failed and is still wrong", async t =
     await expect("failure at Core", () => desk.task("T1").execution.state, "failed");
   });
   same("one failed, one still lost, one back", await says(page), "5 missed 2 failed Scout failed Return home T1 Wheel stuck Mule lost contact");
-  same("alarm", [await alarm.count(), await page.title()], [1, "2 failed, Atlas"]);
+  same("alarm", [await alarm.count(), await page.title()], [1, "2 failed · Map · Atlas"]);
+  await page.getByTitle("Home").click();
+  await expect("still in the title", () => page.title(), "2 failed · Atlas");
   await alarm.locator("button").first().click();
   await expect("missed", async () => (await missed(page)).sort(), ["Mule lost contact", "Pilot in contact", "Pilot lost contact",
     "Scout failed Return home T1. Wheel stuck", "Scout started Return home T1"].sort());
@@ -168,7 +167,19 @@ test("The outage notice turns red for what failed and is still wrong", async t =
   await Promise.all([scout, mule, pilot].map(asset => contact(() => desk.asset(asset.id), "yes")));
   await outage(page).locator("button").first().click();
   await expect("the restart itself", async () => (await missed(page)).includes("Core restarted"), true);
-  same("no alarm for a restart", [await alarm.count(), await page.title()], [0, "Atlas"]);
+  same("no alarm for a restart", [await alarm.count(), await page.title()], [0, "Map · Atlas"]);
+
+  // North is lost again, so the page waits a moment before it judges. A new Run starts first.
+  screen.down();
+  await page.getByText(/Core lost/).waitFor();
+  field.disconnect();
+  await contact(north, "no");
+  screen.up();
+  await page.locator('.bar[data-status="live"]').waitFor();
+  await desk.request({ type: "endRun", run: desk.run, requestId: "end" });
+  await page.getByText("A new Run started").waitFor();
+  await page.waitForTimeout(4000);
+  same("nothing from the old Run", await outage(page).count(), 0);
 });
 
 test("Each outage opens exactly its own events", async t => {
@@ -300,6 +311,23 @@ test("Only letting go of a Task changes the order, and only while Core is live",
   await a.locator('.bar[data-status="live"]').waitFor();
   await a.mouse.up();
   await raise("T2", ["T1", "T2", "T3"]);
+
+  // On a touch screen, a flick over a Task scrolls the panel. Only its handle moves it.
+  const touch = await a.context().newCDPSession(a);
+  async function swipe(target, by) {
+    const { x, y, width } = await target.boundingBox();
+    const at = dy => [{ x: x + width / 2, y: y + 12 + dy }];
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+    for (const part of [0.6, 1]) await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(by * part) });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  await swipe(row(a, "T1"), 120);
+  await raise("T3", ["T1", "T3", "T2"]);
+  await swipe(row(a, "T3").locator(".grip"), 90);
+  await order(scout, ["T1", "T2", "T3"]);
+  theirs.push(["T1", "T2", "T3"]);
+  await scout.do("confirm");
+  for (const page of [a, b]) await queue(page, ["T1", "T2", "T3"]);
 
   // The Task in hand starts.
   await press("T1");
