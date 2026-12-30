@@ -117,7 +117,7 @@ The Asset also lists which supported Commands it would accept now. It sends this
 
 ## Reports
 
-The Asset sets its reporting rate and timestamps each Report at measurement. The newest measurement of each kind replaces the previous one in full. For Observations, keep the newest sighting per thread. Omit unknown values. Zero is a measurement. The Gateway reports [contact](../core/docs/api.md#contact) separately.
+The Asset sets its reporting rate and timestamps each Report at measurement. The newest measurement of each kind replaces the previous one in full, subject to [Core's clock rule for Positions](../core/docs/api.md#reports). For Observations, keep the newest sighting per thread. Omit unknown values. Zero is a measurement. The Gateway reports [contact](../core/docs/api.md#contact) separately.
 
 | Report | Meaning |
 | --- | --- |
