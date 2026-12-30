@@ -1563,6 +1563,24 @@ for (const [action, request, wanted] of [
   });
 }
 
+test("T1 omitted by the Asset stays wanted as T2 runs and waiting work moves", async (t) => {
+  const { desk, north, restart } = await reportWork(t, 4, [
+    execution("T1", "running", 10),
+    confirm(["T2", "T3", "T4"], 12),
+    execution("T2", "running", 14),
+  ]);
+  assert.deepEqual(desk.asset("A1").wantedQueue, ["T2", "T1", "T3", "T4"]);
+  const moved = changed(north);
+  assert.equal((await desk.request(reorder(["T2", "T1", "T4", "T3"]))).type, "accepted");
+  await moved;
+  assert.deepEqual(
+    north.delivery("A1").tasks.map((task) => task.id),
+    ["T2", "T4", "T3"],
+  );
+  await north.request(execution("T2", "done", 15));
+  assert.deepEqual((await restart()).asset("A1").wantedQueue, ["T1", "T4", "T3"]);
+});
+
 test("Newest-first catch-up keeps the confirmed queue while T1 awaits its outcome", async (t) => {
   const reports = [
     confirm(["T3"], 14),

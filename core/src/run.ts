@@ -240,7 +240,11 @@ function reconcile(asset: Asset, changes: WorkChange[], at?: string) {
       });
     }
   }
-  if (asset.running) asset.wantedQueue = ordered(asset, tasks, asset.wantedQueue);
+  if (asset.running) {
+    // Promote the current Task without dropping wanted Tasks awaiting an outcome.
+    const { taskId } = asset.running;
+    asset.wantedQueue = [taskId, ...asset.wantedQueue.filter((id) => id !== taskId)];
+  }
   return tasks;
 }
 
