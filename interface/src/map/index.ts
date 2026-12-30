@@ -468,6 +468,7 @@ export async function openMap(container: HTMLElement) {
   useSeen.subscribe(later);
   useSeen.subscribe(reports);
   useReports.subscribe(reports);
+  useReports.subscribe(later);
   useHeights.subscribe(later);
   for (const store of [useDrawings, useMeasured, useSketch]) store.subscribe(shapes);
   usePicture.subscribe((now, old) => {
