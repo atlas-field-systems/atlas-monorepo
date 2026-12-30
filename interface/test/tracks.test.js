@@ -2,18 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 
-// Use one Run for the calculation, without starting the live connection or the map.
+// Run the calculation without starting the live connection or the map.
 const { outputFiles: [bundle] } = await build({
   entryPoints: [import.meta.dirname + "/../src/tracks.ts"], bundle: true, write: false, format: "esm",
   plugins: [{
-    name: "one-run",
+    name: "no-map",
     setup(build) {
-      build.onLoad({ filter: /\/core\.ts$/ }, () => ({ contents: 'export const usePicture = { getState: () => ({ run: "test" }) };' }));
       build.onLoad({ filter: /\/seen\.ts$/ }, () => ({ contents: "export function useSeen() {}" }));
     },
   }],
 });
-const { tracksOf } = await import("data:text/javascript;base64," + Buffer.from(bundle.contents).toString("base64"));
+const url = "data:text/javascript;base64," + Buffer.from(bundle.contents).toString("base64");
+const { tracksOf } = await import(url);
 
 function sighting(sourceId, seconds, location) {
   const observedAt = new Date(seconds * 1000).toISOString();
@@ -34,6 +34,11 @@ test("Direction updates keep a Track at its last known position", () => {
   assert.equal(later.time, 31_000);
   assert.deepEqual(later.position, position);
   assert.equal(later.accuracy, 2);
+
+  const recent = sighting("A3", 60, point(2));
+  const direction = bearing(61);
+  assert.deepEqual(tracksOf([fix, direction, recent]).map(t => t.from), [[fix], [recent, direction]]);
+  assert.deepEqual(tracksOf([bearing(1), recent])[0].from, [recent]);
 });
 
 test("An exact point and a range error rounded to zero both give finite Track positions", () => {
@@ -48,4 +53,21 @@ test("An exact point and a range error rounded to zero both give finite Track po
     assert.ok(Math.abs(track.position.longitude - position.longitude) < 1e-10);
     assert.equal(track.accuracy, 0);
   }
+});
+
+test("Live and late browsers agree when two sightings separate", async () => {
+  const { tracksOf: live } = await import(url + "#live");
+  const { tracksOf: late } = await import(url + "#late");
+  const at = (source, seconds, latitude) => sighting(source, seconds, { ...point(10), position: { latitude, longitude: -81.88 } });
+  const radar = at("A1", 0, 35.9), lens = at("A2", 1, 35.9001), other = at("A3", 1, 35.92);
+  live([lens]);
+  const close = live([radar, lens, other]);
+  assert.deepEqual(close.map(t => t.from), [[radar, lens], [other]]);
+
+  const moved = at("A2", 2, 35.91);
+  const apart = [radar, moved, other];
+  const split = live(apart);
+  assert.deepEqual(split.map(t => t.from), [[radar], [moved], [other]]);
+  assert.deepEqual(split, late(apart));
+  assert.deepEqual(split[2], close[1]);
 });
