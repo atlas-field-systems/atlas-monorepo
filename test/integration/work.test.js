@@ -338,12 +338,12 @@ test("A cancellation reaches Core after another operator or the rover got there 
       await order(scout, [task], [task]);
     } else {
       await scout.do("finish");
-      await queue(fast.page, []);
+      await expect("finished at Core", () => field.desk.task(task).execution.state, "done");
     }
-    slow.release();
+    slow.release(); // Before the slow page counts Core as lost.
     await visible(slow.page.getByRole("status"), reason);
     if (task === "T1") await scout.do("cancel");
-    await queue(slow.page, []);
+    for (const { page } of [slow, fast]) await queue(page, []);
   }
   same("one cancellation and one completion", field.desk.picture().tasks.map(t => t.execution.state), ["cancelled", "done"]);
   await parity(field, scout);

@@ -16,6 +16,8 @@ async function read() {
   const [devices, service] = await Promise.all([send({ type: "devices" }), send({ type: "service" })]);
   if ("devices" in devices) useSystem.setState({ devices: devices.devices });
   if ("status" in service) useSystem.setState({ service: { ...service.status, startedAt: Date.now() - service.status.uptimeMs } });
+  const [sources, keys] = await Promise.all([desk.mapInfo(), desk.mapProviders()]);
+  useSystem.setState({ sources, keys });
 }
 const refresh = () => { read().catch(() => {}); }; // The next reading asks again.
 const joins = (event: Event) => event.type === "connected" || event.type === "disconnected";
@@ -24,7 +26,6 @@ export function useSystemFeed(open: boolean) {
   useEffect(() => {
     if (!open) return;
     refresh();
-    void Promise.all([desk.mapInfo(), desk.mapProviders()]).then(([sources, keys]) => useSystem.setState({ sources, keys }));
     const timer = setInterval(refresh, 5000);
     const stop = useEvents.subscribe((events, old) => { if (events.slice(old.length).some(joins)) refresh(); });
     return () => { clearInterval(timer); stop(); };

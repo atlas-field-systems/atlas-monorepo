@@ -13,8 +13,11 @@ test("System controls the real Gateway and grants and removes Plugin control", a
   const scout = await field.asset("Scout");
   const plugin = await connect(field.url, { kind: "plugin", name: "Patrol", installationId: "patrol" });
   t.after(plugin.close);
+  // Core is too busy for the first question about its maps. The page asks again.
+  await page.route("**/maps/providers", route => route.fulfill({ status: 503 }), { times: 1 });
   await page.locator(".home-system h2").click();
   const node = name => page.locator(".diagram .node").filter({ hasText: name });
+  await node("OpenFreeMap").waitFor();
   await node("Patrol").click();
   const permission = page.getByRole("checkbox", { name: "May command Assets" });
   for (const allowed of [false, true, false]) {
