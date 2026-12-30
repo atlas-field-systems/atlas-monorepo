@@ -116,3 +116,30 @@ test("A failed or cancelled return invalidates an in-transit Position only if th
     assert.equal(routeFix(scout, [task], during, [outcome]), during);
   }
 });
+
+test("A missing start during catch-up cannot prove that a failed return stayed in the queue", () => {
+  const eventTime = "2026-12-30T12:00:00.000Z";
+  const task = { ...home, assetId: "Scout", id: "T1", execution: { state: "failed", eventTime } };
+  const failed = { type: "task", update: { taskId: task.id, ...task.execution } };
+  const scout = { id: "Scout", catchingUp: true, running: { taskId: "T2", eventTime } };
+  const during = { ...here, time: Date.parse(eventTime) - 1 };
+  const fresh = { ...a, time: Date.parse(eventTime) + 1 };
+  assert.equal(routeFix(scout, [task], during, [failed]), undefined);
+  assert.equal(routeFix(scout, [task], fresh, [failed]), fresh);
+});
+
+test("Closing an omitted return preserves the Position measured after the omission", () => {
+  const scout = { id: "Scout" };
+  const task = { ...home, assetId: scout.id, id: "T1", execution: { state: "cancelled", eventTime: "2026-12-30T12:00:10.000Z" } };
+  const start = { type: "task", update: { taskId: task.id, state: "running", eventTime: "2026-12-30T12:00:00.000Z" } };
+  const omitted = { type: "queue", source: scout.id, queue: { effectiveAt: "2026-12-30T12:00:05.000Z", taskIds: ["T2"] } };
+  const running = { taskId: "T2", eventTime: omitted.queue.effectiveAt };
+  const before = { ...here, time: Date.parse(running.eventTime) - 1 };
+  const fresh = { ...a, time: Date.parse(running.eventTime) + 1 };
+  assert.equal(routeFix(scout, [task], before, [start, omitted]), undefined);
+  assert.equal(routeFix(scout, [task], fresh, [start, omitted]), fresh);
+  assert.equal(routeFix({ ...scout, running }, [task], fresh, [start]), fresh);
+  const done = { type: "task", source: scout.id, update: { ...running, state: "done" } };
+  assert.equal(routeFix(scout, [task], fresh, [start, done]), fresh);
+  assert.equal(routeFix(scout, [task], fresh, [start, { ...done, source: "Mule" }]), undefined);
+});
