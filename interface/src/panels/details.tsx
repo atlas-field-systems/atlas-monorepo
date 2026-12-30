@@ -9,7 +9,7 @@ import { fixAt, type MapView } from "../map";
 import { assetSymbol, sightingSymbol } from "../map/symbols";
 import { shared } from "../moves";
 import { openReports, useReports, useSeen } from "../seen";
-import { battery, doing, endOf, pauseOf, taskName, typeName } from "../state";
+import { battery, doing, pauseOf, taskName, typeName } from "../state";
 import { idOf, landingOf, sensorName, size, spotOf, timeOf as seenAt, titleOf } from "../sightings";
 import type { SourceId } from "../system";
 import { useTracks } from "../tracks";

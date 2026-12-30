@@ -62,11 +62,14 @@ test("Fly, refuse a high move, replace the queue, return and land", async t => {
   await pilot.do("confirm");
   await pilot.do("start");
   await state("T3", "running");
+  await queue(page, ["T3"]);
   await draft(page, "Pilot", 720);
+  same("no distance or bearing from an unknown home", await page.locator(".send dt").filter({ hasText: /Distance|From last stop/ }).count(), 0);
   await send("Add to queue");
   await order(pilot, ["T3", "T4"]);
   await pilot.do("confirm");
   await queue(page, ["T3", "T4"]);
+  same("neither leg through home has a known distance", await page.locator(".task b + span").allTextContents(), ["", ""]);
   await refuse("Do it now");
   const late = await field.open(1);
   await map(late.page, "Pilot");
@@ -74,6 +77,7 @@ test("Fly, refuse a high move, replace the queue, return and land", async t => {
   await browsers(desk, first, late);
   await parity(field, pilot);
   await draft(page, "Pilot", 910);
+  await visible(page.locator(".send"), "From last stop");
   await send("Do it now");
   await order(pilot, ["T3", "T4", "T5"], ["T3", "T4"]);
   await queue(late.page, ["T3", "T4", "T5"], ["T3", "T4"]);

@@ -9,7 +9,7 @@ import { openReports, useReports, useSeen } from "../seen";
 import { clock, distance, speed, useZone } from "../format";
 import { between, metres, middleOf, point as pointOf, type Point } from "../geo";
 import { aimOf, anchorOf, idOf, landingOf, spotOf, timeOf } from "../sightings";
-import { endOf } from "../state";
+import { legsOf } from "../legs";
 import { tracksOf } from "../tracks";
 import { easing, glide, still, takes } from "../moves";
 import { useUi, type Screen } from "../ui";
@@ -239,15 +239,17 @@ export async function openMap(container: HTMLElement) {
     if (gliding || follow && chasing) painting = requestAnimationFrame(paint);
   }
 
-  const destination = (asset: Asset, id: string): Point | undefined => {
-    const action = desk.task(id)?.action;
-    return action && endOf(action, useTrails.getState()[asset.id]);
-  };
-  function route(asset: Asset, from: Point) {
-    const targets = orderOf(asset).map(id => destination(asset, id)).filter(p => p !== undefined);
-    put("plan", ...(targets.length ? [lineOf([from, ...targets])] : []));
+  function route(asset: Asset, here: Point) {
+    const { legs, end } = legsOf(orderOf(asset).flatMap(id => desk.task(id) ?? []), here);
+    const paths: Point[][] = [[here]];
+    for (const { from, to } of legs) {
+      if (!to) continue;
+      if (from) paths.at(-1)!.push(to);
+      else paths.push([to]);
+    }
+    put("plan", ...paths.filter(path => path.length > 1).map(lineOf));
     const { draft } = useUi.getState();
-    put("draft", ...(draft ? [lineOf([targets.at(-1) ?? from, draft])] : []));
+    put("draft", ...(draft && end ? [lineOf([end, draft])] : []));
   }
 
   /** Where the thing could be, on the ground and in the air. Core gives the outline and heights. */
@@ -293,9 +295,9 @@ export async function openMap(container: HTMLElement) {
     const marks: MapFeature<Properties>[] = [];
     const confirmed = asset && confirmedQueue(asset);
     if (asset) orderOf(asset).forEach((id, i) => {
-      const point = destination(asset, id);
-      if (point) marks.push({
-        type: "Feature", id: "stop/" + id, geometry: { type: "Point", coordinates: at(point) },
+      const action = desk.task(id)?.action;
+      if (action?.command === "move-to") marks.push({
+        type: "Feature", id: "stop/" + id, geometry: { type: "Point", coordinates: at(action.position) },
         properties: { name: id, icon: stop(i + 1, confirmed?.[i] === id) },
       });
     });

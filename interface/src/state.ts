@@ -1,7 +1,7 @@
 // Short plain-word status lines, shared by the list, the details and the map.
 import { report, type Asset, type Fix, type Task } from "./core";
 import { commandName, distance } from "./format";
-import { metres, type Point } from "./geo";
+import { metres } from "./geo";
 import { confirmedQueue } from "./work";
 
 export type Doing = { text: string; tone?: "bad" | "warn" };
@@ -38,7 +38,4 @@ export function battery(asset: Asset) {
   return percentage === undefined ? undefined : { text: Math.round(percentage) + "%", tone: percentage < 15 ? "bad" as const : percentage < 30 ? "warn" as const : undefined };
 }
 export const typeName = { rover: "Rover", quadcopter: "Quadcopter", "fixed-wing": "Fixed wing", sensor: "Sensor" } as const;
-/** Where a Task ends. Home is a stand-in, the spot where the Asset started the Run, because Protocol does not share it. */
-export const endOf = (action: Task["action"], trail?: Fix[]): Point | undefined =>
-  action.command === "move-to" ? action.position : action.command === "return-home" ? trail?.[0] : undefined;
 export const taskName = (action: Task["action"]) => commandName[action.command];
