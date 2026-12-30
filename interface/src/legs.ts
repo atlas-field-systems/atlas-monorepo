@@ -44,10 +44,15 @@ export function routeFix({ id, running, wantedQueue, catchingUp }: Asset, tasks:
     } else if (Date.parse(eventTime) > fix.time && (state === "done" || mayHaveRunSince(task, events, fix.time, catchingUp))) return;
   }
   if (!unresolved) return fix;
-  if (running) return;
+  const { started } = unresolved;
+  if (running) {
+    // The latest running report can repeat a start that preceded this Position.
+    if (events.some(e => e.type === "task" && e.update.taskId === running.taskId && e.update.state === "running" &&
+      e.update.eventTime >= started && Date.parse(e.update.eventTime) <= fix.time)) return fix;
+    return;
+  }
 
   // The next Task can finish before either the return outcome or the queue report arrives.
-  const { started } = unresolved;
   let displaced = !wantedQueue.includes(unresolved.id);
   for (const task of tasks) {
     if (task.assetId !== id) continue;
