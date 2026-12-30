@@ -1,21 +1,13 @@
 # Atlas
 
-Start with `core/docs/principles.md`, `core/docs/build.md` and `core/docs/systems.md`. Use [Atlas Protocol](protocol/README.md) for shared Asset meanings and the [Atlas API](core/docs/api.md) for Core connections. Follow the root README to the relevant component blueprints.
+Start with the [principles](core/docs/principles.md), [build plan](core/docs/build.md) and [system boundaries](core/docs/systems.md). Follow the [component index](README.md) to the relevant blueprint.
 
-Work in a separate worktree of this repository for implementation. Keep application internals private to their folders. Use the shared client in `packages/atlas-client/` for Core connections. Check all affected components when changing the API.
+Work in a separate worktree for implementation. Open or merge a pull request only when the owner asks.
 
-Open or merge a pull request only when the owner asks.
+Keep application internals private to their folders. [Protocol](protocol/README.md) defines what Assets can do. Core owns shared state. Connect to the [Atlas API](core/docs/api.md) through the [shared client](packages/atlas-client/README.md). Check every affected client when the API changes.
 
-## Agent skills
+## Working with P-Stack
 
-### Issue tracker
+Start from the requested outcome and name the observable result that would prove it. Use `poteto-mode` only when explicitly requested.
 
-Specs and tickets are GitHub Issues in this repo. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-The default label names (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context. See `docs/agents/domain.md`.
+Run the [checks](README.md#automated-checks) for the systems you changed. For operator workflows, use [verify-atlas](.agents/skills/verify-atlas/SKILL.md) to exercise the built Interface against Core and Gateway. Report the action, observed result and any checks left unrun.

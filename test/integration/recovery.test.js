@@ -32,6 +32,7 @@ test("One running Task through separate and simultaneous link losses and restart
   await scout.do("start");
   async function running() {
     await connected();
+    await queue(page, ["T1"]);
     await reading(page, "Task", "Return home T1");
     await reading(page, "Position", place(fixes(scout).at(-1).position));
     same("registration", scout.id, id);
@@ -43,9 +44,10 @@ test("One running Task through separate and simultaneous link losses and restart
   await scout.receipt();
   await scout.do("disconnect");
   await lost();
+  await queue(page, ["T1"], []);
   await scout.do("drive", 1);
   await send();
-  await queue(page, ["T1", "T2"], ["T1"]);
+  await queue(page, ["T1", "T2"], []);
   await button(page, "Cancel").last().click();
   await expect("Gateway stopped T2 before handoff", () => desk.task("T2")?.cancellation?.confirmedBy, "G1");
   await scout.do("reconnect");
@@ -57,7 +59,7 @@ test("One running Task through separate and simultaneous link losses and restart
   await scout.do("drive", 2);
   await buffered();
   await send();
-  await queue(page, ["T1", "T3"], ["T1"]);
+  await queue(page, ["T1", "T3"], []);
   await button(page, "Cancel").last().click();
   await expect("Core stopped T3 before dispatch", () => desk.task("T3")?.cancellation?.confirmedBy, "core");
   field.reconnect();

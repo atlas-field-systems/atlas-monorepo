@@ -92,3 +92,41 @@ test("Corrections replace the same measurement time in motion and the open trail
   await page.waitForFunction(() => window.late);
   assert.deepEqual(await page.evaluate(() => atlas.useTrails.getState().A1.map(f => [f.latitude, f.speed])), [[35.002, 0], [35.002, 0]]);
 });
+
+test("Reselecting Scout recovers a failed trail read on the live connection", async t => {
+  const { north, page, openPage } = await workspace(t);
+  const description = { type: "rover", commands: [], reports: ["position"], settings: [], limits: {} };
+  await north.request({ type: "register", requestId: "register", asset: { name: "Scout", description, availableCommands: [] } });
+  const start = Date.now() - 10_000;
+  async function position(second) {
+    const measurement = { report: "position", measuredAt: new Date(start + second * 1000).toISOString(), position: { latitude: second, longitude: 145 } };
+    assert.equal((await north.request({ type: "report", requestId: "p", reportId: "fix", assetId: "A1", measurement })).type, "accepted");
+  }
+  await position(1);
+  await openPage(`
+    import { openTrail, useTrails, useMotion } from "./core";
+    import { useUi } from "./ui";
+    window.atlas = { openTrail, useTrails, useMotion, select: useUi.getState().select };
+  `);
+  let reads = 0;
+  await page.route("**/trail", async route => {
+    if (++reads === 1) return route.fulfill({ status: 503 });
+    const response = await route.fetch();
+    await position(4);
+    await position(3);
+    await page.waitForFunction(() => atlas.useMotion.getState().A1.last.latitude === 4);
+    await route.fulfill({ response });
+  });
+  const select = () => page.evaluate(() => { atlas.select({ type: "asset", id: "A1" }); atlas.openTrail("A1"); });
+  const failed = page.waitForResponse("**/trail");
+  await select();
+  assert.equal((await failed).status(), 503);
+  await position(2);
+  await page.waitForFunction(() => atlas.useMotion.getState().A1.last.latitude === 2);
+  await page.evaluate(() => atlas.openTrail("A1"));
+  await page.evaluate(() => atlas.select());
+  await select();
+  await page.waitForFunction(() => atlas.useTrails.getState().A1?.length === 4, undefined, { timeout: 3000 });
+  assert.equal(reads, 2);
+  assert.deepEqual(await page.evaluate(() => atlas.useTrails.getState().A1.map(f => f.latitude)), [1, 2, 3, 4]);
+});

@@ -1,11 +1,11 @@
-// What one Asset was asked to do and what it reported back, rebuilt from the activity feed.
+import { useMemo } from "react";
 import { TransportError } from "@atlas-field-systems/client";
-import { desk, type Asset, type Event } from "./core";
+import { desk, useEvents, usePicture, type Asset, type Event, type Task } from "./core";
 import { useUi } from "./ui";
 
-export type Action = Extract<Event, { type: "taskRequested" }>["task"]["action"];
+export type Action = Task["action"];
 export type Job = {
-  id: string; action: Action; sentAt: number; by: string;
+  id: string; action: Action; sentAt?: number;
   queuedAt?: number; startedAt?: number; endedAt?: number; end?: "done" | "failed" | "cancelled"; reason?: string;
 };
 
@@ -22,38 +22,44 @@ export const timeOf = (event: Event) => {
   return Date.parse("receivedAt" in event ? event.receivedAt : event.decidedAt);
 };
 
-export function jobsOf(events: Event[], assetId: string) {
+export function jobsOf(events: Event[], assetId: string, tasks: Task[]) {
   const jobs = new Map<string, Job>();
-  function cancelled(id: string, at: number) {
-    const job = jobs.get(id);
-    if (job) { job.endedAt = at; job.end = "cancelled"; }
+  for (const task of tasks) {
+    if (task.assetId !== assetId) continue;
+    const { id, action, execution } = task;
+    const job: Job = { id, action };
+    const { state } = execution;
+    if (state === "done" || state === "failed" || state === "cancelled") {
+      job.end = state;
+      job.endedAt = Date.parse(execution.eventTime);
+      if (execution.reason !== undefined) job.reason = execution.reason;
+    }
+    jobs.set(id, job);
   }
   for (const event of events) {
     if (assetOf(event) !== assetId) continue;
     if (event.type === "taskRequested") {
-      const { task } = event;
-      jobs.set(task.id, { id: task.id, action: task.action, sentAt: timeOf(event), by: event.actor.name });
+      const job = jobs.get(event.task.id);
+      if (job) job.sentAt = timeOf(event);
     } else if (event.type === "queue") {
+      const at = timeOf(event);
       for (const id of event.queue.taskIds) {
         const job = jobs.get(id);
-        if (job) job.queuedAt ??= Date.parse(event.queue.effectiveAt);
+        if (job) job.queuedAt = Math.min(job.queuedAt ?? at, at);
       }
-    } else if (event.type === "task") {
+    } else if (event.type === "task" && event.update.state === "running") {
       const job = jobs.get(event.update.taskId);
-      if (!job) continue;
-      if (event.update.state === "running") job.startedAt ??= timeOf(event);
-      else {
-        job.endedAt = timeOf(event);
-        job.end = event.update.state;
-        job.reason = event.update.reason;
-      }
-    } else if (event.type === "cancelRequested") {
-      for (const { taskId, confirmedBy } of event.targets) if (confirmedBy) cancelled(taskId, timeOf(event));
-    } else if (event.type === "confirmedUnsent") {
-      cancelled(event.taskId, timeOf(event));
+      const at = timeOf(event);
+      if (job) job.startedAt = Math.min(job.startedAt ?? at, at);
     }
   }
   return [...jobs.values()];
+}
+
+export function useJobs(assetId: string) {
+  const events = useEvents();
+  const tasks = usePicture(p => p.tasks);
+  return useMemo(() => jobsOf(events, assetId, tasks), [events, assetId, tasks]);
 }
 
 /** Stretches of time without contact. The last one can still be open. */
@@ -99,5 +105,6 @@ export function orderOf({ id, wantedQueue, running }: Asset): string[] {
   const waiting = wantedQueue.filter(task => task !== running?.taskId);
   return [...running ? [running.taskId] : [], ...order.ids.filter(task => waiting.includes(task)), ...waiting.filter(task => !order.ids.includes(task))];
 }
+export const confirmedQueue = (asset: Asset): string[] => asset.staleWork?.queues ? [] : asset.queue?.taskIds ?? [];
 export const appliedPause = (asset: Asset) =>
   asset.reports.some(r => r.report === "setting" && r.setting === "pause" && r.value === true);

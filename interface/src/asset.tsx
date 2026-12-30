@@ -12,7 +12,7 @@ import { Facts, Mark, partOf } from "./panels/list";
 import { Queue } from "./panels/queue";
 import { doing, typeName } from "./state";
 import { useUi, type Selected } from "./ui";
-import { assetOf, jobsOf, timeOf } from "./work";
+import { assetOf, timeOf } from "./work";
 
 const around = (bearing: number, away: number): [number, number] => [Math.sin((bearing * Math.PI) / 180) * away, -Math.cos((bearing * Math.PI) / 180) * away];
 
@@ -50,14 +50,16 @@ function Compass({ asset }: { asset: Asset }) {
 
 function SoFar({ asset }: { asset: Asset }) {
   const trail = useTrails(t => t[asset.id]);
-  const events = useEvents();
-  const jobs = useMemo(() => jobsOf(events, asset.id), [events, asset.id]);
+  const records = usePicture(p => p.tasks);
   const moved = useMemo(() => {
     if (!trail?.length || asset.description.type === "sensor") return;
     const altitudes = trail.flatMap(f => f.altitude ?? []);
     return { far: trail.slice(1).reduce((sum, f, i) => sum + metres(trail[i], f), 0), fast: Math.max(...trail.map(f => f.speed)), high: altitudes.length ? Math.max(...altitudes) : undefined };
   }, [trail]);
-  const ended = (end: "done" | "failed" | "cancelled") => { const count = jobs.filter(j => j.end === end).length; return count > 0 && `${count} ${end === "done" ? "finished" : end}`; };
+  const ended = (end: "done" | "failed" | "cancelled") => {
+    const count = records.filter(task => task.assetId === asset.id && task.execution.state === end).length;
+    return count > 0 && `${count} ${end === "done" ? "finished" : end}`;
+  };
   const tasks = [ended("done"), ended("failed"), ended("cancelled")].filter(Boolean).join(", ");
   if (!moved && !tasks) return null;
   return (

@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, readdirSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { isEntry } from "@atlas-field-systems/api";
 import test from "node:test";
@@ -134,6 +134,34 @@ test("Only an Admin can end the selected Run with unfinished work and immediatel
   assert.deepEqual(readdirSync(join(data, "uploads")), []);
   assert.equal(readFileSync(join(data, "setup"), "utf8"), "retained");
 });
+
+for (const when of ["before", "after"]) {
+  test(`Startup completes a Run closure interrupted ${when} moving uploads`, async (t) => {
+    const { core, data, admin, gateway, start, open } = await setup(t);
+    const { run } = admin;
+    const bytes = Buffer.from("original bytes");
+    const { objectId } = await admin.upload({ requestId: "file", name: "log.txt" }, bytes);
+    assert.ok(objectId);
+    admin.close();
+    gateway.close();
+    await core.endRun(run, { stop: true });
+
+    const folder = join(data, "archives", run);
+    const log = run + ".jsonl";
+    const originalLog = readFileSync(join(folder, log));
+    renameSync(join(folder, log), join(data, log));
+    if (when === "before") renameSync(join(folder, "uploads"), join(data, "uploads"));
+
+    const next = await start();
+    const fresh = await open(device, next.url);
+    assert.notEqual(fresh.run, run);
+    assert.deepEqual(fresh.picture(), { gateways: [], assets: [], tasks: [] });
+    assert.deepEqual(readdirSync(join(data, "uploads")), []);
+    await next.endRun(fresh.run, { stop: true });
+    assert.deepEqual(readFileSync(join(folder, "uploads", objectId)), bytes);
+    assert.deepEqual(readFileSync(join(folder, log)), originalLog);
+  });
+}
 
 function untilStatus(client, expected) {
   if (client.status() === expected) return Promise.resolve();

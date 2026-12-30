@@ -166,7 +166,7 @@ export function Lanes({ asset }: { asset: Asset }) {
   const total = top(lanes.length) + own.length * row.seen;
   const reading = hover ?? at;
   const beside = reading === undefined ? {} : x(reading) > width - 96 ? { right: width - x(reading) + 7 } : { left: x(reading) + 7 };
-  const job = reading !== undefined && jobs.find(j => j.startedAt! <= reading && reading <= (j.endedAt ?? now));
+  const job = reading !== undefined && jobs.find(j => j.startedAt !== undefined && j.startedAt <= reading && reading <= (j.endedAt ?? now));
 
   return (
     <section className="lanes" aria-label="Over the Run">

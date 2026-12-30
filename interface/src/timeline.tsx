@@ -5,7 +5,7 @@ import { fixAt } from "./map";
 import { shared } from "./moves";
 import { taskName } from "./state";
 import { useUi } from "./ui";
-import { jobsOf, silences, timeOf } from "./work";
+import { silences, timeOf, useJobs } from "./work";
 
 const ranges = { "10 min": 600_000, "1 h": 3600_000, Run: Infinity };
 const graph = { top: 46, height: 30 };
@@ -50,7 +50,7 @@ export function useSpan(asset: Asset) {
     const left = box.current!.getBoundingClientRect().left;
     return Math.round(Math.min(now, Math.max(from, from + (event.clientX - left) / scale)));
   };
-  const jobs = useMemo(() => jobsOf(events, asset.id).filter(j => j.startedAt), [events, asset.id]);
+  const jobs = useJobs(asset.id);
   const gaps = useMemo(() => silences(events, asset.id), [events, asset.id]);
   return {
     trail, now, at, box, width, range, setRange, hover, start, from, jobs, gaps,
@@ -80,7 +80,8 @@ export function SpanHead({ asset, span: { at, now, start, range, setRange }, chi
 
 export function Jobs({ span: { jobs, x, now }, top }: { span: Span; top: number }) {
   return jobs.map(job => {
-    const left = Math.max(0, x(job.startedAt!)), end = x(job.endedAt ?? now);
+    if (job.startedAt === undefined) return null;
+    const left = Math.max(0, x(job.startedAt)), end = x(job.endedAt ?? now);
     return end > 0 && (
       <g key={job.id} className="job" data-end={job.end}>
         <rect x={left} width={Math.max(3, end - left)} y={top} height={17} />

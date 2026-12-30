@@ -14,7 +14,7 @@ import { tracksOf } from "../tracks";
 import { easing, glide, still, takes } from "../moves";
 import { useUi, type Screen } from "../ui";
 import { finish, pointAt, useDrawings, useMeasured, useSketch, type Drawing } from "../drawings";
-import { orderOf } from "../work";
+import { confirmedQueue, orderOf } from "../work";
 import { basemap, nameLayers, roadLayers } from "./basemap";
 import { assetSymbol, colors, draw, everySymbol, featureColors, headingIcon, sightingSymbol, stopIcon, targetIcon, type Variant } from "./symbols";
 import { cameraOf, covered } from "./camera";
@@ -291,12 +291,12 @@ export async function openMap(container: HTMLElement) {
     if (!asset) for (const id of ["tail", "plan", "draft"] as const) put(id);
 
     const marks: MapFeature<Properties>[] = [];
+    const confirmed = asset && confirmedQueue(asset);
     if (asset) orderOf(asset).forEach((id, i) => {
       const point = destination(asset, id);
-      const confirmed = asset.queue?.taskIds[i] === id;
       if (point) marks.push({
         type: "Feature", id: "stop/" + id, geometry: { type: "Point", coordinates: at(point) },
-        properties: { name: id, icon: stop(i + 1, confirmed) },
+        properties: { name: id, icon: stop(i + 1, confirmed?.[i] === id) },
       });
     });
     if (draft) marks.push({ type: "Feature", id: "draft", geometry: { type: "Point", coordinates: at(draft) }, properties: { name: "Draft", icon: "target" } });

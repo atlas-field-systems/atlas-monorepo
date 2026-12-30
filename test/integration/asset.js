@@ -91,6 +91,7 @@ const actions = {
   apply() { measure({ report: "setting", setting: "pause", value: work.requestedSettings.pause }); },
   confirm, finish,
   lateStart({ taskId, eventTime }) { update(taskId, "running", eventTime); },
+  lateFailure({ taskId, eventTime }) { update(taskId, "failed", eventTime, "Wheel stuck"); },
   start() { update(queue[0].id, "running"); },
   fail(reason) { update(queue.shift().id, "failed", now(), reason); report({ queue: { effectiveAt: now(), taskIds: queue.map(t => t.id) } }); },
   cancel() { for (const id of work.cancellations) update(id, "cancelled"); confirm(); },

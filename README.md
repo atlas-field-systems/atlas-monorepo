@@ -1,8 +1,8 @@
 # Atlas
 
-Atlas brings sensor reports, map exploration and control of field devices into one live picture. The [software rover exercise](gateway/README.md#repeat-the-route-and-send-work) drives Scout through a real Gateway. A client joining late gets the current Position and can fetch the whole trail. The browser map is part of the Interface design.
+Atlas brings sensor reports, map exploration and control of field devices into one live picture. The [software rover exercise](gateway/README.md#repeat-the-route-and-send-work) drives Scout through a real Gateway. Open the [Interface](interface/README.md#run-it) during a Run to see the current Position and inspect the trail while the map stays live.
 
-This repository contains Atlas Protocol, Core, the shared client, the Gateway, the software rover and the blueprints for every system. Start with the [system overview](core/docs/systems.md) and [principles](core/docs/principles.md). The [build plan](core/docs/build.md#rehearsals) starts with Atlas Protocol JSON examples for owner review, then the standalone package, then Core, then Core with a Gateway and rover.
+Start with the [system overview](core/docs/systems.md) and [principles](core/docs/principles.md). The [build plan](core/docs/build.md#rehearsals) describes how to rehearse each system as it joins the operation.
 
 | Component | Responsibility |
 | --- | --- |
@@ -19,7 +19,13 @@ Keep each application independently buildable and replaceable. Use the [shared c
 
 When adding an Asset, start with the [Protocol catalogue](protocol/README.md#asset-description). Reuse existing capabilities in any combination. For a new type or capability, follow the [build checks](core/docs/build.md#changing-asset-support).
 
-Follow the [rehearsal order](core/docs/build.md#rehearsals). Give each rehearsal one GitHub spec with sub-issues and one integration branch. Review and test API changes with the clients in scope. Each system keeps its own release and update process.
+Start each [task](core/docs/build.md#planning-work) with a goal and a check that demonstrates it. Review and test API changes with the clients in scope. Each system keeps its own release and update process.
+
+## Working with P-Stack
+
+[AGENTS.md](AGENTS.md) points agents to the blueprints and checks. In Codex, use `$verify-atlas` to run an [operator check](.agents/skills/verify-atlas/features/README.md). For a larger change, start the request with `$t3-pstack:poteto-mode` and describe the result you want to see.
+
+> $verify-atlas Check that Scout's live Position keeps updating while I inspect an earlier point. Show what a second browser sees when it joins late.
 
 ## Automated checks
 
