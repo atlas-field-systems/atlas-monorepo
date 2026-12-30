@@ -190,14 +190,12 @@ function AssetDetails({ asset, view }: { asset: Asset; view: MapView }) {
   const tasks = usePicture(p => p.tasks);
   const fix = useMotion(m => m[asset.id]?.last);
   const following = useUi(u => u.follow === asset.id);
-  const now = useNow();
   const state = doing(asset, tasks, fix);
-  const lost = asset.contact.status === "no" && fix ? " for " + age(now - fix.time) : "";
   const item: Selected = { type: "asset", id: asset.id };
   return (
     <>
       <Head item={item} mark={<Mark item={item} sidc={assetSymbol(asset).sidc} />} name={asset.name}
-        state={<span data-tone={state.tone} {...partOf(item, "state")}>{state.text + lost}</span>} kind={typeName[asset.description.type] + " " + asset.id}
+        state={<span data-tone={state.tone} {...partOf(item, "state")}>{state.text}</span>} kind={typeName[asset.description.type] + " " + asset.id}
         tools={<>
           <button className="icon-button" title="Open full screen" onClick={() => useUi.getState().go("asset", item)}><Maximize2 /></button>
           <button className="icon-button" title="Center on map" onClick={() => fix && view.look(fix)}><Crosshair /></button>
