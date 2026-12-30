@@ -197,6 +197,13 @@ function byEventTime(a: TimedChange, b: TimedChange) {
   return eventTime(a).localeCompare(eventTime(b));
 }
 
+function byWorkTime(a: WorkReport, b: WorkReport) {
+  const time = byEventTime(a, b);
+  if (time || a.type === b.type) return time;
+  // Let a queue clear an older head before a new Task starts in the same millisecond.
+  return a.type === "queue" ? -1 : 1;
+}
+
 // Rebuild the requested order and cancellation evidence known at this instant.
 // Then overlay Asset reports in event order, including outcomes predating a request.
 function reconcile(asset: Asset, changes: WorkChange[], at?: string) {
@@ -236,7 +243,7 @@ function reconcile(asset: Asset, changes: WorkChange[], at?: string) {
         reports.push(change);
     }
   }
-  for (const report of reports.sort(byEventTime)) {
+  for (const report of reports.sort(byWorkTime)) {
     if (report.type === "task") {
       if (tasks.has(report.update.taskId)) applyTask(asset, tasks, report.update);
     } else {

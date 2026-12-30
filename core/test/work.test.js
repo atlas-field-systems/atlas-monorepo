@@ -1563,14 +1563,14 @@ for (const [action, request, wanted] of [
   });
 }
 
-for (const late of [false, true]) {
-  test(`T1 stays wanted when its omission arrives ${late ? "after" : "before"} a reorder`, async (t) => {
+for (const [start, late] of [[12, false], [12, true], [14, false], [14, true]]) {
+  test(`T2 starts at :${start}, T1 omission arrives ${late ? "after" : "before"} a reorder`, async (t) => {
     const omission = confirm(["T2", "T3", "T4"], 12);
     const { desk, north, restart, entries } = await reportWork(t, 4, [
       execution("T1", "running", 10),
       ...(late ? [] : [omission]),
       confirm(["T2", "T3", "T4"], 15),
-      execution("T2", "running", 14),
+      execution("T2", "running", start),
     ]);
     const wanted = late ? ["T2", "T4", "T3"] : ["T2", "T1", "T4", "T3"];
     const moved = changed(north);
