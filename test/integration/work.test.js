@@ -93,6 +93,38 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   same("late queue stayed empty", desk.asset(scout.id).queue.taskIds, []);
 });
 
+test("Live and newly joined operators see the same completed and cancelled Tasks", async t => {
+  const field = await lab(t);
+  await field.startGateway();
+  const { desk } = field;
+  const scout = await field.asset("Scout");
+  await scout.do("drive", 0);
+  const live = await field.open();
+  await map(live.page, "Scout");
+  await live.page.getByTitle("Open full screen").click();
+  const home = { type: "command", assetId: scout.id, action: { command: "return-home" } };
+  await desk.request({ ...home, requestId: "first" });
+  await order(scout, ["T1"]);
+  await scout.do("confirm");
+  await scout.do("finish");
+  await expect("Core accepted completion", () => desk.task("T1")?.execution.state, "done");
+  await reading(live.page, "Tasks", "1 finished");
+  const done = Date.parse(desk.task("T1").execution.eventTime);
+  await scout.do("lateFailure", { taskId: "T1", eventTime: new Date(done - 1).toISOString() });
+  await expect("both reports recorded", async () => (await desk.activity()).flatMap(e => e.update?.state ?? []), ["failed", "done"]);
+
+  field.disconnect();
+  await expect("Gateway offline", () => desk.asset(scout.id).contact.status, "no");
+  await desk.request({ ...home, requestId: "second" });
+  await desk.request({ ...home, requestId: "replacement", doItNow: true });
+  same("Core outcomes", desk.picture().tasks.map(t => t.execution.state), ["done", "cancelled", "pending"]);
+  const fresh = await field.open(1);
+  await map(fresh.page, "Scout");
+  await fresh.page.getByTitle("Open full screen").click();
+  await browsers(desk, live, fresh);
+  for (const { page } of [live, fresh]) await reading(page, "Tasks", "1 finished, 1 cancelled");
+});
+
 test("The outage notice turns red for what failed and is still wrong", async t => {
   const field = await lab(t);
   const { desk } = field;
