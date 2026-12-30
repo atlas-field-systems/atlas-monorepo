@@ -36,19 +36,20 @@ export function tracksOf(sightings: Sighting[], reports = useReports.getState())
       group.from.push(sighting);
     } else groups.push({ first: part, parts: [part], from: [sighting] });
   }
-  // Match the position and affiliation of the sighting that represents each Track.
-  const newestFirst = groups.toSorted((a, b) => timeOf(b.first.sighting) - timeOf(a.first.sighting));
-  const match = (bearing: Sighting) => newestFirst.find(({ first }) =>
-    timeOf(first.sighting) - timeOf(bearing) < 30_000 && pointsAt(bearing, first));
+  // The first sighting represents the Track. Only fixes the bearing covers can give it priority.
+  const fixes = groups.flatMap(group => group.parts.map(fix => ({ group, fix, time: timeOf(fix.sighting) })))
+    .sort((a, b) => b.time - a.time);
+  const match = (bearing: Sighting) => fixes.find(({ group, fix, time }) =>
+    time - timeOf(bearing) < 30_000 && pointsAt(bearing, fix) && (fix === group.first || pointsAt(bearing, group.first)));
   for (const sighting of sightings) {
     if (sighting.measurement.location.form !== "bearing") continue;
-    const group = match(sighting);
-    if (!group) continue;
-    const time = timeOf(group.first.sighting);
+    const found = match(sighting);
+    if (!found) continue;
+    const { group, time } = found;
     if (timeOf(sighting) - time >= 30_000) {
       // An old fix needs a bearing from this thread that picked the same Track at the time.
       openReports(sighting);
-      if (!reports[idOf(sighting)]?.some(earlier => Math.abs(timeOf(earlier) - time) < 30_000 && match(earlier) === group)) continue;
+      if (!reports[idOf(sighting)]?.some(earlier => Math.abs(timeOf(earlier) - time) < 30_000 && match(earlier)?.group === group)) continue;
     }
     group.from.push(sighting);
   }

@@ -58,6 +58,9 @@ test("A bearing follows the newest matching Track and cannot revive another one"
   };
   const tracks = tracksOf([first, second, outside, bearing]);
   assert.deepEqual(tracks.map(t => t.from), [[first, outside], [second, bearing]]);
+  const inside = at("A3", 20, -35, 145);
+  const updated = tracksOf([first, second, inside, bearing]);
+  assert.deepEqual(updated.map(t => t.from), [[first, inside, bearing], [second]]);
 
   const shorter = {
     ...sighting("A4", 3600, { form: "bearing" }),
