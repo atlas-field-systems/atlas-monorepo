@@ -2,6 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import { connect, TransportError, VersionError } from "@atlas-field-systems/client";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { readInstance, save, type Instance } from "./instance.js";
 import { management } from "./management.js";
 import { storage } from "./reports.js";
@@ -46,8 +47,11 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
     unwatch: () => void;
   }>();
   let live = true;
-  const connections = new Map<string, { sent?: string }>();
+  const connections = new Map<string, { sent?: Work }>();
   const handed = new Set<string>();
+  // Tasks sent to the Fieldlink, so the Asset may already have them.
+  const given = new Set<string>();
+  const handingOff = new Set<string>();
   const uncertain = new Set<string>();
   const pending = new Map<string, Promise<void>>();
 
@@ -81,12 +85,54 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
     } satisfies Instance);
   }
 
+  function deliveryError(error: Error) {
+    if (error instanceof TransportError) return;
+    console.log(JSON.stringify({ event: "refused", at: new Date().toISOString(), reason: error.message }));
+  }
+
+  async function handoff(localId: string, assetId: string, taskId: string) {
+    handingOff.add(taskId);
+    try {
+      const reply = await client.request({ type: "handoff", assetId, taskId, requestId: randomUUID() });
+      if (reply.type === "refused") throw Error(reply.reason);
+      handed.add(taskId);
+    } catch (error) {
+      if (error instanceof TransportError && error.outcome === "unknown") uncertain.add(assetId);
+      throw error;
+    } finally {
+      handingOff.delete(taskId);
+    }
+    deliver(localId);
+  }
+
+  function send(localId: string, connection: { sent?: Work }, work: Work) {
+    if (isDeepStrictEqual(work, connection.sent)) return;
+    link.send(localId, work);
+    connection.sent = work;
+    for (const { id } of work.tasks) given.add(id);
+  }
+
+  // A late stop can't be taken back, so it never waits for a handoff. New Tasks and a resume stay behind.
+  function stop(localId: string) {
+    const { assetId } = assets.get(localId)!.assignment;
+    const connection = connections.get(localId);
+    const delivery = client.delivery(assetId);
+    if (!connection || !delivery || uncertain.has(assetId)) return;
+    const { sent } = connection;
+    const pause = delivery.requestedSettings.pause === true;
+    const cancellations = delivery.cancellations?.filter(id => given.has(id)) ?? [];
+    if (!(pause && !sent?.requestedSettings.pause) && cancellations.every(id => sent?.cancellations.includes(id))) return;
+    send(localId, connection, {
+      tasks: delivery.tasks.filter(task => given.has(task.id)).map(({ id, action }) => ({ id, action })),
+      requestedSettings: { ...sent?.requestedSettings, ...pause && { pause } },
+      cancellations,
+    });
+  }
+
   function deliver(localId: string) {
     if (!live) return;
+    stop(localId);
     const { assetId, run: assignedRun } = assets.get(localId)!.assignment;
-    const delivery = client.delivery(assetId);
-    if (!delivery) return;
-    // Capture every order as it arrives, even while a previous handoff awaits Core.
     const connection = connections.get(localId);
     const previous = pending.get(localId) ?? Promise.resolve();
     pending.set(localId, previous.then(async () => {
@@ -95,45 +141,36 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
         const history = await client.workHistory(assetId);
         if (assignedRun !== client.run) return;
         for (const event of history) {
-          if (event.type === "handedOff") handed.add(event.taskId);
+          if (event.type !== "handedOff") continue;
+          handed.add(event.taskId);
+          given.add(event.taskId);
         }
         uncertain.delete(assetId);
+        stop(localId);
       }
       const current = client.delivery(assetId);
       if (!current) return;
       for (const taskId of current.cancellations ?? []) {
-        if (handed.has(taskId)) continue;
+        if (handed.has(taskId) || handingOff.has(taskId)) continue;
         const reply = await client.request({ type: "confirmUnsent", assetId, taskId, requestId: randomUUID() });
         if (reply.type === "refused") throw Error(reply.reason);
       }
       if (!connection || connections.get(localId) !== connection) return;
-      const tasks: Work["tasks"] = [];
-      for (const { id, action } of delivery.tasks) {
-        if (!handed.has(id)) {
-          const task = client.task(id)!;
-          if (task.execution.cancelRequested || task.execution.state === "cancelled") continue;
-          const reply = await client.request({ type: "handoff", assetId, taskId: id, requestId: randomUUID() })
-            .catch(error => {
-              if (error instanceof TransportError && error.outcome === "unknown") uncertain.add(assetId);
-              throw error;
-            });
-          if (reply.type === "refused") throw Error(reply.reason);
-          handed.add(id);
-        }
-        tasks.push({ id, action });
+      const delivery = client.delivery(assetId);
+      if (!delivery) return;
+      // Record independent handoffs together. Each reply rechecks the entire current order.
+      const waiting = delivery.tasks.filter(task => !handed.has(task.id));
+      for (const { id, execution } of waiting) {
+        if (handingOff.has(id) || execution.cancelRequested) continue;
+        handoff(localId, assetId, id).catch(deliveryError);
       }
-      if (connections.get(localId) !== connection) return;
-      const work: Work = {
-        tasks, requestedSettings: delivery.requestedSettings,
-        cancellations: client.delivery(assetId)?.cancellations?.filter(id => handed.has(id)) ?? [],
-      };
-      const encoded = JSON.stringify(work);
-      if (encoded === connection.sent) return;
-      link.send(localId, work);
-      connection.sent = encoded;
-    }).catch(error => {
-      if (!(error instanceof TransportError)) console.log(JSON.stringify({ event: "refused", at: new Date().toISOString(), reason: error.message }));
-    }));
+      if (waiting.length) return;
+      send(localId, connection, {
+        tasks: delivery.tasks.map(({ id, action }) => ({ id, action })),
+        requestedSettings: delivery.requestedSettings,
+        cancellations: delivery.cancellations?.filter(id => handed.has(id)) ?? [],
+      });
+    }).catch(deliveryError));
   }
 
   async function notify(request: Parameters<typeof client.request>[0]) {
@@ -158,6 +195,8 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
       assets.clear();
       connections.clear();
       handed.clear();
+      given.clear();
+      handingOff.clear();
       uncertain.clear();
       pending.clear();
       run = client.run;
