@@ -17,30 +17,33 @@ function endedWhileWaiting(task: Task, events: Event[]) {
 /** A Position from before the return cannot locate the Asset at home. */
 export function routeFix({ id, running, wantedQueue }: Asset, tasks: Task[], fix?: Fix, events: Event[] = []) {
   if (!fix) return;
-  let awaitingOutcome = false;
+  let unresolved: { id: string; started: string } | undefined;
   for (const task of tasks) {
     if (task.assetId !== id || task.action.command !== "return-home") continue;
     const { state, eventTime } = task.execution;
-    if (state === "done" && Date.parse(eventTime) > fix.time) return;
-    if (state !== "running" || running?.taskId === task.id) continue;
-    awaitingOutcome = true;
-    // Core can keep an omitted return in the wanted queue for cancellation. Wait for a Position after the omission.
-    if (!running && wantedQueue.includes(task.id) && !events.some(e =>
-      e.type === "queue" && e.source === id && e.queue.effectiveAt > eventTime &&
-      Date.parse(e.queue.effectiveAt) <= fix.time && !e.queue.taskIds.includes(task.id)
-    )) return;
+    if (state === "pending" || state === "queued") continue;
+    if (state === "running") {
+      if (running?.taskId !== task.id && (!unresolved || eventTime > unresolved.started)) unresolved = { id: task.id, started: eventTime };
+    } else if (Date.parse(eventTime) > fix.time && (state === "done" || !endedWhileWaiting(task, events))) return;
   }
-  if (!awaitingOutcome) return fix;
+  if (!unresolved) return fix;
   if (running) return Date.parse(running.eventTime) <= fix.time ? fix : undefined;
 
-  // While the return outcome is missing, use the last Task that actually ran.
+  // The next Task can finish before either the return outcome or the queue report arrives.
+  const { started } = unresolved;
+  let displaced = !wantedQueue.includes(unresolved.id);
   for (const task of tasks) {
     if (task.assetId !== id) continue;
     const { state, eventTime } = task.execution;
-    if (state === "pending" || state === "queued" || Date.parse(eventTime) <= fix.time) continue;
-    if (state === "running" || state === "done" || !endedWhileWaiting(task, events)) return;
+    if (state === "pending" || state === "queued" || eventTime < started) continue;
+    if ((state === "failed" || state === "cancelled") && endedWhileWaiting(task, events)) continue;
+    if (Date.parse(eventTime) > fix.time) return;
+    if (state === "done" && eventTime > started) displaced = true;
   }
-  return fix;
+  if (displaced) return fix;
+  // Core retains the omitted row for cancellation. Only a Position at or after the omission can start a route.
+  if (events.some(e => e.type === "queue" && e.source === id && e.queue.effectiveAt > started &&
+    Date.parse(e.queue.effectiveAt) <= fix.time && !e.queue.taskIds.includes(unresolved.id))) return fix;
 }
 
 /** Only the Asset knows home. After Return home, the next Move has a destination but no known starting point. */

@@ -91,3 +91,28 @@ test("A return kept for cancellation stops breaking the route once the Asset lea
   assert.equal(legs[1].from, after);
   assert.equal(legsOf([next, retained], fix).end, b);
 });
+
+test("A later completion and a fresh Position locate the Asset before an omitted queue report arrives", () => {
+  const scout = { id: "Scout", wantedQueue: ["T1"] };
+  const returning = { ...home, assetId: scout.id, id: "T1", execution: { state: "running", eventTime: "2026-12-30T11:59:50.000Z" } };
+  const eventTime = "2026-12-30T12:00:00.000Z";
+  const finished = { ...move(a), assetId: scout.id, id: "T2", execution: { state: "done", eventTime } };
+  const arrival = { ...a, time: Date.parse(eventTime) };
+  assert.equal(routeFix(scout, [returning, finished], { ...here, time: arrival.time - 1 }), undefined);
+  assert.equal(routeFix(scout, [finished, returning], arrival), arrival);
+});
+
+test("A failed or cancelled return invalidates an in-transit Position only if the return ran", () => {
+  const scout = { id: "Scout", wantedQueue: [] };
+  const eventTime = "2026-12-30T12:00:00.000Z";
+  const during = { ...here, time: Date.parse(eventTime) - 1 };
+  const fresh = { ...a, time: Date.parse(eventTime) };
+  const start = { type: "task", update: { taskId: "T1", state: "running", eventTime: "2026-12-30T11:59:50.000Z" } };
+  for (const state of ["failed", "cancelled"]) {
+    const task = { ...home, assetId: scout.id, id: "T1", execution: { state, eventTime } };
+    const outcome = { type: "task", update: { taskId: task.id, ...task.execution } };
+    assert.equal(routeFix(scout, [task], during, [start, outcome]), undefined);
+    assert.equal(routeFix(scout, [task], fresh, [start, outcome]), fresh);
+    assert.equal(routeFix(scout, [task], during, [outcome]), during);
+  }
+});

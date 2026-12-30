@@ -213,10 +213,11 @@ export function History({ asset }: { asset: Asset }) {
 }
 
 function AssetDetails({ asset, view }: { asset: Asset; view: MapView }) {
+  const events = useEvents();
   const tasks = usePicture(p => p.tasks);
   const fix = useCurrentFix(asset.id);
   const following = useUi(u => u.follow === asset.id);
-  const state = doing(asset, tasks, fix);
+  const state = doing(asset, tasks, fix, events);
   const item: Selected = { type: "asset", id: asset.id };
   return (
     <>
