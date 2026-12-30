@@ -45,12 +45,14 @@ type Ui = {
   /** What was open on the map screen when it was left. */
   left?: Pick<Ui, "selected" | "open">;
   draft?: Point & { assetId: string }; picking?: string; landing?: string;
-  /** The order someone is dragging an Asset's waiting Tasks into. */
-  order?: { assetId: string; ids: string[] };
+  /** The order someone is dragging an Asset's waiting Tasks into. It goes with the drag, or once Core has answered. */
+  order?: { assetId: string; ids: string[]; held?: boolean };
   /** Placing a new drawing or measurement on the map. */
   tool?: { kind: Tool; from?: Point };
   /** The shared Geo feature someone is changing, the way it will look once saved. */
   changing?: Look & { id: string };
+  /** A shape is on its way to Core. It cannot change until the answer is here. */
+  sending?: boolean;
   menu?: Point & { x: number; y: number }; palette: boolean;
   /** Choosing the offline area on the map, and the box dragged so far. */
   boxing: boolean; box?: Api["AreaOutline"];

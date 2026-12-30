@@ -373,6 +373,7 @@ input.title:hover, input.title:focus, .note-input:hover, .note-input:focus { bac
 .size-chip span { color: var(--key); }
 .size-chip button { width: 20px; height: 20px; margin-right: -7px; color: var(--key); font-size: 15px; text-align: center; pointer-events: auto; }
 .size-chip button:hover { color: var(--text); background: var(--hover); }
+[data-sending="true"] .rl-drawing-handle { pointer-events: none; }
 main .rl-drawing-handle { width: 11px; min-width: 11px; height: 11px; min-height: 11px; background: var(--text); border: 1.5px solid var(--sunk); font-size: 0; }
 main .rl-drawing-handle:focus-visible { outline: 1.5px solid var(--friend); outline-offset: 1px; }
 main .rl-drawing-handle[title="Position"] { width: 20px; height: 20px; background: none; border: 0; } /* A point is its own handle. */

@@ -33,7 +33,8 @@ export function openDrawing<P extends Properties>(viewport: Viewport<P>, uncover
 
   let open: unknown; // The tool in use, or the ID of the drawing being changed.
   function sync() {
-    const { tool, selected, changing } = useUi.getState();
+    const { tool, selected, changing, sending } = useUi.getState();
+    container.dataset.sending = String(!!sending);
     const next = tool ? placing() : changing?.id ?? (selected?.type === "drawing" ? selected.id : undefined);
     if (next === open) return;
     open = undefined;
@@ -46,6 +47,11 @@ export function openDrawing<P extends Properties>(viewport: Viewport<P>, uncover
     }
     container.dataset.placing = String(!!placing());
   }
+  // Another tab moved a corner. The editor goes on from there, or it would put the old shape back.
+  useDrawings.subscribe(all => {
+    const { draft } = editor.getState(), stored = draft && !draft.placing && all.find(d => d.id === draft.feature.id);
+    if (stored && JSON.stringify(stored.geometry) !== JSON.stringify(shapeGeometry(draft.shape))) { open = undefined; editor.cancel(); sync(); }
+  });
 
   /** The size of the shape in hand, beside the pointer. */
   const tip = new Marker({ element: chip(), anchor: "left", offset: [14, 0] });
@@ -87,7 +93,7 @@ export function openDrawing<P extends Properties>(viewport: Viewport<P>, uncover
   container.addEventListener("pointerdown", event => { pressed = event; }, true);
   container.addEventListener("click", event => { if (corner(event) && Math.hypot(event.x - pressed.x, event.y - pressed.y) < 4) done(); }, true);
   addEventListener("keydown", event => {
-    if (!open || (event.target as Element).closest("input, textarea")) return;
+    if (!open || useUi.getState().sending || (event.target as Element).closest("input, textarea")) return;
     const back = placing() && event.key === "Backspace";
     if (placing() && event.key === "Enter") done();
     if (!back && !((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z")) return;

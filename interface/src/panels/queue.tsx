@@ -1,6 +1,6 @@
 // The Tasks an Asset was given, in the order wanted. Dragging a waiting one changes the order.
 import { GripVertical } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { desk, useEvents, useMotion, usePicture, useTrails, type Asset } from "../core";
 import { clock, distance, ordinal } from "../format";
 import { metres, type Point } from "../geo";
@@ -29,8 +29,11 @@ async function arrange() {
   if (useUi.getState().order === order) useUi.setState({ order: undefined });
 }
 
+/** A drag that did not end by letting go changes nothing. */
+const forget = () => { if (useUi.getState().order?.held) useUi.setState({ order: undefined }); };
+
 /** Lets waiting Tasks be dragged up and down. Every row slides to its place, also when someone else changes the order. */
-function useDragging(asset: Asset, waiting: string[]) {
+function useDragging(asset: Asset, waiting: string[], live: boolean) {
   const list = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState<{ id: string; top: number; grab: number }>();
   const seen = useRef<Map<string, number>>(undefined); // How far down each row appeared last.
@@ -47,23 +50,31 @@ function useDragging(asset: Asset, waiting: string[]) {
     }
     seen.current = next;
   });
-  const put = (id: string, place: number) => useUi.setState({ order: { assetId: asset.id, ids: waiting.filter(other => other !== id).toSpliced(place, 0, id) } });
+  const over = !!held && (!live || !waiting.includes(held.id)); // Core is gone, or the Task started.
+  useLayoutEffect(() => { if (over) { setHeld(undefined); forget(); } }, [over]);
+  useEffect(() => forget, []); // Another screen opened.
+  const put = (id: string, place: number, held?: boolean) => useUi.setState({ order: { assetId: asset.id, held, ids: waiting.filter(other => other !== id).toSpliced(place, 0, id) } });
   return {
     held: held?.id,
     list: {
       ref: list,
       onPointerMove({ clientY }: PointerEvent) {
-        if (!held) return;
-        if (!waiting.includes(held.id)) return setHeld(undefined); // It started meanwhile.
+        if (!held || over) return;
         const all = rows(), own = all.get(held.id)!, others = waiting.filter(id => id !== held.id).map(id => all.get(id)!);
         const first = all.get(waiting[0])!, last = all.get(waiting.at(-1)!)!;
         const wanted = clientY - list.current!.getBoundingClientRect().top - held.grab;
         const top = Math.max(first.offsetTop, Math.min(last.offsetTop + last.offsetHeight - own.offsetHeight, wanted));
         setHeld({ ...held, top });
         const place = others.filter(row => row.offsetTop + row.offsetHeight / 2 - (row.offsetTop > own.offsetTop ? own.offsetHeight : 0) < top).length;
-        if (waiting[place] !== held.id) put(held.id, place);
+        if (waiting[place] !== held.id) put(held.id, place, true);
       },
-      onLostPointerCapture() { setHeld(undefined); void arrange(); },
+      onLostPointerCapture() {
+        const { order } = useUi.getState();
+        setHeld(undefined);
+        if (!order?.held) return;
+        useUi.setState({ order: { ...order, held: false } });
+        void arrange();
+      },
     },
     lift: (id: string) => ({ currentTarget, target, clientY, pointerId, button }: PointerEvent) => {
       if (button || (target as Element).closest(".text-button")) return;
@@ -92,7 +103,7 @@ export function Queue({ asset }: { asset: Asset }) {
   const moving = useUi(u => u.order?.assetId === asset.id && u.order);
   const wanted = orderOf(asset), confirmed: string[] = asset.queue?.taskIds ?? [];
   const waiting = wanted.filter(id => id !== asset.running?.taskId);
-  const { held, list, lift, step } = useDragging(asset, waiting);
+  const { held, list, lift, step } = useDragging(asset, waiting, live);
   const queue = wanted.map(id => tasks.find(t => t.id === id)).filter(t => t !== undefined);
   const cancelling = tasks.filter(t => t.assetId === asset.id && t.execution.cancelRequested && !wanted.includes(t.id));
   let from: Point | undefined = fix;

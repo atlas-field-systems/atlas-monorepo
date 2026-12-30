@@ -14,6 +14,11 @@ import { FeatureMark, sizeOf } from "./features";
 import { Facts, Head } from "./list";
 
 type Changed = (fields: Partial<Look>) => void;
+/** Nothing about a shape can change while it is on its way. The answer would undo it. */
+async function submitShape(request: Parameters<typeof ask>[0]) {
+  useUi.setState({ sending: true });
+  try { return await ask(request); } finally { useUi.setState({ sending: false }); }
+}
 /** Enter and Escape only leave the field. Everything typed is kept already. */
 function leave(event: KeyboardEvent<HTMLInputElement>) {
   if (event.key !== "Enter" && event.key !== "Escape") return;
@@ -24,24 +29,25 @@ function leave(event: KeyboardEvent<HTMLInputElement>) {
 const Crossed = () => <p className="note" data-tone="warn">The outline crosses itself.</p>;
 
 function Name({ label, fresh, onChange }: { label: string; /** Nobody named it yet. */ fresh?: boolean; onChange: Changed }) {
-  const input = useRef<HTMLInputElement>(null), before = useRef(label);
+  const input = useRef<HTMLInputElement>(null), before = useRef(label), sending = useUi(u => u.sending);
   useEffect(() => { if (fresh) input.current!.select(); }, []);
-  return <input className="title" aria-label="Name" ref={input} value={label} onChange={e => onChange({ label: e.target.value })}
+  return <input className="title" aria-label="Name" ref={input} readOnly={sending} value={label} onChange={e => onChange({ label: e.target.value })}
     onFocus={() => { before.current = label; }} onBlur={() => { if (!label.trim()) onChange({ label: before.current }); }}
     onKeyDown={leave} />;
 }
 
 function Colors({ colour, onChange }: { colour: Look["colour"]; onChange: Changed }) {
+  const sending = useUi(u => u.sending);
   return (
     <div className="colors" role="radiogroup" aria-label="Color">
       {(Object.keys(featureColors) as Look["colour"][]).map(name => (
-        <button key={name} role="radio" title={name[0].toUpperCase() + name.slice(1)} aria-checked={name === colour} style={{ background: featureColors[name] }} onClick={() => onChange({ colour: name })} />
+        <button key={name} role="radio" title={name[0].toUpperCase() + name.slice(1)} aria-checked={name === colour} disabled={sending} style={{ background: featureColors[name] }} onClick={() => onChange({ colour: name })} />
       ))}
     </div>
   );
 }
 const Note = ({ note = "", onChange }: { note?: string; onChange: Changed }) =>
-  <input className="note-input" aria-label="Note" value={note} placeholder="Add a note" onChange={e => onChange({ note: e.target.value || undefined })} onKeyDown={leave} />;
+  <input className="note-input" aria-label="Note" readOnly={useUi(u => u.sending)} value={note} placeholder="Add a note" onChange={e => onChange({ note: e.target.value || undefined })} onKeyDown={leave} />;
 
 /** Deleting cannot be undone, so it asks first. */
 function Sure({ name, shared, onCancel, onDelete }: { name: string; shared?: boolean; onCancel(): void; onDelete(): void }) {
@@ -67,14 +73,12 @@ export function DrawingDetails({ id, view }: { id: string; view: MapView }) {
   const drawing = useDrawings(all => all.find(d => d.id === id));
   const now = useSketch(s => s.now?.id === id ? s.now : undefined);
   const live = usePicture(p => p.status === "live");
-  const [asking, setAsking] = useState(false), [sending, setSending] = useState(false);
+  const [asking, setAsking] = useState(false), sending = useUi(u => u.sending);
   if (!drawing) return null;
   const { label, colour, note, geometry } = drawing;
   const edit: Changed = fields => change(id, fields);
   async function share() {
-    setSending(true);
-    const reply = await ask({ type: "createFeature", feature: { label: label.trim(), colour, ...(note && { note }), geometry } });
-    setSending(false);
+    const reply = await submitShape({ type: "createFeature", feature: { label: label.trim(), colour, ...(note && { note }), geometry } });
     if (reply?.type !== "accepted" || !("featureId" in reply)) return;
     const { selected, select, open } = useUi.getState(), { featureId } = reply;
     restructure(() => { // The shared one takes its place.
@@ -106,7 +110,7 @@ export function FeatureDetails({ id, view }: { id: string; view: MapView }) {
   const now = useSketch(s => s.now?.id === id ? s.now : undefined);
   const live = usePicture(p => p.status === "live");
   const events = useEvents();
-  const [asking, setAsking] = useState(false), [sending, setSending] = useState(false);
+  const [asking, setAsking] = useState(false), sending = useUi(u => u.sending);
   useEffect(() => { if (!feature && useUi.getState().selected?.id === id) useUi.getState().select(); }, [!feature]); // Someone deleted it.
   if (!feature) return null;
   const { label, colour, note } = changing ?? feature, geometry = now?.geometry ?? feature.geometry;
@@ -115,9 +119,7 @@ export function FeatureDetails({ id, view }: { id: string; view: MapView }) {
   const history = events.filter(e => (e.type === "featureCreated" || e.type === "featureReplaced") && e.feature.id === id);
   const by = (event?: typeof history[number]) => event && "actor" in event && event.actor !== "core" && `${clock(timeOf(event))} by ${event.actor.name}`;
   async function save() {
-    setSending(true);
-    const reply = await ask({ type: "replaceFeature", featureId: id, feature: { label: label.trim(), colour, ...(note && { note }), geometry } });
-    setSending(false);
+    const reply = await submitShape({ type: "replaceFeature", featureId: id, feature: { label: label.trim(), colour, ...(note && { note }), geometry } });
     if (reply?.type === "accepted" && useUi.getState().changing?.id === id) turn();
   }
   const rows: [string, ReactNode][] = changing

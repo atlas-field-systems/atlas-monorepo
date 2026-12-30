@@ -81,7 +81,8 @@ export async function submit(request: Unsent): Promise<Outcome> {
     const asset = id && desk.asset(id);
     useUi.getState().tell({
       tone: "warn", text: "Core did not answer",
-      detail: asset ? `Check ${asset.name}’s work before sending again.` : "Check the result before trying again.",
+      detail: request.type === "createFeature" ? `${request.feature.label} may already be shared. Check the list before sharing again.`
+        : asset ? `Check ${asset.name}’s work before sending again.` : "Check the result before trying again.",
     });
   }
 }

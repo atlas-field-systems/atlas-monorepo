@@ -16,7 +16,12 @@ const kept = (): Drawing[] => JSON.parse(localStorage.getItem(key) ?? "[]");
 /** Private drawings. This browser keeps them, also after the Run ends. */
 export const useDrawings = create(kept);
 const keep = (all: Drawing[]) => { useDrawings.setState(all, true); localStorage.setItem(key, JSON.stringify(all)); };
-addEventListener("storage", e => { if (e.key === key) useDrawings.setState(kept(), true); }); // Another tab changed them.
+addEventListener("storage", e => { // Another tab changed them.
+  if (e.key !== key) return;
+  useDrawings.setState(kept(), true);
+  const { selected, select } = useUi.getState();
+  if (selected?.type === "drawing" && !useDrawings.getState().some(d => d.id === selected.id)) select();
+});
 
 function add(geometry: Geometry) {
   const all = useDrawings.getState(), name = shapeName[geometry.type], taken = all.map(d => d.label);

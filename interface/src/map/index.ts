@@ -575,7 +575,8 @@ export async function openMap(container: HTMLElement) {
     }
     const fix = onTrail({ point, lngLat });
     if (fix) return useUi.setState({ at: fix.time });
-    const [shape] = map.queryRenderedFeatures([point.x, point.y], { layers: ["feature-point", "feature-name", "feature-point-name", "feature-line-name", "feature-reach"] });
+    const shape = map.queryRenderedFeatures([point.x, point.y], { layers: ["feature-point", "feature-name", "feature-point-name", "feature-line-name", "feature-reach"] })
+      .find(({ properties }) => properties.id); // A measurement only shows its distance.
     if (shape || screen === "map") select(shape && { type: shape.properties.private ? "drawing" : "feature", id: shape.properties.id });
     if (shape && screen === "map") camera.uncover(point);
   });

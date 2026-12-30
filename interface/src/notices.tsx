@@ -1,9 +1,9 @@
 import { X } from "lucide-react";
 import { useEffect } from "react";
-import { desk, useEvents, usePicture, type Event } from "./core";
+import { useEvents, useOutage, usePicture, type Event } from "./core";
 import { describe } from "./describe";
 import { span } from "./format";
-import { missedDuring, missedIn, type Missed } from "./missed";
+import { missedDuring, type Outage } from "./missed";
 import { shared } from "./moves";
 import { taskName } from "./state";
 import { useUi, type Notice, type Selected } from "./ui";
@@ -59,9 +59,8 @@ function contactNotices(before: Event[], fresh: Event[]): Said[] {
   });
 }
 
-type Picture = ReturnType<typeof usePicture.getState>;
 /** The Gateways that went out of contact since that picture, and the Assets that did so on their own. */
-function lostSince(before: Picture) {
+function lostSince(before: Outage["before"]) {
   const { gateways, assets } = usePicture.getState();
   const went = <T extends { id: string; contact: { status: string } }>(now: T[], old: T[]) =>
     now.filter(one => one.contact.status === "no" && old.find(o => o.id === one.id)?.contact.status !== "no");
@@ -69,10 +68,10 @@ function lostSince(before: Picture) {
   return { gateways: gone, assets: went(assets, before.assets).filter(asset => !gone.some(gateway => gateway.assetIds.includes(asset.id))) };
 }
 /** What went wrong during an outage and still is. */
-function failuresIn(events: Event[], { after, through }: Missed, before: Picture) {
+function failuresIn({ events, before }: Outage) {
   const lost = lostSince(before);
   return [
-    ...events.slice(after, through).flatMap(event => {
+    ...events.flatMap(event => {
       const said = contactIn(event) ? undefined : noticeFor(event) ?? describe(event, id => nameOf(id) ?? "", id => id);
       return said?.tone === "bad" ? [said] : [];
     }),
@@ -95,27 +94,23 @@ export function Notices() {
       if (from !== undefined) contactNotices(events.slice(0, from), events.slice(from)).forEach(tell);
       from = undefined;
     };
-    let last = desk.outage, before = usePicture.getState();
-    const stop = usePicture.subscribe((now, old) => { if (old.status !== "live" && now.status === "live") before = old; });
-    function back(outage: NonNullable<typeof desk.outage>, old: Picture) {
-      const events = useEvents.getState(), missed = missedDuring(outage, events);
-      const failures = failuresIn(events, missed, old), hidden = missedIn(events, missed).length;
+    function back(outage: Outage) {
+      const missed = missedDuring(outage), failures = failuresIn(outage), hidden = missed.events.length;
       const text = "Core back after " + span(missed.to - missed.from);
       if (failures.length) tell({ tone: "bad", text, detail: hidden + " missed", missed: { ...missed, failed: failures.length }, failures });
       else tell({ text, ...(hidden ? { detail: hidden + " missed", missed } : { detail: "Nothing missed" }) });
     }
+    const stop = useOutage.subscribe(({ last }) => {
+      const { gateways, assets } = lostSince(last!.before);
+      // When Core itself restarts, the Gateways and Assets need a moment to come back too.
+      if (gateways.length || assets.length) setTimeout(back, 3000, last);
+      else back(last!);
+    });
     const quit = useEvents.subscribe((events, old) => {
       if (events.length < old.length) from = undefined; // Another Run.
-      const { outage } = desk;
-      if (outage && outage !== last && events.length >= outage.through) {
-        last = outage;
-        const { gateways, assets } = lostSince(before);
-        // When Core itself restarts, the Gateways and Assets need a moment to come back too.
-        if (gateways.length || assets.length) setTimeout(back, 3000, outage, before);
-        else back(outage, before);
-      }
+      if (events.length > old.length && events[old.length] === useOutage.getState().last?.events[0]) return; // One notice covers a whole outage.
       for (const [i, event] of events.slice(old.length).entries()) {
-        if (!isNew(event) || outage && old.length + i < outage.through) continue; // One notice covers a whole outage.
+        if (!isNew(event)) continue;
         const notice = noticeFor(event);
         if (notice) tell(notice);
         if (from === undefined && contactIn(event)) {
@@ -138,8 +133,8 @@ export function Notices() {
             if (!missed) return;
             catchUp(missed);
             dismiss(id);
-          }}><b>{text}</b>{detail && <span {...(missed && shared("missed", missed.after))}>{detail}</span>}
-            {failures && <><strong {...shared("missed", missed!.after, "failed")}>{failures.length} failed</strong>
+          }}><b>{text}</b>{detail && <span {...(missed && shared("missed", missed.from))}>{detail}</span>}
+            {failures && <><strong {...shared("missed", missed!.from, "failed")}>{failures.length} failed</strong>
               <ul>{failures.slice(0, 4).map(({ text, detail }, i) => <li key={i}><b>{text}</b> {detail}</li>)}{failures.length > 4 && <li>and {failures.length - 4} more</li>}</ul></>}</button>
           <button className="icon-button" title="Dismiss" onClick={() => useUi.getState().dismiss(id)}><X /></button>
         </div>
