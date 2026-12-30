@@ -68,3 +68,24 @@ test("Pinned battery and ground readings belong to the selected Asset and instan
   await request.continue();
   await cell("Battery").getByText("25%").waitFor();
 });
+
+test("Scout stays in contact while its history catches up", async t => {
+  const { north, page, openPage } = await workspace(t);
+  const description = { type: "rover", commands: [], reports: ["position"], settings: [], limits: {} };
+  await north.request({ type: "register", requestId: "register", asset: { name: "Scout", description, availableCommands: [] } });
+  await north.request({ type: "contact", requestId: "contact", assetId: "A1", status: "yes" });
+  await openPage(`
+    import { createRoot } from "react-dom/client";
+    import { Details } from "./panels/details";
+    window.atlas = createRoot(document.querySelector(".boot"));
+    window.atlas.render(<Details item={{ type: "asset", id: "A1" }} />);
+  `);
+  const contact = page.getByRole("row", { name: "Contact Via North" });
+  const history = page.getByRole("row", { name: "History Catching up" });
+  await contact.waitFor();
+  for (const gatewayPending of [true, false]) {
+    await north.request({ type: "backlog", requestId: "backlog", assetId: "A1", gatewayPending, fieldlinkPending: false });
+    await history.waitFor({ state: gatewayPending ? "visible" : "hidden" });
+    assert.ok(await contact.isVisible());
+  }
+});
