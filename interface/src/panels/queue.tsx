@@ -115,7 +115,7 @@ export function Queue({ asset }: { asset: Asset }) {
   const { held, list, lift, step } = useDragging(asset, waiting, live);
   const queue = wanted.map(id => tasks.find(t => t.id === id)).filter(t => t !== undefined);
   const cancelling = tasks.filter(t => t.assetId === asset.id && t.execution.cancelRequested && !wanted.includes(t.id));
-  const { legs } = legsOf([...queue, ...cancelling], routeFix(asset, tasks, fix, events));
+  const { legs } = legsOf([...queue, ...cancelling], routeFix(asset, tasks, fix, events), asset.running);
   return (
     <section>
       <div className="queue-head">

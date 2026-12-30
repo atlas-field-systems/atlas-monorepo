@@ -5,7 +5,7 @@ import { legsOf, routeFix } from "../src/legs.ts";
 const here = { latitude: 35.911, longitude: -81.88 };
 const a = { latitude: 35.912, longitude: -81.88 }, b = { latitude: 35.915, longitude: -81.88 };
 const move = position => ({ action: { command: "move-to", position } });
-const home = { action: { command: "return-home" } };
+const home = { action: { command: "return-home" }, execution: { state: "queued" } };
 const land = { action: { command: "land" } }, takeoff = { action: { command: "takeoff" } };
 
 test("Return home breaks the route until a Move gives a known starting point again", () => {
@@ -33,7 +33,7 @@ test("After returning home, estimates wait for a Position measured at or after a
 });
 
 test("A Move can start and finish while the Return home outcome is still missing", () => {
-  const scout = { id: "Scout" };
+  const scout = { id: "Scout", wantedQueue: [] };
   const returning = { ...home, assetId: scout.id, id: "T1", execution: { state: "running", eventTime: "2026-12-30T11:59:50.000Z" } };
   const started = { ...move(a), assetId: scout.id, id: "T2", execution: { state: "running", eventTime: "2026-12-30T12:00:00.000Z" } };
   const running = { taskId: started.id, eventTime: started.execution.eventTime };
@@ -56,7 +56,7 @@ test("A Move can start and finish while the Return home outcome is still missing
 });
 
 test("Cancelling a waiting Move leaves the last measured route intact", () => {
-  const scout = { id: "Scout" };
+  const scout = { id: "Scout", wantedQueue: [] };
   const returning = { ...home, assetId: scout.id, id: "T1", execution: { state: "running", eventTime: "2026-12-30T11:59:50.000Z" } };
   const running = { taskId: "T2", eventTime: "2026-12-30T12:00:00.000Z" };
   const started = { ...move(a), assetId: scout.id, id: running.taskId, execution: { state: "running", eventTime: running.eventTime } };
@@ -71,4 +71,23 @@ test("Cancelling a waiting Move leaves the last measured route intact", () => {
   assert.equal(routeFix(scout, tasks, fix, [cancelled]), fix);
   const unsent = { ...waiting, cancellation: { confirmedBy: "core" } };
   assert.equal(routeFix(scout, [returning, finished, unsent], fix, []), fix);
+});
+
+test("A return kept for cancellation stops breaking the route once the Asset leaves it out", () => {
+  const scout = { id: "Scout", wantedQueue: ["T1", "T2"] };
+  const eventTime = "2026-12-30T12:00:00.000Z";
+  const retained = { ...home, assetId: scout.id, id: "T1", execution: { state: "running", eventTime } };
+  const next = { ...move(b), id: "T2", assetId: scout.id, execution: { state: "queued" } };
+  const queue = [retained, next];
+  const dropped = { type: "queue", source: scout.id, queue: { effectiveAt: "2026-12-30T12:00:05.000Z", taskIds: ["T2"] } };
+  const during = { ...here, time: Date.parse(eventTime) + 1000 };
+  const after = { ...a, time: Date.parse(dropped.queue.effectiveAt) + 1000 };
+  assert.equal(legsOf(queue, during, { taskId: "T1", eventTime }).legs[1].from, undefined);
+  assert.equal(routeFix(scout, queue, during, [dropped]), undefined);
+  const fix = routeFix(scout, queue, after, [dropped]);
+  assert.equal(legsOf([retained], fix).end, after);
+  const { legs } = legsOf(queue, fix);
+  assert.equal(legs[0].task, retained);
+  assert.equal(legs[1].from, after);
+  assert.equal(legsOf([next, retained], fix).end, b);
 });

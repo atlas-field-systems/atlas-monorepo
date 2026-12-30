@@ -240,7 +240,7 @@ export async function openMap(container: HTMLElement) {
   }
 
   function route(asset: Asset, here?: Point) {
-    const { legs, end } = legsOf(orderOf(asset).flatMap(id => desk.task(id) ?? []), here);
+    const { legs, end } = legsOf(orderOf(asset).flatMap(id => desk.task(id) ?? []), here, asset.running);
     const paths: Point[][] = here ? [[here]] : [];
     for (const { from, to } of legs) {
       if (!to) continue;
