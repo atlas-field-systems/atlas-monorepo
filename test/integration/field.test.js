@@ -1,6 +1,6 @@
 import test from "node:test";
 import { lab, expect, same } from "./lab.js";
-import { browsers, fixes, map, panel, parity, place, reading, select, tab, visible } from "./parity.js";
+import { browsers, button, fixes, map, panel, parity, place, reading, select, tab, visible } from "./parity.js";
 
 const square = { type: "Polygon", coordinates: [[[-81.88, 35.9], [-81.879, 35.9], [-81.879, 35.901], [-81.88, 35.901], [-81.88, 35.9]]] };
 const radarFix = {
@@ -73,7 +73,7 @@ test("An open trail gains late fixes while the map and the other screens stay li
   await browsers(field.desk, first, late);
 });
 
-test("Camera ground area, radar thread, sensor capabilities and shared drawing", async t => {
+test("Camera ground area, radar thread and sensor capabilities", async t => {
   const field = await lab(t);
   const { desk } = field;
   await field.startGateway();
@@ -113,8 +113,6 @@ test("Camera ground area, radar thread, sensor capabilities and shared drawing",
   const distances = ring().slice(0, -1).map(([lon, lat]) =>
     Math.round(111320 * Math.hypot(lat - origin.latitude, (lon - origin.longitude) * Math.cos(origin.latitude * Math.PI / 180))));
   same("100 m mast, ground between 50° and 40° below horizontal", [Math.min(...distances), Math.max(...distances)], [84, 119]);
-  const feature = { label: "Camp", colour: "blue", note: "Meeting place", geometry: square };
-  const { featureId } = await desk.request({ type: "createFeature", feature, requestId: "draw" });
   const late = await field.open(1);
   await late.page.locator(".home-map a").click();
   for (const { page } of [first, late]) {
@@ -130,9 +128,6 @@ test("Camera ground area, radar thread, sensor capabilities and shared drawing",
     await reading(page, "Reports", "2");
     await reading(page, "Confidence", "81%");
     await reading(page, "Speed", "5.0 m/s");
-    await panel(page, "Geo features");
-    await select(page, "Camp");
-    await reading(page, "Note", "Meeting place");
   }
   await parity(field, lens, radar, meter, mule);
   await browsers(desk, first, late);
@@ -141,6 +136,82 @@ test("Camera ground area, radar thread, sensor capabilities and shared drawing",
   await parity(field, lens, radar, meter, mule);
   await browsers(desk, first, late);
   same("regions after restart", desk.picture().observations, before.observations);
-  same("drawing history", (await desk.featureHistory(featureId))[0].feature, before.features[0]);
-  same("drawing after restart", desk.feature(featureId).geometry, square);
+});
+
+test("A drawing stays on its device until shared, and a measurement until the page closes", async t => {
+  const field = await lab(t);
+  const { desk } = field;
+  const first = await field.open(), other = await field.open(1);
+  const a = first.page, b = other.page;
+  for (const page of [a, b]) {
+    await page.locator(".home-map a").click();
+    await panel(page, "Geo features");
+  }
+  const corner = number => a.getByLabel("Vertex " + number, { exact: true });
+  async function draw(tool, ...points) {
+    await button(a.locator(".tools"), tool).click();
+    const [first, ...rest] = points;
+    // The map takes no click before its ground has loaded.
+    await expect("first corner", async () => {
+      await a.mouse.click(...first);
+      return corner(1).count();
+    }, 1);
+    for (const [i, point] of rest.entries()) {
+      await a.mouse.click(...point);
+      await corner(i + 2).waitFor();
+    }
+    await a.keyboard.press("Enter");
+  }
+  const names = page => page.locator(".pane:first-child .tab b").allTextContents();
+  const measured = () => a.locator(".size-chip b").allTextContents();
+  const changes = async () => (await desk.activity()).filter(e => e.type.startsWith("feature")).map(e => e.type);
+
+  await draw("Measure", [600, 300], [800, 300]);
+  await expect("one measurement", async () => (await measured()).map(text => /^\d.* k?m$/.test(text)), [true]);
+  await draw("Area", [600, 400], [800, 400], [800, 560], [600, 560]);
+  await a.getByLabel("Name").fill("Camp");
+  await a.getByLabel("Note").fill("Meeting place");
+  await a.getByRole("radio", { name: "Green" }).click();
+  await reading(a, "Seen by", "Only this device");
+
+  await a.reload();
+  await tab(a, "Camp").click();
+  await corner(4).waitFor(); // The map has drawn everything it kept.
+  same("measurement gone", await measured(), []);
+  await expect("note kept", () => a.getByLabel("Note").inputValue(), "Meeting place");
+  same("Core never heard of it", [desk.picture().features, await changes(), await names(b)], [undefined, [], []]);
+
+  await button(a, "Share").click();
+  await select(b, "Camp");
+  await reading(b, "Note", "Meeting place");
+  for (const page of [a, b]) await reading(page, "Seen by", "Everyone");
+  const [camp] = desk.picture().features;
+  same("shared as drawn", [camp.label, camp.colour, camp.note, camp.geometry.type, camp.geometry.coordinates[0].length],
+    ["Camp", "green", "Meeting place", "Polygon", 5]);
+  same("one drawing, not two", await names(a), ["Camp"]);
+
+  // The other operator changes it.
+  await button(b, "Edit").click();
+  await b.getByLabel("Name").fill("Base camp");
+  await b.getByLabel("Vertex 1", { exact: true }).waitFor();
+  const from = await b.getByLabel("Vertex 1", { exact: true }).boundingBox();
+  await b.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await b.mouse.down();
+  await b.mouse.move(from.x - 60, from.y - 40, { steps: 6 });
+  await b.mouse.up();
+  await button(b, "Save").click();
+  for (const page of [a, b]) await visible(page.locator(".detail-head"), "Base camp");
+  await expect("recorded edit", () => desk.feature(camp.id).label, "Base camp");
+  const corners = ({ geometry }) => geometry.coordinates[0].slice(0, -1);
+  same("only the first corner moved", corners(desk.feature(camp.id)).map((point, i) => String(point) === String(corners(camp)[i])), [false, true, true, true]);
+  await browsers(desk, first, other);
+  const { geometry } = desk.feature(camp.id);
+  await field.restartCore();
+  same("drawing after restart", desk.feature(camp.id).geometry, geometry);
+  await browsers(desk, first, other);
+
+  await button(a, "Delete").click();
+  await button(a.getByRole("alertdialog"), "Delete").click();
+  for (const page of [a, b]) await expect("gone for both", () => names(page), []);
+  same("history", await changes(), ["featureCreated", "featureReplaced", "featureDeleted"]);
 });
