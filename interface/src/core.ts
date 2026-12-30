@@ -1,8 +1,9 @@
 // The live picture. Everything here comes from Core through the shared client.
-import { connect, type Status } from "@atlas-field-systems/client";
+import type { Status } from "@atlas-field-systems/client";
 import type { Api } from "@atlas-field-systems/api";
 import { create } from "zustand";
 import { metres, type Point } from "./geo";
+import { join } from "./join";
 import { idOf, landingOf } from "./sightings";
 import { useUi } from "./ui";
 
@@ -14,22 +15,6 @@ export type Feature = Extract<Api["FeatureRecord"], { attribution: unknown; geom
 export type Plugin = NonNullable<ReturnType<typeof desk.picture>["plugins"]>[number];
 export type Event = Api["ActivityEvent"];
 
-function device() {
-  const id = localStorage.getItem("atlas-device") ?? crypto.randomUUID();
-  localStorage.setItem("atlas-device", id);
-  const name = /Mac/.test(navigator.userAgent) ? "Mac" : /Windows/.test(navigator.userAgent) ? "Windows PC" : "Linux PC";
-  return { kind: "interface" as const, name, deviceId: id };
-}
-async function join() {
-  for (;;) {
-    try {
-      return await connect(location.origin, device());
-    } catch (error) {
-      document.querySelector(".boot")!.textContent = "Waiting for Core. " + (error as Error).message;
-      await new Promise(resolve => setTimeout(resolve, 1000));
-    }
-  }
-}
 export const desk = await join();
 
 type Picture = {

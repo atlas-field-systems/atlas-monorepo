@@ -4,6 +4,26 @@ import { connect } from "@atlas-field-systems/client";
 import { lab, expect, same } from "./lab.js";
 import { browsers, button, map, order, reading, visible } from "./parity.js";
 
+test("A normal Run keeps the signed-in operator on the map through a reload", async t => {
+  const field = await lab(t, { initialAdmin: { username: "admin", password: crypto.randomUUID() } });
+  const username = "pat", password = crypto.randomUUID();
+  const account = await field.desk.request({ type: "createAccount", requestId: "pat", username, password, role: "operator" });
+  same("operator created", account.type, "accepted");
+  const { page, frames } = await field.open();
+  await page.getByLabel("Username").fill(username);
+  await page.getByLabel("Password").fill("wrong");
+  await button(page, "Sign in").click();
+  await page.getByRole("alert").waitFor();
+  await page.getByLabel("Password").fill(password);
+  await button(page, "Sign in").click();
+  await page.getByRole("link", { name: "Map", exact: true }).click();
+  const session = frames.find(f => f.type === "snapshot").session;
+  same("Core identity", [session.username, session.role], [username, "operator"]);
+  await page.reload();
+  await button(page, "Show all Assets").waitFor();
+  same("same session after reload", frames.filter(f => f.type === "snapshot").map(f => f.session), [session, session]);
+});
+
 test("System controls the real Gateway and grants and removes Plugin control", async t => {
   const field = await lab(t);
   const { desk } = field;

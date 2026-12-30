@@ -502,7 +502,9 @@ export async function startCore(options: Options) {
       closeRevoked();
       return res.writeHead(204).end();
     }
-    if (state.auth && req.method === "POST" && path === "/ticket") {
+    if (req.method === "POST" && path === "/ticket") {
+      // An open Run cannot renew a session from the previous normal Run.
+      if (!state.auth) return res.writeHead(401).end();
       const result = state.auth.issue(authorization);
       if (!isLiveTicket(result)) return res.writeHead(500).end();
       return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
