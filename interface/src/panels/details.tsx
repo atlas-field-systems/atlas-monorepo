@@ -9,12 +9,12 @@ import { fixAt, type MapView } from "../map";
 import { assetSymbol, sightingSymbol } from "../map/symbols";
 import { shared } from "../moves";
 import { openReports, useReports, useSeen } from "../seen";
-import { battery, doing, endOf, taskName, typeName } from "../state";
+import { battery, doing, endOf, pauseOf, taskName, typeName } from "../state";
 import { idOf, landingOf, sensorName, size, spotOf, timeOf as seenAt, titleOf } from "../sightings";
 import type { SourceId } from "../system";
 import { useTracks } from "../tracks";
 import { useUi, type Selected } from "../ui";
-import { appliedPause, ask, assetOf, timeOf } from "../work";
+import { ask, assetOf, timeOf } from "../work";
 import { useNames, useTaskNames } from "./activity";
 import { DrawingDetails, FeatureDetails } from "./shapes";
 import { Facts, Head, Mark, partOf } from "./list";
@@ -138,7 +138,7 @@ export function Readings({ asset, view, without = [] }: { asset: Asset; view: Ma
     const running = all.find(t => t.id === a.running?.taskId);
     return running ? taskName(running.action) + " " + running.id : "None";
   };
-  const measured = (kind: "position" | "battery" | "camera") => {
+  const measured = (kind: "position" | "battery" | "camera" | "setting") => {
     const r = report(asset, kind);
     return r && now - Date.parse(r.measuredAt);
   };
@@ -163,7 +163,10 @@ export function Readings({ asset, view, without = [] }: { asset: Asset; view: Ma
     rows.push(["Battery", charge?.text, then && battery(then.asset)?.text, measured("battery"), charge?.tone]);
   }
   if (reports.includes("camera")) rows.push(["Camera", aim(camera), aim(cameraThen), measured("camera")]);
-  if (settings.includes("pause")) rows.push(["Pause", appliedPause(asset) ? "On" : "Off", then && (appliedPause(then.asset) ? "On" : "Off")]);
+  if (settings.includes("pause")) {
+    const onOff = (value?: boolean) => value === undefined ? "Not reported" : value ? "On" : "Off";
+    rows.push(["Pause", onOff(pauseOf(asset).reported), then && onOff(pauseOf(then.asset).reported), measured("setting")]);
+  }
 
   return (
     <table className="readings" data-then={at !== undefined}>

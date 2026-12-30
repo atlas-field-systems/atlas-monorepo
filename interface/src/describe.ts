@@ -25,7 +25,7 @@ export function describe(event: Event, name: (id?: string) => string, task: (id:
       return { text: who((state === "done" ? "finished " : "cancelled ") + what) };
     }
     case "contact": return event.status === "no" ? { text: who("lost contact"), tone: "bad" } : { text: who("in contact") };
-    case "settingRequested": return { text: `${event.setting.value ? "Pause" : "Resume"} sent${to} by ${event.actor.name}` };
+    case "settingRequested": return { text: `${event.setting.value ? "Pause" : "Resume"} requested${asset && " for " + asset} by ${event.actor.name}` };
     case "measured": return event.measurement.report === "setting" ? { text: who(event.measurement.value ? "paused" : "resumed") } : undefined;
     case "connected": return { text: event.actor.name + " connected" };
     case "disconnected": return { text: event.session.name + " disconnected" + (event.actor === "core" ? "" : " by " + event.actor.name), tone: event.session.kind === "gateway" ? "bad" : undefined };
