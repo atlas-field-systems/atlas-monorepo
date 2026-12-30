@@ -181,11 +181,14 @@ test("Core refuses a corrupt Run entry even on the last line", async (t) => {
   const core = await start(false);
   const path = join(data, core.inspectRun().run + ".jsonl");
   await core.close();
-  const complete = readFileSync(path, "utf8");
-  for (const invalid of ['{"type":"sta\n', '{"type":!}', '{"type":"unknown"}', 'bad\n{"type":']) {
-    writeFileSync(path, complete + invalid);
+  const complete = readFileSync(path);
+  const malformed = Buffer.concat([Buffer.from('{"type":"sta'), Buffer.from([0xc3, 0x28])]);
+  const tails = ['{"type":"sta\n', '{"type":!}', '{"type":"unknown"}', 'bad\n{"type":', malformed];
+  for (const invalid of tails) {
+    const damaged = Buffer.concat([complete, Buffer.from(invalid)]);
+    writeFileSync(path, damaged);
     await assert.rejects(start());
-    assert.equal(readFileSync(path, "utf8"), complete + invalid);
+    assert.deepEqual(readFileSync(path), damaged);
   }
 });
 

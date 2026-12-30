@@ -1,15 +1,18 @@
 import { activeRun } from "./active.js";
 import { regionFor, terrainRegion, validGeometry, type HeightAt } from "./regions.js";
+import { isUtf8 } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import { access } from "./access.js";
 import {
   appendFileSync,
   closeSync,
   existsSync,
+  fstatSync,
   fsyncSync,
   mkdirSync,
   openSync,
   readFileSync,
+  readSync,
   renameSync,
   truncateSync,
   writeFileSync,
@@ -297,13 +300,6 @@ function saveIncompleteEntry(data: string, run: string, bytes: Buffer, recovered
   const tail = bytes.subarray(keptBytes);
   const evidence = run + ".incomplete-" + randomUUID();
   writeFileSync(join(data, evidence), tail, { flag: "wx", flush: true, mode: 0o600 });
-  // Persist the new directory entry before removing any bytes from the log.
-  const directory = openSync(data, "r");
-  try {
-    fsyncSync(directory);
-  } finally {
-    closeSync(directory);
-  }
   const trace = {
     type: "incompleteEntrySaved",
     run,
@@ -312,7 +308,25 @@ function saveIncompleteEntry(data: string, run: string, bytes: Buffer, recovered
     savedBytes: tail.length,
     evidence,
   };
-  appendFileSync(join(data, "diagnostics.log"), JSON.stringify(trace) + "\n", { flush: true });
+  // An interrupted diagnostic must not swallow the recovery record.
+  const diagnostics = openSync(join(data, "diagnostics.log"), "a+");
+  try {
+    const { size } = fstatSync(diagnostics);
+    const last = Buffer.alloc(1);
+    if (size) readSync(diagnostics, last, 0, 1, size - 1);
+    const separator = size && last[0] !== 10 ? "\n" : "";
+    appendFileSync(diagnostics, separator + JSON.stringify(trace) + "\n");
+    fsyncSync(diagnostics);
+  } finally {
+    closeSync(diagnostics);
+  }
+  // Persist both directory entries before removing any bytes from the log.
+  const directory = openSync(data, "r");
+  try {
+    fsyncSync(directory);
+  } finally {
+    closeSync(directory);
+  }
   truncateSync(join(data, run + ".jsonl"), keptBytes);
 }
 
@@ -323,6 +337,11 @@ function resumeRun(data: string) {
   const lines = bytes.toString().split("\n");
   const tail = lines.at(-1)!;
   const torn = tail !== "" && lines.length > 1 && incompleteEntry(tail);
+  if (!isUtf8(bytes)) {
+    if (!torn) throw Error("Invalid UTF-8 in Run log");
+    // Streaming permits a split final character but rejects malformed bytes before it.
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: true });
+  }
   if (!tail || torn) lines.pop();
   if (parseEntry(lines.at(-1)!).type !== "ended") {
     return { run, lines, tornLog: torn ? bytes : undefined, missingNewline: tail !== "" && !torn };
@@ -426,9 +445,12 @@ export function openRun(
     for (const asset of records.assets) markStale(asset, tasks);
     send(records, lateReport);
   }
-  function append(entry: Api["Entry"]) {
+  function writeEntry(entry: Api["Entry"]) {
     if (!isEntry(entry)) throw Error("Invalid Run entry");
     appendFileSync(path, JSON.stringify(entry) + "\n");
+  }
+  function append(entry: Api["Entry"]) {
+    writeEntry(entry);
     index(entry);
   }
   function index(entry: Api["Entry"]) {
@@ -636,19 +658,28 @@ export function openRun(
       }
       index(entry);
     }
-    // Leave the file untouched until every retained entry has replayed successfully.
-    if (active.tornLog) saveIncompleteEntry(data, run, active.tornLog, startedAt);
-    else if (active.missingNewline) appendFileSync(path, "\n");
   }
   const auth = mode === "normal" ? access(db, clock, initialAdmin) : undefined;
   if (restarting && area?.status === "failed") area = { ...area, status: "downloading" };
-  append({ type: "started", mode, source: "core", actor: "core", decidedAt: startedAt, area });
-  interruptManagement("Core restarted");
+  // Rebuild contact and work with the new start, but leave the log untouched until replay succeeds.
+  const started: Api["Started"] = {
+    type: "started",
+    mode,
+    source: "core",
+    actor: "core",
+    decidedAt: startedAt,
+    area,
+  };
+  index(started);
   for (const id of history.keys()) {
     const restored = assetAt(id)!;
     assets.set(id, restored.asset);
     for (const task of restored.tasks ?? []) tasks.set(task.id, task);
   }
+  if (active?.tornLog) saveIncompleteEntry(data, run, active.tornLog, startedAt);
+  else if (active?.missingNewline) appendFileSync(path, "\n");
+  writeEntry(started);
+  interruptManagement("Core restarted");
 
   function connection(id: string, entry: Api["Connected"] | Api["Disconnected"]) {
     append(entry);
