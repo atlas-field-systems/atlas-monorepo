@@ -1,8 +1,9 @@
 // What an Asset can be told to do. Its details and Find offer the same actions.
 import type { Asset, Task } from "./core";
 import { commandName } from "./format";
+import { pauseOf } from "./state";
 import { useUi } from "./ui";
-import { appliedPause, ask } from "./work";
+import { ask } from "./work";
 
 export type Action = { text: string; pressed?: boolean; waiting?: boolean; /** The Asset says it cannot do this right now. */ off?: boolean; run(): void };
 
@@ -25,11 +26,9 @@ export function actionsFor(asset: Asset): Action[] {
     },
   }));
   if (settings.includes("pause")) {
-    const paused = appliedPause(asset);
-    const wanted = asset.requestedSettings.pause ?? paused;
-    const waiting = wanted !== paused;
+    const { reported, wanted, pending } = pauseOf(asset);
     actions.push({
-      text: waiting ? "Awaiting Asset" : paused ? "Resume" : "Pause", pressed: wanted, waiting,
+      text: pending ? "Awaiting Asset" : reported ? "Resume" : "Pause", pressed: reported === true, waiting: !!pending,
       run: () => void ask({ type: "setting", assetId: asset.id, setting: { setting: "pause", value: !wanted } }),
     });
   }
@@ -39,8 +38,9 @@ export function actionsFor(asset: Asset): Action[] {
 /** What sending one more Task means for the ones an Asset already has. */
 export function queueFor(asset: Asset, tasks: Task[]) {
   const count = tasks.filter(t => t.assetId === asset.id && ["pending", "queued", "running"].includes(t.execution.state)).length;
-  const paused = asset.requestedSettings.pause ?? appliedPause(asset);
-  const replace = paused ? "Replace queue" : "Do it now";
-  const note = [count && `${replace} cancels ${count === 1 ? "1 Task" : count + " Tasks"}.`, paused && `${asset.name} is paused and starts on Resume.`].filter(Boolean).join(" ");
+  const { reported, pending } = pauseOf(asset);
+  const replace = reported || pending ? "Replace queue" : "Do it now";
+  const pause = pending ? `${pending}.` : reported && `${asset.name} is paused.`;
+  const note = [count && `${replace} cancels ${count === 1 ? "1 Task" : count + " Tasks"}.`, pause].filter(Boolean).join(" ");
   return { count, replace, note };
 }

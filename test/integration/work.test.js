@@ -45,8 +45,13 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   await button(a, "Pause").click();
   await expect("pause delivered", () => scout.work.requestedSettings.pause, true);
   await visible(b.locator(".commands"), "Awaiting Asset");
+  await draft(b, "Scout");
+  const editor = b.locator(".send");
+  await visible(editor, "Replace queue cancels 2 Tasks. Pause requested.");
+  await reading(b, "Pause", "Not reported");
   await scout.do("apply");
   await reading(b, "Pause", "On");
+  await visible(editor, "Replace queue cancels 2 Tasks. Scout is paused.");
   // A slow machine that froze this page has left a notice of its own.
   while (await outage(a).count()) await outage(a).getByTitle("Dismiss").first().click();
   first.down();
@@ -55,8 +60,12 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   await expect("offline cancellation disabled", () => button(a, "Cancel").first().isDisabled(), true);
   await button(b, "Resume").click();
   await expect("resume delivered", () => scout.work.requestedSettings.pause, false);
+  await visible(editor, "Replace queue cancels 2 Tasks. Resume requested.");
+  await reading(b, "Pause", "On");
   await scout.do("apply");
   await reading(b, "Pause", "Off");
+  await visible(editor, "Do it now cancels 2 Tasks.");
+  await button(editor, "Cancel").click();
   await scout.do("start");
   await reading(b, "Task", (tasks[1].action.command === "move-to" ? "Move" : "Return home") + " T2");
   await button(b, "Cancel").first().click();
@@ -80,7 +89,7 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   await outage(a).locator("button").first().click();
   const what = (tasks[1].action.command === "move-to" ? "Move" : "Return home") + " T2";
   await expect("exactly what was missed", () => missed(a), ["Scout cancelled " + what, `Cancel sent to Scout for ${what} by Linux PC`,
-    "Scout started " + what, "Scout resumed", "Resume sent to Scout by Linux PC"]);
+    "Scout started " + what, "Scout resumed", "Resume requested for Scout by Linux PC"]);
   same("notice dealt with", await outage(a).count(), 0);
   await button(a, "Show all").click();
   await expect("the rest is back", async () => (await missed(a)).at(-1), "Run started");

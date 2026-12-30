@@ -2,16 +2,21 @@
 import { report, type Asset, type Fix, type Task } from "./core";
 import { commandName, distance } from "./format";
 import { metres, type Point } from "./geo";
-import { appliedPause } from "./work";
 
 export type Doing = { text: string; tone?: "bad" | "warn" };
 
+export function pauseOf(asset: Asset) {
+  const reported = report(asset, "setting")?.value;
+  const wanted = asset.requestedSettings.pause ?? reported;
+  const pending = wanted === reported ? undefined : wanted ? "Pause requested" : "Resume requested";
+  return { reported, wanted, pending };
+}
+
 export function doing(asset: Asset, tasks: Task[], fix?: Fix): Doing {
   if (asset.contact.status === "no") return { text: "No contact", tone: "bad" };
-  const paused = appliedPause(asset);
-  const wanted = asset.requestedSettings.pause;
-  if (wanted !== undefined && wanted !== paused) return { text: wanted ? "Pause requested" : "Resume requested", tone: "warn" };
-  if (paused) return { text: "Paused", tone: "warn" };
+  const { reported, pending } = pauseOf(asset);
+  if (pending) return { text: pending, tone: "warn" };
+  if (reported) return { text: "Paused", tone: "warn" };
   const running = tasks.find(t => t.id === asset.running?.taskId);
   if (running) {
     const { action } = running;
