@@ -385,6 +385,16 @@ test("A normal Run cannot restart as open", async (t) => {
   await f.start(true, normal);
   await assert.rejects(f.restart({ mode: "open" }), /changing modes/);
 });
+test("An open Run ends the previous signed-in Interface's retries", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const { core, admin, restart, url } = await environment(t);
+  const lost = new Promise((resolve) => admin.watchStatus(resolve));
+  await core.endRun(admin.run, { stop: true });
+  assert.equal(await lost, "stale");
+  await restart({ mode: "open", port: Number(new URL(url).port) });
+  t.mock.timers.tick(1000);
+  await closed(admin);
+});
 test("Concurrent signed-in devices see the same accepted order, even across overlapping connections", async (t) => {
   const { admin, sign, url, data } = await withRover(t);
   const { device, token } = await sign("Second");

@@ -40,30 +40,33 @@ function device() {
   return { kind: "interface" as const, name, deviceId: id };
 }
 
-/** An open Run accepts the device directly. A normal Run needs this tab's session. */
-export async function join() {
+/** Resume this tab's session. Without one, only an open Run accepts the device directly. */
+async function connectDevice() {
   const identity = device();
+  try {
+    return await resume(location.origin, identity.name);
+  } catch (error) {
+    if (!(error instanceof AuthenticationError)) throw error;
+    return connect(location.origin, identity);
+  }
+}
+
+export async function join() {
   const boot = document.querySelector(".boot")!;
-  let needsSession = false;
   let interrupted = false;
   for (;;) {
     try {
-      return needsSession ? await resume(location.origin, identity.name) : await connect(location.origin, identity);
+      return await connectDevice();
     } catch (error) {
-      if (!(error instanceof AuthenticationError)) {
-        // Core can come back in a different Run mode.
-        needsSession = false;
-        boot.textContent = "Waiting for Core. " + (error as Error).message;
-        await new Promise(resolve => setTimeout(resolve, 1000));
-      } else if (!needsSession) {
-        needsSession = true;
-      } else {
+      if (error instanceof AuthenticationError) {
         const root = createRoot(boot);
         const signedIn = await new Promise<boolean>(done => root.render(<SignIn interrupted={interrupted} done={done} />));
         interrupted = !signedIn;
-        needsSession = signedIn;
         root.unmount();
         boot.textContent = "Connecting to Core";
+      } else {
+        boot.textContent = "Waiting for Core. " + (error as Error).message;
+        await new Promise(resolve => setTimeout(resolve, 1000));
       }
     }
   }
