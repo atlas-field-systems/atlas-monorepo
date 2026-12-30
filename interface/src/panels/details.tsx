@@ -1,6 +1,6 @@
 import { Crosshair, LocateFixed, Maximize2 } from "lucide-react";
 import { actionsFor, queueFor } from "../commands";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { desk, report, useAsset, useEvents, useMotion, useNow, usePicture, useTrails, type Asset, type Task } from "../core";
 import { describe } from "../describe";
 import { age, clock, degrees, distance, meters, place, speed, whole } from "../format";
@@ -24,11 +24,30 @@ import { DeviceDetails, GatewayDetails, PluginDetails, SourceDetails } from "./s
 
 function useOnline() { return usePicture(p => p.status === "live"); }
 
+// Battery and camera readings can change in the live record or arrive separately as late reports.
+function readingAt(r: Asset["reports"][number], at: number) {
+  return (r.report === "battery" || r.report === "camera") && Date.parse(r.measuredAt) <= at;
+}
+
 /** Core's picture of the Asset at the inspected instant. */
 function useThen(asset: Asset) {
   const at = useUi(u => u.at);
   const run = usePicture(p => p.run);
+  const [revision, refresh] = useReducer(n => n + 1, 0);
   const [then, setThen] = useState<{ run: string; at: number; asset: Asset; tasks: Task[] }>();
+  const readings = at !== undefined && JSON.stringify(asset.reports.filter(r => readingAt(r, at)));
+
+  useEffect(() => {
+    if (at === undefined) return;
+    const stopEvents = useEvents.subscribe((events, old) => {
+      if (events.slice(old.length).some(e => assetOf(e) === asset.id && timeOf(e) <= at)) refresh();
+    });
+    const stopReports = desk.watchLateReport(asset.id, late => {
+      if (!("region" in late) && readingAt(late.measurement, at)) refresh();
+    });
+    return () => { stopEvents(); stopReports(); };
+  }, [asset.id, at]);
+
   useEffect(() => {
     if (at === undefined) return setThen(undefined);
     let current = true;
@@ -37,7 +56,7 @@ function useThen(asset: Asset) {
       if (state && current) setThen({ run, at, ...state });
     }, 60);
     return () => { current = false; clearTimeout(timer); };
-  }, [run, asset.id, at]);
+  }, [run, asset.id, at, revision, readings]);
   return then?.run === run && then.asset.id === asset.id && then.at === at ? then : undefined;
 }
 

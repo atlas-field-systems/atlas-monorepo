@@ -499,7 +499,7 @@ test("An unanswered Move warns the operator and is never replayed", async t => {
   same("no replay", field.desk.task("T1").action.command, "return-home");
 });
 
-test("A late start belongs below completion in History without a new start notice", async t => {
+test("A late start fills in pinned History without reopening the Task or announcing a new start", async t => {
   const field = await lab(t);
   await field.startGateway();
   const scout = await field.asset("Scout");
@@ -510,11 +510,18 @@ test("A late start belongs below completion in History without a new start notic
   await scout.do("confirm");
   await queue(page, ["T1"]);
   const eventTime = field.desk.task("T1").execution.eventTime;
+  await button(page, "Pause").click();
+  const pin = history(page).getByRole("button", { name: /Pause sent by/ });
+  await pin.click();
+  await reading(page, "Task", "None", true);
   await scout.do("finish");
   const notices = page.getByRole("status");
   await visible(notices, "Scout finished");
   await scout.do("lateStart", { taskId: "T1", eventTime });
   await visible(history(page), "Started Return home T1");
+  await reading(page, "Task", "Return home T1", true);
+  await reading(page, "Task", "None");
+  same("still inspecting the pause", await pin.getAttribute("aria-pressed"), "true");
   const lines = history(page).locator(".event-row span").filter({ hasText: /^(Started|Finished)/ });
   same("late start", [await notices.getByText("Scout started").count(), await lines.allTextContents()],
     [0, ["Finished Return home T1", "Started Return home T1"]]);

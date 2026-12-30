@@ -55,6 +55,11 @@ test("Pinned battery and ground readings belong to the selected Asset and instan
   await cell("Battery").getByText("55%").waitFor();
   await cell("Ground").getByText("141 m").waitFor();
 
+  const measurement = { report: "battery", measuredAt: new Date(second).toISOString(), percentage: 59 };
+  await north.request({ type: "report", requestId: "late", reportId: "late", assetId: "A1", measurement });
+  await cell("Battery").getByText("59%").waitFor();
+  assert.equal(await page.getByRole("row", { name: /^Battery / }).locator("td").first().innerText(), "40%");
+
   const ranger = Promise.withResolvers();
   await page.route("**/A2/state?*", route => ranger.resolve(route), { times: 1 });
   await pin("A2", second);
