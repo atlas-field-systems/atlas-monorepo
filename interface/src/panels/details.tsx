@@ -27,30 +27,36 @@ function useOnline() { return usePicture(p => p.status === "live"); }
 /** Core's picture of the Asset at the inspected instant. */
 function useThen(asset: Asset) {
   const at = useUi(u => u.at);
-  const [then, setThen] = useState<{ at: number; asset: Asset; tasks: Task[] }>();
+  const run = usePicture(p => p.run);
+  const [then, setThen] = useState<{ run: string; at: number; asset: Asset; tasks: Task[] }>();
   useEffect(() => {
     if (at === undefined) return setThen(undefined);
+    let current = true;
     const timer = setTimeout(async () => {
       const state = await desk.stateAt(asset.id, new Date(at).toISOString()).catch(() => undefined);
-      if (state && useUi.getState().at === at) setThen({ at, ...state });
+      if (state && current) setThen({ run, at, ...state });
     }, 60);
-    return () => clearTimeout(timer);
-  }, [asset.id, at]);
-  return at === undefined ? undefined : then;
+    return () => { current = false; clearTimeout(timer); };
+  }, [run, asset.id, at]);
+  return then?.run === run && then.asset.id === asset.id && then.at === at ? then : undefined;
 }
 
 const heights = new Map<string, number>(); // Kept, so another screen shows the height at once.
 export function useGround(point?: { latitude: number; longitude: number }) {
   const key = point && [point.latitude.toFixed(4), point.longitude.toFixed(4)].join();
-  const [height, setHeight] = useState(() => key ? heights.get(key) : undefined);
+  const [reading, setReading] = useState<{ key: string; height?: number }>();
   useEffect(() => {
     if (!key) return;
     const [latitude, longitude] = key.split(",").map(Number);
     let current = true;
-    desk.heightAt({ latitude, longitude }).catch(() => undefined).then(h => { if (h !== undefined) heights.set(key, h); if (current) setHeight(h); });
+    desk.heightAt({ latitude, longitude }).catch(() => undefined).then(height => {
+      if (height !== undefined) heights.set(key, height);
+      if (current) setReading({ key, height });
+    });
     return () => { current = false; };
   }, [key]);
-  return height;
+  if (!key) return;
+  return reading?.key === key ? reading.height : heights.get(key);
 }
 
 /** Land asks first, because the Asset comes down wherever it is. */

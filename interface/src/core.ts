@@ -93,27 +93,42 @@ function trailFix(position: Position, trail: Fix[], at = trail.length) {
 }
 
 /** Open trails. Every Position known of each by measurement time, however it arrived. */
-const opened = new Map<string, { known: Map<number, Position>; arriving?: Set<number>; stop(): void }>();
+type OpenTrail = { known: Map<number, Position>; arriving?: Set<number>; failed: boolean; stop(): void };
+const opened = new Map<string, OpenTrail>();
 export function openTrail(id: string) {
-  if (opened.has(id)) return;
+  const open = opened.get(id);
+  if (open) {
+    // Hover can open a trail before selection. The selected trail also opens on every redraw.
+    if (open.failed && useUi.getState().selected?.id !== id) void load(id);
+    return;
+  }
   const stop = desk.watchLateReport(id, late => {
     if ("assetId" in late && late.measurement.report === "position") extend(id, late.measurement);
   });
-  opened.set(id, { known: new Map(), stop });
+  opened.set(id, { known: new Map(), failed: false, stop });
   void load(id);
 }
+useUi.subscribe(({ selected }, old) => {
+  if (selected !== old.selected && selected?.type === "asset" && opened.get(selected.id)?.failed) void load(selected.id);
+});
 /** Adds Core's copy to what arrived while it was on its way. */
 async function load(id: string) {
   const open = opened.get(id)!;
   const { known } = open;
-  open.arriving = new Set();
-  const { points } = await desk.trail(id);
-  if (opened.get(id) !== open) return; // A new Run started meanwhile.
-  for (const { measurement } of points) {
-    const time = Date.parse(measurement.measuredAt);
-    if (!open.arriving.has(time)) known.set(time, measurement);
-  }
+  const arriving = new Set<number>();
+  open.arriving = arriving;
+  open.failed = false;
+  const history = await desk.trail(id).catch(() => undefined);
+  if (opened.get(id) !== open || open.arriving !== arriving) return; // A new Run or reconnect superseded this read.
   open.arriving = undefined;
+  if (!history) {
+    open.failed = true;
+    return;
+  }
+  for (const { measurement } of history.points) {
+    const time = Date.parse(measurement.measuredAt);
+    if (!arriving.has(time)) known.set(time, measurement);
+  }
   const trail: Fix[] = [];
   for (const [, position] of [...known].sort(([a], [b]) => a - b)) trail.push(trailFix(position, trail));
   useTrails.setState({ [id]: trail });
