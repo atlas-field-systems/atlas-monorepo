@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { field, issue, launch, untilAsset } from "./fixture.js";
-import { move } from "./work.js";
+import { home, move } from "./work.js";
 import { relay } from "./core-relay.js";
 
 function drive(t, file) {
@@ -217,6 +217,43 @@ test("Catch-up stays visible until both the Gateway and the Fieldlink finish", a
   const points = (await east.trail("A1")).points.map(p => p.measurement);
   assert.deepEqual(points, [rover.log.find(r => r.measurement).measurement, middle.measurement, middle.measurement]);
 });
+
+for (const change of ["pause", "reorder"]) {
+  test(`Scout's first order includes a ${change} requested during handoff`, async t => {
+    const { desk, file, url, trust, startGateway } = await field(t, { start: false });
+    const network = await relay(t, url);
+    const gateway = await startGateway("North", trust, network.url);
+    const east = await desk("east");
+    const rover = drive(t, file);
+    await gateway.wait("forwarded");
+    async function request(message) {
+      const reply = await east.request({ ...message, assetId: "A1", requestId: crypto.randomUUID() });
+      assert.equal(reply.type, "accepted", reply.reason);
+      return reply.taskId;
+    }
+
+    // Core can still send the operator's changes while handoffs wait on the way to Core.
+    const release = network.holdRequests();
+    const first = await request({ type: "command", action: move });
+    const second = await request({ type: "command", action: home });
+    if (change === "pause") await request({ type: "setting", setting: { setting: "pause", value: true } });
+    else await request({ type: "reorder", wantedQueue: [second, first] });
+    release();
+
+    const { frame } = await rover.wait(r => r.frame?.tasks?.length);
+    assert.deepEqual(frame.requestedSettings, change === "pause" ? { pause: true } : {});
+    assert.deepEqual(frame.tasks.map(t => t.id), change === "pause" ? [first, second] : [second, first]);
+    rover.child.stdin.write("step");
+    const result = await rover.wait("held", "task");
+    if (change === "pause") assert.equal(result.event, "held");
+    else {
+      assert.equal(result.update.state, "running");
+      assert.equal(result.update.taskId, second);
+    }
+    const history = await east.workHistory("A1");
+    assert.deepEqual(history.filter(e => e.type === "handedOff").map(e => e.taskId).sort(), [first, second]);
+  });
+}
 
 test("A lost handoff reply still reconciles cancellation from the next snapshot", async t => {
   const { desk, file, url, trust, startGateway } = await field(t, { start: false });

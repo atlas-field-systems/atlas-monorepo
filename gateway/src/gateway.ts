@@ -48,6 +48,7 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
   let live = true;
   const connections = new Map<string, { sent?: string }>();
   const handed = new Set<string>();
+  const handingOff = new Set<string>();
   const uncertain = new Set<string>();
   const pending = new Map<string, Promise<void>>();
 
@@ -81,12 +82,29 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
     } satisfies Instance);
   }
 
+  function deliveryError(error: Error) {
+    if (error instanceof TransportError) return;
+    console.log(JSON.stringify({ event: "refused", at: new Date().toISOString(), reason: error.message }));
+  }
+
+  async function handoff(localId: string, assetId: string, taskId: string) {
+    handingOff.add(taskId);
+    try {
+      const reply = await client.request({ type: "handoff", assetId, taskId, requestId: randomUUID() });
+      if (reply.type === "refused") throw Error(reply.reason);
+      handed.add(taskId);
+    } catch (error) {
+      if (error instanceof TransportError && error.outcome === "unknown") uncertain.add(assetId);
+      throw error;
+    } finally {
+      handingOff.delete(taskId);
+    }
+    deliver(localId);
+  }
+
   function deliver(localId: string) {
     if (!live) return;
     const { assetId, run: assignedRun } = assets.get(localId)!.assignment;
-    const delivery = client.delivery(assetId);
-    if (!delivery) return;
-    // Capture every order as it arrives, even while a previous handoff awaits Core.
     const connection = connections.get(localId);
     const previous = pending.get(localId) ?? Promise.resolve();
     pending.set(localId, previous.then(async () => {
@@ -102,38 +120,30 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
       const current = client.delivery(assetId);
       if (!current) return;
       for (const taskId of current.cancellations ?? []) {
-        if (handed.has(taskId)) continue;
+        if (handed.has(taskId) || handingOff.has(taskId)) continue;
         const reply = await client.request({ type: "confirmUnsent", assetId, taskId, requestId: randomUUID() });
         if (reply.type === "refused") throw Error(reply.reason);
       }
       if (!connection || connections.get(localId) !== connection) return;
-      const tasks: Work["tasks"] = [];
-      for (const { id, action } of delivery.tasks) {
-        if (!handed.has(id)) {
-          const task = client.task(id)!;
-          if (task.execution.cancelRequested || task.execution.state === "cancelled") continue;
-          const reply = await client.request({ type: "handoff", assetId, taskId: id, requestId: randomUUID() })
-            .catch(error => {
-              if (error instanceof TransportError && error.outcome === "unknown") uncertain.add(assetId);
-              throw error;
-            });
-          if (reply.type === "refused") throw Error(reply.reason);
-          handed.add(id);
-        }
-        tasks.push({ id, action });
+      const delivery = client.delivery(assetId);
+      if (!delivery) return;
+      // Record independent handoffs together. Each reply rechecks the entire current order.
+      const waiting = delivery.tasks.filter(task => !handed.has(task.id));
+      for (const { id, execution } of waiting) {
+        if (handingOff.has(id) || execution.cancelRequested) continue;
+        handoff(localId, assetId, id).catch(deliveryError);
       }
-      if (connections.get(localId) !== connection) return;
+      if (waiting.length) return;
       const work: Work = {
-        tasks, requestedSettings: delivery.requestedSettings,
-        cancellations: client.delivery(assetId)?.cancellations?.filter(id => handed.has(id)) ?? [],
+        tasks: delivery.tasks.map(({ id, action }) => ({ id, action })),
+        requestedSettings: delivery.requestedSettings,
+        cancellations: delivery.cancellations?.filter(id => handed.has(id)) ?? [],
       };
       const encoded = JSON.stringify(work);
       if (encoded === connection.sent) return;
       link.send(localId, work);
       connection.sent = encoded;
-    }).catch(error => {
-      if (!(error instanceof TransportError)) console.log(JSON.stringify({ event: "refused", at: new Date().toISOString(), reason: error.message }));
-    }));
+    }).catch(deliveryError));
   }
 
   async function notify(request: Parameters<typeof client.request>[0]) {
@@ -158,6 +168,7 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
       assets.clear();
       connections.clear();
       handed.clear();
+      handingOff.clear();
       uncertain.clear();
       pending.clear();
       run = client.run;

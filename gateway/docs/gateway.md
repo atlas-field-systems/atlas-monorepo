@@ -29,7 +29,7 @@ The Gateway never infers capabilities from the type or implements their behavior
 
 Core accepts Tasks for an offline rover. Pending work has no timeout. It remains valid until cancelled or the Run ends.
 
-For each Asset it registered, the Gateway uses the Task IDs in Core's wanted queue to look up Tasks in the client's cache. It gives the Fieldlink the complete ordered queue with each Task's ID, Command and inputs. It sends the whole queue whenever the order or contents change and relays cancellation and setting requests as they arrive.
+For each Asset it registered, the Gateway reads Core's wanted queue from the shared client's cache. It can request several Task handoffs at once and rechecks the queue after each reply. When Core has recorded all handoffs for the current queue, the Gateway gives the Fieldlink the complete order, outstanding cancellations and requested settings together. Each Task includes its ID, Command and inputs.
 
 Scout applies cancellations first. A reorder that crosses a start report changes only the waiting order. Scout keeps the running Task first until it finishes, fails or is cancelled.
 

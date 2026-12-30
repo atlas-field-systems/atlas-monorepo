@@ -5,7 +5,9 @@ import { work, move, home } from "./work.js";
 test("Scout confirms the ordered queue with its own effective time", async t => {
   const { command, send, asset, wire, east, evidence } = await work(t);
   const a = await command(move);
+  await asset(v => v.queue?.taskIds[0] === a);
   const b = await command(home);
+  await asset(v => v.queue?.taskIds[1] === b);
   await send("reorder", { wantedQueue: [b, a] });
   const confirmed = await asset(v => v.queue?.taskIds[0] === b);
   const first = { id: a, action: move };

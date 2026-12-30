@@ -60,6 +60,10 @@ export async function relay(t, url) {
       return hold.promise;
     },
     interrupt(first) { interrupt(first); },
+    holdRequests() {
+      const gateway = current.pause();
+      return () => gateway.resume();
+    },
     loseNextReply() {
       intercept = Promise.withResolvers();
       current.once("data", () => { silence = true; });
