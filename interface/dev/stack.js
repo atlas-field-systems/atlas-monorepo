@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { startCore } from "../../core/dist/index.js";
 
-const { ATLAS_ORIGIN: origin, ATLAS_PORT: port = "4180" } = process.env;
+const { ATLAS_ORIGIN: origin, ATLAS_PORT: port = "4180", ATLAS_FRONT: front = "4181" } = process.env;
 const here = import.meta.dirname;
 const root = join(here, "../..");
 const page = join(here, "../dist");
@@ -46,11 +46,12 @@ function run(label, ...args) {
 }
 for (const name of Object.keys(gateways)) run(name, cli, "start", "--fieldlink", "ip", "--core", core.url, "--ca", cert, "--name", name, "--trust", trustOf(name));
 run("Field", join(here, "field.js"), field, data);
-const client = script => spawn(process.execPath, [join(here, script), core.url], { env: { ...env, NODE_EXTRA_CA_CERTS: cert }, stdio: "inherit" });
+const client = (script, ...args) => spawn(process.execPath, [join(here, script), core.url, ...args], { env: { ...env, NODE_EXTRA_CA_CERTS: cert }, stdio: "inherit" });
 const plan = () => client("features.js");
 plan();
 client("feeds.js");
 client("display.js");
+client("drop.js", "http://127.0.0.1:" + port, front);
 let drover = run("Drover", join(here, "field.js"), field, data, "Drover");
 
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".json": "application/json" };
