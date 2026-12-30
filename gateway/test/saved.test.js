@@ -220,21 +220,34 @@ test("Scout moves North to South and back without taking old work along", async 
 
   const second = await switchTo(north, "A2");
   const back = await start();
+  // North receives these Tasks while Scout is on South.
+  const cancelOnline = await command("A1");
+  const cancelOffline = await command("A1");
   await desk.request({ type: "setting", assetId: "A2", requestId: "pause", setting: { setting: "pause", value: true } });
   await rover.wait("setting");
   rover.child.stdin.write("step");
   await rover.wait("held");
   const third = await switchTo(other, "A3");
+  await desk.request({ type: "cancel", requestId: "old", taskId: cancelOnline });
+  await asset(() => desk.task(cancelOnline).execution.state === "cancelled");
+  assert.equal(desk.task(cancelOnline).cancellation.confirmedBy, "G1");
   assert.equal(desk.task(first).execution.state, "running");
   assert.equal(desk.task(second).execution.state, "queued");
   back.child.kill("SIGKILL");
   await back.closed;
   await rover.wait("looking");
+  await desk.request({ type: "cancel", requestId: "offline", taskId: cancelOffline });
   const restored = await start();
+  await asset(() => desk.task(cancelOffline).execution.state === "cancelled");
+  assert.equal(desk.task(cancelOffline).cancellation.confirmedBy, "G1");
   rover.child.stdin.write("step");
   assert.equal((await rover.wait(r => r.frame?.assetId)).frame.assetId, "A3");
   assert.deepEqual((await rover.wait(r => r.frame?.tasks)).frame.tasks, [{ id: third, action: move }]);
   await asset(a => a.running?.taskId === third, "A3");
+  const orders = rover.log.filter(r => r.frame?.tasks).map(r => r.frame);
+  for (const id of [cancelOnline, cancelOffline]) {
+    assert.ok(!orders.some(order => order.tasks.some(task => task.id === id) || order.cancellations.includes(id)));
+  }
   assert.equal(desk.picture().assets.length, 3);
   assert.deepEqual(desk.gateway("G1").assetIds, ["A1", "A3"]);
   assert.deepEqual(desk.gateway("G2").assetIds, ["A2"]);
@@ -250,7 +263,7 @@ test("Scout moves North to South and back without taking old work along", async 
   for (const [gatewayId, name, mine] of [["G1", "North", "A3"], ["G2", "South", "A2"]]) {
     const view = await connect(url, { kind: "gateway", name, gatewayId, previousRun: desk.run });
     t.after(() => view.close());
-    assert.deepEqual(view.picture().tasks.map(t => t.id), [first, second, third]);
+    assert.deepEqual(view.picture().tasks.map(t => t.id), [first, second, cancelOnline, cancelOffline, third]);
     assert.doesNotMatch(JSON.stringify(view.picture().tasks), /east|createdBy|attribution/);
     const theirs = mine === "A3" ? "A2" : "A3";
     assert.ok(view.delivery(mine));
