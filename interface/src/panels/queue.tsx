@@ -68,6 +68,7 @@ function useDragging(asset: Asset, waiting: string[], live: boolean) {
         const place = others.filter(row => row.offsetTop + row.offsetHeight / 2 - (row.offsetTop > own.offsetTop ? own.offsetHeight : 0) < top).length;
         if (waiting[place] !== held.id) put(held.id, place, true);
       },
+      onPointerCancel() { setHeld(undefined); forget(); }, // The browser took it, to scroll on a touch screen.
       onLostPointerCapture() {
         const { order } = useUi.getState();
         setHeld(undefined);

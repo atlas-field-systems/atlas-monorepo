@@ -95,6 +95,7 @@ export function Notices() {
       from = undefined;
     };
     function back(outage: Outage) {
+      if (outage.run !== usePicture.getState().run) return; // Another Run started while it waited.
       const missed = missedDuring(outage), failures = failuresIn(outage), hidden = missed.events.length;
       const text = "Core back after " + span(missed.to - missed.from);
       if (failures.length) tell({ tone: "bad", text, detail: hidden + " missed", missed: { ...missed, failed: failures.length }, failures });
@@ -121,8 +122,6 @@ export function Notices() {
     });
     return () => { stop(); quit(); };
   }, []);
-  const failed = notices.reduce((sum, { missed }) => sum + (missed?.failed ?? 0), 0);
-  useEffect(() => { document.title = (failed ? failed + " failed, " : "") + "Atlas"; }, [failed]); // Seen from another tab too.
   return (
     <div className="notices" role="status">
       {notices.map(({ id, tone, text, detail, item, missed, failures }) => (

@@ -132,7 +132,11 @@ export function App() {
   useEffect(() => { void openMap(container.current!).then(setView); }, []);
   const covered = screen === "system" && !ui.boxing;
   useLayoutEffect(() => view?.enter(screen, covered), [view, covered, screen]);
-  useEffect(() => { document.title = (screen === "asset" ? asset?.name + " · " : screen === "home" ? "" : screenName[screen] + " · ") + "Atlas"; }, [screen, asset?.name]);
+  const failed = useUi(u => u.notices.reduce((sum, { missed }) => sum + (missed?.failed ?? 0), 0));
+  useEffect(() => {
+    // What failed during an outage shows from another tab too.
+    document.title = (failed ? failed + " failed · " : "") + (screen === "asset" ? asset?.name + " · " : screen === "home" ? "" : screenName[screen] + " · ") + "Atlas";
+  }, [failed, screen, asset?.name]);
   useEffect(() => {
     function key(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {

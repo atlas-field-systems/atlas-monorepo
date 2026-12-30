@@ -42,8 +42,13 @@ type Box = NonNullable<ReturnType<typeof useUi.getState>["box"]>;
 const cornersOf = ({ west, east, south, north }: Box): Point[] =>
   [[south, west], [south, east], [north, east], [north, west], [south, west]].map(([latitude, longitude]) => ({ latitude, longitude }));
 
+/** Core refuses a page that it lost while the page was opening, so this asks until Core answers. */
+async function mapInfo(): ReturnType<typeof desk.mapInfo> {
+  for (;;) try { return await desk.mapInfo(); } catch { await new Promise(resolve => setTimeout(resolve, 1000)); }
+}
+
 export async function openMap(container: HTMLElement) {
-  const info = await desk.mapInfo();
+  const info = await mapInfo();
   const saved = localStorage.getItem("atlas-camera");
   const { layers } = useUi.getState();
   const viewport = createViewport<Properties>({
