@@ -223,9 +223,15 @@ function reconcile(asset: Asset, changes: WorkChange[], at?: string) {
       case "confirmedUnsent":
         confirmUnsent(asset, tasks, change);
         break;
-      case "reordered":
-        asset.wantedQueue = [...change.wantedQueue];
+      case "reordered": {
+        // A late report can restore a Task the operator couldn't see at reorder time.
+        const included = new Set(change.wantedQueue);
+        let next = 0;
+        asset.wantedQueue = asset.wantedQueue.map((id) =>
+          included.has(id) ? change.wantedQueue[next++] : id,
+        );
         break;
+      }
       default:
         reports.push(change);
     }
