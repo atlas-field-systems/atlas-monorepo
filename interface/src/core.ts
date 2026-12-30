@@ -65,11 +65,13 @@ function read(shown: Sighting[] = []): Picture {
 export const usePicture = create<Picture>(() => read());
 export const useAsset = (id?: string) => usePicture(p => p.assets.find(a => a.id === id));
 
-export type Fix = Point & { time: number; altitude?: number; heading?: number; speed: number };
+type Sample = Point & { time: number; altitude?: number; heading?: number };
+export type Fix = Sample & { speed?: number };
+type Motion = { last: Sample; previous?: Sample };
 /** Trails by Asset ID. Loaded from Core when opened, then extended by live and late reports. */
 export const useTrails = create<Record<string, Fix[]>>(() => ({}));
 /** The last two fixes of every Asset, for current speed and smooth movement. */
-export const useMotion = create<Record<string, { last: Fix; previous?: Fix }>>(() => ({}));
+export const useMotion = create<Record<string, Motion>>(() => ({}));
 /** The Run's activity feed, oldest first. */
 export const useEvents = create<Event[]>(() => []);
 
@@ -77,19 +79,32 @@ type Position = Extract<Asset["reports"][number], { report: "position" }>;
 export function report<K extends Asset["reports"][number]["report"]>(asset: Asset, kind: K) {
   return asset.reports.find(r => r.report === kind) as Extract<Asset["reports"][number], { report: K }> | undefined;
 }
-function fix({ measuredAt, position, heading }: Position, previous?: Fix): Fix {
-  const time = Date.parse(measuredAt);
-  const here = { latitude: position.latitude, longitude: position.longitude };
-  const speed = previous && time > previous.time ? metres(previous, here) / ((time - previous.time) / 1000) : 0;
-  return { ...here, time, altitude: position.altitude, heading, speed };
+function sample({ measuredAt, position, heading }: Position): Sample {
+  return { ...position, time: Date.parse(measuredAt), heading };
+}
+function speedSince(last: Sample, previous?: Sample) {
+  if (previous && last.time > previous.time) return metres(previous, last) / ((last.time - previous.time) / 1000);
+}
+/** Current speed uses the nearest earlier measurement. The trail's chart uses a longer window. */
+export function currentFix(motion?: Motion, trail?: Fix[]): Fix | undefined {
+  if (!motion) return;
+  const { last, previous } = motion;
+  const earlier = trail?.findLast(f => f.time < last.time);
+  const from = earlier && (!previous || earlier.time >= previous.time) ? earlier : previous;
+  return { ...last, speed: speedSince(last, from) };
+}
+export function useCurrentFix(id?: string) {
+  const motion = useMotion(m => id === undefined ? undefined : m[id]);
+  const trail = useTrails(t => id === undefined ? undefined : t[id]);
+  return currentFix(motion, trail);
 }
 // Speed over about three seconds, so one uneven report does not spike the graph.
 const speedWindow = 2500;
 function trailFix(position: Position, trail: Fix[], at = trail.length) {
   let from = at - 1;
-  const time = Date.parse(position.measuredAt);
-  while (from > 0 && time - trail[from].time < speedWindow) from--;
-  return fix(position, trail[from]);
+  const last = sample(position);
+  while (from > 0 && last.time - trail[from].time < speedWindow) from--;
+  return { ...last, speed: speedSince(last, trail[from]) };
 }
 
 /** Open trails. Every Position known of each by measurement time, however it arrived. */
@@ -197,7 +212,7 @@ function track(assets: Asset[]) {
     if (correction && last.latitude === position.position.latitude && last.longitude === position.position.longitude
       && last.altitude === position.position.altitude && last.heading === position.heading) continue;
     const previous = correction ? motion.previous : last;
-    useMotion.setState({ [asset.id]: { last: fix(position, previous), previous } });
+    useMotion.setState({ [asset.id]: { last: sample(position), previous } });
     extend(asset.id, position);
   }
 }

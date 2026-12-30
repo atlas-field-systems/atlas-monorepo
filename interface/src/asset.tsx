@@ -1,6 +1,6 @@
 // One Asset on the whole screen. The map beside it follows it.
 import { useEffect, useMemo } from "react";
-import { report, useAsset, useEvents, useMotion, usePicture, useTrails, type Asset } from "./core";
+import { report, useAsset, useCurrentFix, useEvents, useMotion, usePicture, useTrails, type Asset } from "./core";
 import { clock, degrees, distance, meters, speed } from "./format";
 import { metres } from "./geo";
 import { inLanes, Lanes } from "./lanes";
@@ -53,10 +53,10 @@ function SoFar({ asset }: { asset: Asset }) {
   const records = usePicture(p => p.tasks);
   const moved = useMemo(() => {
     if (!trail?.length || asset.description.type === "sensor") return;
-    let far = 0, fast = 0, high: number | undefined;
+    let far = 0, fast: number | undefined, high: number | undefined;
     for (const [i, fix] of trail.entries()) {
       if (i > 0) far += metres(trail[i - 1], fix);
-      fast = Math.max(fast, fix.speed);
+      if (fix.speed !== undefined) fast = Math.max(fast ?? -Infinity, fix.speed);
       if (fix.altitude !== undefined) high = Math.max(high ?? -Infinity, fix.altitude);
     }
     return { far, fast, high };
@@ -100,7 +100,7 @@ export function AssetScreen({ view }: { view: MapView }) {
   const id = useUi(u => u.selected?.id);
   const asset = useAsset(id);
   const tasks = usePicture(p => p.tasks);
-  const fix = useMotion(m => id === undefined ? undefined : m[id]?.last);
+  const fix = useCurrentFix(id);
   // An Asset lives as long as its Run.
   useEffect(() => { if (!asset) queueMicrotask(() => useUi.getState().go("home")); }, [!asset]); // React changes the page after this.
   if (!asset) return null;

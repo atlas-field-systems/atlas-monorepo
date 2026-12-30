@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { actionsFor } from "./commands";
-import { useAsset, useMotion, usePicture } from "./core";
+import { currentFix, useAsset, useMotion, usePicture, useTrails } from "./core";
 import { begin } from "./drawings";
 import type { MapView } from "./map";
 import { assetSymbol, symbolUrl } from "./map/symbols";
@@ -12,6 +12,7 @@ type Entry = { text: string; note?: string; image?: string; /** More words that 
 export function Palette({ view }: { view: MapView }) {
   const { assets, tasks } = usePicture();
   const motion = useMotion();
+  const trails = useTrails();
   const layers = useUi(u => u.layers);
   const live = usePicture(p => p.status === "live");
   const selected = useAsset(useUi(u => u.selected?.type === "asset" ? u.selected.id : undefined));
@@ -24,7 +25,7 @@ export function Palette({ view }: { view: MapView }) {
   const { screen, go, select, toggle } = useUi.getState();
   const entries: Entry[] = !selected || !live || screen === "home" ? [] : actionsFor(selected).filter(action => !action.waiting).map(({ text, run }) => ({ text, note: selected.name, run }));
   entries.push(...assets.map((asset): Entry => ({
-    text: asset.name, note: doing(asset, tasks, motion[asset.id]?.last).text, image: symbolUrl(assetSymbol(asset).sidc), also: typeName[asset.description.type] + " " + asset.id,
+    text: asset.name, note: doing(asset, tasks, currentFix(motion[asset.id], trails[asset.id])).text, image: symbolUrl(assetSymbol(asset).sidc), also: typeName[asset.description.type] + " " + asset.id,
     run() {
       if (screen === "map") useUi.setState({ panel: "assets" });
       select({ type: "asset", id: asset.id });

@@ -75,6 +75,8 @@ test("Corrections replace the same measurement time in motion and the open trail
   await send(0, 35);
   await send(4, 35.001);
   await openPage('import * as page from "./core"; window.atlas = page;');
+  const speed = () => page.evaluate(() => atlas.currentFix(atlas.useMotion.getState().A1, atlas.useTrails.getState().A1).speed);
+  assert.equal(await speed(), undefined);
   await page.route("**/trail", async route => {
     const response = await route.fetch();
     await send(4, 35.0015);
@@ -84,13 +86,16 @@ test("Corrections replace the same measurement time in motion and the open trail
   await page.evaluate(() => atlas.openTrail("A1"));
   await page.waitForFunction(() => atlas.useTrails.getState().A1?.length === 2);
   assert.equal(await page.evaluate(() => atlas.useTrails.getState().A1[1].latitude), 35.0015);
+  assert.equal((await speed()).toFixed(1), "41.7");
   await send(4, 35.002);
   await page.waitForFunction(() => atlas.desk.asset("A1").reports[0].position.latitude === 35.002);
   assert.equal(await page.evaluate(() => atlas.useMotion.getState().A1.last.latitude), 35.002);
+  assert.equal((await speed()).toFixed(1), "55.7");
   await page.evaluate(() => { atlas.desk.watchLateReport("A1", () => window.late = true); });
   await send(0, 35.002);
   await page.waitForFunction(() => window.late);
-  assert.deepEqual(await page.evaluate(() => atlas.useTrails.getState().A1.map(f => [f.latitude, f.speed])), [[35.002, 0], [35.002, 0]]);
+  assert.equal(await speed(), 0);
+  assert.deepEqual(await page.evaluate(() => atlas.useTrails.getState().A1.map(f => [f.latitude, f.speed])), [[35.002, undefined], [35.002, 0]]);
 });
 
 test("Reselecting Scout recovers a failed trail read on the live connection", async t => {

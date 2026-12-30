@@ -29,7 +29,8 @@ export function doing(asset: Asset, tasks: Task[], fix?: Fix): Doing {
     return { text: asset.wantedQueue.every(id => queued.includes(id)) ? "Task queued" : "Task pending" };
   }
   if (asset.description.type === "sensor") return { text: "Watching" };
-  return { text: fix && fix.speed > 0.3 ? "Moving" : "Stopped" };
+  if (fix?.speed === undefined) return { text: "Motion unknown" };
+  return { text: fix.speed > 0.3 ? "Moving" : "Stopped" };
 }
 
 export function battery(asset: Asset) {

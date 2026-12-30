@@ -14,18 +14,21 @@ function graphOf(trail: Fix[], x: (time: number) => number, from: number, width:
   let peak = 0;
   const columns = new Map<number, number>();
   for (const { time, speed } of trail) {
+    if (speed === undefined) continue;
     peak = Math.max(peak, speed);
     if (time < from) continue;
     const column = Math.round(x(time) / 2) * 2;
     if (column <= width) columns.set(column, Math.max(columns.get(column) ?? 0, speed));
   }
   const top = peak * 1.1;
-  if (top < 0.5 || columns.size < 2) return;
+  if (top < 0.5 || !columns.size) return;
   const base = graph.top + graph.height;
   const shown = [...columns];
-  const points = shown.map(([c, value]) => `${c},${(base - (value / top) * graph.height).toFixed(1)}`);
+  const y = (value: number) => base - (value / top) * graph.height;
+  const points = shown.map(([c, value]) => `${c},${y(value).toFixed(1)}`);
   const [first] = shown[0], [last] = shown.at(-1)!;
-  return { top: peak, line: "M" + points.join("L"), area: `M${first},${base}L${points.join("L")}L${last},${base}Z` };
+  const dot = shown.length === 1 ? { cx: first, cy: y(shown[0][1]) } : undefined;
+  return { top: peak, dot, line: "M" + points.join("L"), area: `M${first},${base}L${points.join("L")}L${last},${base}Z` };
 }
 
 /** The stretch of time a chart covers, and the instant the pointer reads. The map's Timeline and the Asset screen share it. */
@@ -110,7 +113,12 @@ export function Timeline({ asset }: { asset: Asset }) {
         <svg width={width} height={graph.top + graph.height}>
           {ticks.map(t => <g key={t}><line className="tick" x1={x(t)} x2={x(t)} y1={14} y2={graph.top + graph.height} /><text x={x(t) + 4} y={11}>{step < 60_000 ? clock(t) : minute(t)}</text></g>)}
           {gaps.map(({ from: a, to }) => <rect className="gap" key={a} x={Math.max(0, x(a))} width={Math.max(2, x(to ?? now) - Math.max(0, x(a)))} y={16} height={graph.top + graph.height - 16} />)}
-          {shape && <><g {...shared("asset", asset.id, "chart")}><path className="area" d={shape.area} /><path className="speed" d={shape.line} /></g><text x={4} y={graph.top + graph.height - 5}>{speed(shape.top)} top</text></>}
+          {shape && <>
+            <g {...shared("asset", asset.id, "chart")}>
+              {shape.dot ? <circle className="speed" {...shape.dot} r={2} /> : <><path className="area" d={shape.area} /><path className="speed" d={shape.line} /></>}
+            </g>
+            <text x={4} y={graph.top + graph.height - 5}>{speed(shape.top)} top</text>
+          </>}
           <Jobs span={over} top={19} />
           {at !== undefined && <line className="pin" x1={x(at)} x2={x(at)} y1={0} y2={graph.top + graph.height} />}
           {hover !== undefined && <line className="hover" x1={x(hover)} x2={x(hover)} y1={14} y2={graph.top + graph.height} />}
