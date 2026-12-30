@@ -29,6 +29,19 @@ export async function draft(page, name, x = 830) {
 export const fixes = asset => asset.record.flatMap(({ measurement: m }) => m?.report === "position" ? [m] : [])
   .sort((a, b) => a.measuredAt.localeCompare(b.measuredAt));
 
+/** Drags a waiting Task above another. The page lets go of it when Core is lost, which a slow machine causes by freezing the page for over five seconds. Then this drags again. */
+export async function drag(page, id, above) {
+  const row = id => page.locator(`.task[data-task="${id}"]`), held = page.locator(".task[data-held=true]");
+  for (let done = false; !done;) {
+    await page.locator(`.task[data-task="${id}"][data-movable=true]`).waitFor();
+    const from = await row(id).boundingBox(), to = await row(above).boundingBox();
+    await page.mouse.move(from.x + 90, from.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 90, to.y + 6, { steps: 8 });
+    done = await held.count() === 1;
+    await page.mouse.up();
+  }
+}
 export async function order(asset, ids, cancellations = []) {
   await expect(asset.name + " received work", () => asset.work && [asset.work.tasks.map(t => t.id), asset.work.cancellations], [ids, cancellations]);
 }

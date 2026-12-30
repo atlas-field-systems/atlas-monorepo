@@ -1,6 +1,11 @@
 import test from "node:test";
 import { lab, expect, same } from "./lab.js";
-import { browsers, button, draft, history, map, order, parity, queue, reading, visible } from "./parity.js";
+import { browsers, button, draft, drag, history, map, order, panel, parity, queue, reading, visible } from "./parity.js";
+
+const outage = page => page.locator(".notices > div").filter({ hasText: "Core back after" });
+const missed = page => page.locator(".pane:first-child .event-row span").allTextContents();
+/** What the notice says, without how long Core was gone. */
+const says = async page => (await outage(page).locator("button").first().innerText()).replace(/\s+/g, " ").replace(/^Core back after \d+ s /, "");
 
 test("Two operators share the queue, pause, reorder and recover the missed work", async t => {
   const field = await lab(t);
@@ -21,16 +26,20 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   for (const page of [a, b]) await queue(page, ["T1", "T2"], []);
   await scout.do("confirm");
   for (const page of [a, b]) await queue(page, ["T1", "T2"]);
-  // There is no reorder control yet. A third operator changes the order.
+  // One operator drags the second Task above the first. Both see the wanted order before the Asset confirms it.
   const wantedQueue = ["T2", "T1"];
-  const reply = await desk.request({ type: "reorder", requestId: "sort", assetId: scout.id, wantedQueue });
-  same("reorder", reply.type, "accepted");
+  await drag(a, "T2", "T1");
   await order(scout, wantedQueue);
+  for (const page of [a, b]) {
+    await queue(page, wantedQueue, []);
+    await visible(page.locator(".queue-head"), "Awaiting Asset");
+    await visible(page.locator(".task"), "Still 2nd");
+  }
   await scout.do("confirm");
   await expect("confirmed order", () => desk.asset(scout.id).queue.taskIds, wantedQueue);
   for (const page of [a, b]) {
     await queue(page, wantedQueue);
-    await history(page).getByText(/queue reordered by Recorder/i).waitFor();
+    await history(page).getByText(/queue reordered by Linux PC/i).waitFor();
   }
 
   await button(a, "Pause").click();
@@ -38,6 +47,8 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   await visible(b.locator(".commands"), "Awaiting Asset");
   await scout.do("apply");
   await reading(b, "Pause", "On");
+  // A slow machine that froze this page has left a notice of its own.
+  while (await outage(a).count()) await outage(a).getByTitle("Dismiss").first().click();
   first.down();
   await a.getByText(/Core lost/).waitFor();
   await expect("offline controls disabled", () => button(a, "Resume").isDisabled(), true);
@@ -64,6 +75,15 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   await expect("late queue logged", () => field.log.some(e => e.reportId === scout.record.findLast(r => r.queue).reportId), true);
   await queue(a, []);
   await queue(b, []);
+  // Everything since then is on the page already. The notice still opens only what the outage hid.
+  same("quiet notice", [await says(a), await outage(a).getAttribute("data-tone")], ["5 missed", null]);
+  await outage(a).locator("button").first().click();
+  const what = (tasks[1].action.command === "move-to" ? "Move" : "Return home") + " T2";
+  await expect("exactly what was missed", () => missed(a), ["Scout cancelled " + what, `Cancel sent to Scout for ${what} by Linux PC`,
+    "Scout started " + what, "Scout resumed", "Resume sent to Scout by Linux PC"]);
+  same("notice dealt with", await outage(a).count(), 0);
+  await button(a, "Show all").click();
+  await expect("the rest is back", async () => (await missed(a)).at(-1), "Run started");
   same("no replay", desk.picture().tasks.map(t => [t.id, t.execution.state]), [["T1", "done"], ["T2", "cancelled"]]);
   const events = await desk.activity();
   same("late reports in event order", events.filter(e => e.update?.taskId === "T1").map(e => e.update.state), ["running", "done"]);
@@ -71,6 +91,254 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   await field.restartCore();
   await browsers(desk, first, other);
   same("late queue stayed empty", desk.asset(scout.id).queue.taskIds, []);
+});
+
+test("The outage notice turns red for what failed and is still wrong", async t => {
+  const field = await lab(t);
+  const { desk } = field;
+  await field.startGateway();
+  const [scout, mule, pilot] = await Promise.all(["Scout", "Mule", "Pilot"].map(field.asset));
+  const screen = await field.open();
+  const { page } = screen;
+  await map(page, "Scout");
+  await button(page, "Return home").click();
+  await order(scout, ["T1"]);
+  await scout.do("confirm");
+  await queue(page, ["T1"]);
+  const contact = (record, status) => expect("contact " + status, () => record()?.contact.status, status);
+  const alarm = page.getByRole("alert");
+  async function during(happens, onReturn) {
+    screen.down();
+    await page.getByText(/Core lost/).waitFor();
+    await happens?.();
+    const from = screen.frames.length;
+    screen.up();
+    await expect("Chrome rejoined", () => screen.frames.slice(from).some(f => f.type === "snapshot"), true);
+    onReturn?.();
+    await outage(page).waitFor();
+  }
+  const dismiss = () => outage(page).getByTitle("Dismiss").click();
+
+  await during(async () => {
+    await scout.do("start");
+    await scout.do("fail", "Wheel stuck");
+    await Promise.all([mule, pilot].map(asset => asset.do("disconnect")));
+    await Promise.all([mule, pilot].map(asset => contact(() => desk.asset(asset.id), "no")));
+    await pilot.do("reconnect");
+    await contact(() => desk.asset(pilot.id), "yes");
+    await expect("failure at Core", () => desk.task("T1").execution.state, "failed");
+  });
+  same("one failed, one still lost, one back", await says(page), "5 missed 2 failed Scout failed Return home T1 Wheel stuck Mule lost contact");
+  same("alarm", [await alarm.count(), await page.title()], [1, "2 failed · Map · Atlas"]);
+  await page.getByTitle("Home").click();
+  await expect("still in the title", () => page.title(), "2 failed · Atlas");
+  await alarm.locator("button").first().click();
+  await expect("missed", async () => (await missed(page)).sort(), ["Mule lost contact", "Pilot in contact", "Pilot lost contact",
+    "Scout failed Return home T1. Wheel stuck", "Scout started Return home T1"].sort());
+
+  // Mule was out of contact before this one, so that is no news.
+  await during();
+  same("nothing new", [await says(page), await alarm.count()], ["Nothing missed", 0]);
+  await dismiss();
+
+  await mule.do("reconnect");
+  await contact(() => desk.asset(mule.id), "yes");
+  const north = () => desk.picture().gateways[0];
+  await during(async () => {
+    field.disconnect();
+    await contact(north, "no");
+  });
+  same("lost Gateway", (await says(page)).replace(/^\d+ missed /, ""), "1 failed North lost contact 3 Assets out of reach");
+  await dismiss();
+  field.reconnect();
+  await contact(north, "yes");
+
+  // This time it returns right behind Core.
+  await during(async () => {
+    field.disconnect();
+    await contact(north, "no");
+  }, field.reconnect);
+  same("Gateway came back", await alarm.count(), 0);
+  await dismiss();
+  await Promise.all([scout, mule, pilot].map(asset => contact(() => desk.asset(asset.id), "yes")));
+  // Restarting Core drops every Gateway and Asset too, but they all return.
+  await field.restartCore();
+  await outage(page).waitFor();
+  await Promise.all([scout, mule, pilot].map(asset => contact(() => desk.asset(asset.id), "yes")));
+  await outage(page).locator("button").first().click();
+  await expect("the restart itself", async () => (await missed(page)).includes("Core restarted"), true);
+  same("no alarm for a restart", [await alarm.count(), await page.title()], [0, "Map · Atlas"]);
+
+  // North is lost again, so the page waits a moment before it judges. A new Run starts first.
+  screen.down();
+  await page.getByText(/Core lost/).waitFor();
+  field.disconnect();
+  await contact(north, "no");
+  screen.up();
+  await page.locator('.bar[data-status="live"]').waitFor();
+  await desk.request({ type: "endRun", run: desk.run, requestId: "end" });
+  await page.getByText("A new Run started").waitFor();
+  await page.waitForTimeout(4000);
+  same("nothing from the old Run", await outage(page).count(), 0);
+});
+
+test("Each outage opens exactly its own events", async t => {
+  const field = await lab(t);
+  const { desk } = field;
+  await field.startGateway();
+  const scout = await field.asset("Scout");
+  const screen = await field.open();
+  const { page } = screen;
+  await page.locator(".home-map a").click();
+  await panel(page, "Activity");
+  const send = request => desk.request({ ...request, requestId: crypto.randomUUID() });
+  const draw = label => send({ type: "createFeature", feature: { label, colour: "green", geometry: { type: "Point", coordinates: [-81.88, 35.9] } } });
+  const line = text => page.locator(".pane:first-child .event-row").filter({ hasText: text });
+  /** Stops the page's next Activity read on its way. */
+  async function intercept(then) {
+    const caught = Promise.withResolvers(), go = Promise.withResolvers();
+    await page.route("**/activity?*", async route => { caught.resolve(); await go.promise; await then(route); }, { times: 1 });
+    return { caught: caught.promise, go: go.resolve };
+  }
+  async function lose() {
+    screen.down();
+    await page.getByText(/Core lost/).waitFor();
+  }
+  async function regain() {
+    screen.up();
+    await page.locator('.bar[data-status="live"]').waitFor();
+  }
+  const open = () => outage(page).first().locator("button").first().click();
+
+  await send({ type: "command", assetId: scout.id, action: { command: "return-home" } });
+  await order(scout, ["T1"]);
+  await scout.do("confirm");
+  await expect("queue at Core", () => desk.asset(scout.id).queue?.taskIds, ["T1"]);
+  await line("Return home T1 sent").waitFor();
+  // The read before the outage fails. Then a start arrives that is older than what that read was about.
+  const search = page.getByLabel("Search Activity");
+  await search.fill("Scout");
+  const eventTime = new Date().toISOString();
+  const failing = await intercept(route => route.abort("connectionreset"));
+  await draw("Seen before");
+  await failing.caught;
+  await lose();
+  failing.go();
+  await scout.do("lateStart", { taskId: "T1", eventTime });
+  await expect("late start at Core", () => desk.asset(scout.id).running?.taskId, "T1");
+  await regain();
+  await outage(page).waitFor();
+  same("one missed", await says(page), "1 missed");
+  await search.fill("nothing has this name");
+  await open();
+  await expect("the start alone", () => missed(page), ["Scout started Return home T1"]);
+  same("search cleared", await search.inputValue(), "");
+
+  // Core goes again before the page has read what the first outage hid.
+  const slow = await intercept(route => route.continue());
+  await lose();
+  await draw("First gap");
+  await regain();
+  await slow.caught;
+  await lose();
+  await draw("Second gap");
+  await regain();
+  slow.go();
+  await expect("a notice for each", () => outage(page).count(), 2);
+  for (const gap of ["First gap", "Second gap"]) {
+    await open();
+    await expect(gap, () => missed(page), [gap + " drawn by Recorder"]);
+  }
+});
+
+test("Only letting go of a Task changes the order, and only while Core is live", async t => {
+  const field = await lab(t);
+  const { desk } = field;
+  await field.startGateway();
+  const first = await field.open(), other = await field.open(1);
+  const a = first.page, b = other.page;
+  const scout = await field.asset("Scout");
+  await Promise.all([map(a, "Scout"), map(b, "Scout")]);
+  for (const ids of [["T1"], ["T1", "T2"], ["T1", "T2", "T3"]]) {
+    await button(b, "Return home").click();
+    await order(scout, ids);
+  }
+  await scout.do("confirm");
+  for (const page of [a, b]) await queue(page, ["T1", "T2", "T3"]);
+  const row = (page, id) => page.locator(`[data-shared="task/${id}"]`);
+  const shown = (page, ids) => expect("order on the page", () => page.locator(".task").evaluateAll(rows => rows.map(row => row.dataset.shared)), ids.map(id => "task/" + id));
+  async function press(id) {
+    const { x, y } = await row(a, id).boundingBox();
+    await a.mouse.move(x + 90, y + 12);
+    await a.mouse.down();
+  }
+  async function pull(id) {
+    const { x, y } = await row(a, id).boundingBox();
+    await a.mouse.move(x + 90, y + 12, { steps: 8 });
+  }
+  const theirs = [];
+  /** The other operator moves one up. Anything the first one sent before that would be at Core by then. */
+  async function raise(id, ids) {
+    await row(b, id).locator(".grip").press("ArrowUp");
+    await order(scout, ids);
+    theirs.push(ids);
+    same("only their changes", (await desk.activity()).filter(e => e.type === "reordered").map(e => e.wantedQueue), theirs);
+    await scout.do("confirm");
+    for (const page of [a, b]) await queue(page, ids);
+  }
+
+  // Another screen opens in the middle of a drag.
+  await press("T2");
+  await pull("T1");
+  await shown(a, ["T2", "T1", "T3"]);
+  await a.keyboard.press("Control+k");
+  await a.getByLabel("Find", { exact: true }).fill("Full screen");
+  await a.keyboard.press("Enter");
+  await a.locator(".asset-screen").waitFor();
+  await shown(a, ["T1", "T2", "T3"]);
+  await a.mouse.up();
+  await a.getByTitle("Open on the map screen").click();
+  await row(a, "T3").click({ position: { x: 68, y: 15 } });
+  await raise("T3", ["T1", "T3", "T2"]);
+
+  // Core goes while a Task is held, and comes back before it is let go.
+  await press("T2");
+  first.down();
+  await a.getByText(/Core lost/).waitFor();
+  await pull("T1");
+  await shown(a, ["T1", "T3", "T2"]);
+  first.up();
+  await a.locator('.bar[data-status="live"]').waitFor();
+  await a.mouse.up();
+  await raise("T2", ["T1", "T2", "T3"]);
+
+  // On a touch screen, a flick over a Task scrolls the panel. Only its handle moves it.
+  const touch = await a.context().newCDPSession(a);
+  async function swipe(target, by) {
+    const { x, y, width } = await target.boundingBox();
+    const at = dy => [{ x: x + width / 2, y: y + 12 + dy }];
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+    for (const part of [0.6, 1]) await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(by * part) });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  await swipe(row(a, "T1"), 120);
+  await raise("T3", ["T1", "T3", "T2"]);
+  await swipe(row(a, "T3").locator(".grip"), 90);
+  await order(scout, ["T1", "T2", "T3"]);
+  theirs.push(["T1", "T2", "T3"]);
+  await scout.do("confirm");
+  for (const page of [a, b]) await queue(page, ["T1", "T2", "T3"]);
+
+  // The Task in hand starts.
+  await press("T1");
+  await pull("T3");
+  await shown(a, ["T2", "T3", "T1"]);
+  await scout.do("start");
+  await shown(a, ["T1", "T2", "T3"]);
+  await pull("T2");
+  await raise("T3", ["T1", "T3", "T2"]);
+  await a.mouse.up();
+  await raise("T2", ["T1", "T2", "T3"]);
 });
 
 test("A cancellation reaches Core after another operator or the rover got there first", async t => {
@@ -98,12 +366,12 @@ test("A cancellation reaches Core after another operator or the rover got there 
       await order(scout, [task], [task]);
     } else {
       await scout.do("finish");
-      await queue(fast.page, []);
+      await expect("finished at Core", () => field.desk.task(task).execution.state, "done");
     }
-    slow.release();
+    slow.release(); // Before the slow page counts Core as lost.
     await visible(slow.page.getByRole("status"), reason);
     if (task === "T1") await scout.do("cancel");
-    await queue(slow.page, []);
+    for (const { page } of [slow, fast]) await queue(page, []);
   }
   same("one cancellation and one completion", field.desk.picture().tasks.map(t => t.execution.state), ["cancelled", "done"]);
   await parity(field, scout);

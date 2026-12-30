@@ -51,4 +51,6 @@ export function age(ms: number) {
   const s = Math.max(0, Math.round(ms / 1000));
   return s < 100 ? s + " s" : s < 5400 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1) + " h";
 }
+const ordinals = new Intl.PluralRules("en", { type: "ordinal" });
+export const ordinal = (n: number) => n + (({ one: "st", two: "nd", few: "rd" } as Record<string, string>)[ordinals.select(n)] ?? "th");
 export const commandName = { "move-to": "Move", takeoff: "Take off", "return-home": "Return home", land: "Land" } as const;

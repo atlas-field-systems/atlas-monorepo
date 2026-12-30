@@ -81,7 +81,8 @@ export async function submit(request: Unsent): Promise<Outcome> {
     const asset = id && desk.asset(id);
     useUi.getState().tell({
       tone: "warn", text: "Core did not answer",
-      detail: asset ? `Check ${asset.name}’s work before sending again.` : "Check the result before trying again.",
+      detail: request.type === "createFeature" ? `${request.feature.label} may already be shared. Check the list before sharing again.`
+        : asset ? `Check ${asset.name}’s work before sending again.` : "Check the result before trying again.",
     });
   }
 }
@@ -90,6 +91,13 @@ export async function ask(request: Unsent): Promise<Outcome> {
   const reply = await submit(request);
   if (reply?.type === "refused") useUi.getState().tell({ tone: "bad", text: "Core refused", detail: reply.reason });
   return reply;
+}
+/** The order an Asset's Tasks show in. While someone moves one, that is the order they would get. A running Task stays first. */
+export function orderOf({ id, wantedQueue, running }: Asset): string[] {
+  const { order } = useUi.getState();
+  if (order?.assetId !== id) return wantedQueue;
+  const waiting = wantedQueue.filter(task => task !== running?.taskId);
+  return [...running ? [running.taskId] : [], ...order.ids.filter(task => waiting.includes(task)), ...waiting.filter(task => !order.ids.includes(task))];
 }
 export const appliedPause = (asset: Asset) =>
   asset.reports.some(r => r.report === "setting" && r.setting === "pause" && r.value === true);

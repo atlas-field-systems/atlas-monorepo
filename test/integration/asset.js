@@ -60,8 +60,8 @@ function confirm() {
   queue = work.tasks.filter(t => !work.cancellations.includes(t.id));
   report({ queue: { effectiveAt: now(), taskIds: queue.map(t => t.id) } });
 }
-function update(taskId, state, eventTime = now()) {
-  report({ update: { taskId, state, eventTime } });
+function update(taskId, state, eventTime = now(), reason) {
+  report({ update: { taskId, state, eventTime, ...(reason && { reason }) } });
 }
 function finish() {
   const { id, action } = queue[0];
@@ -92,6 +92,7 @@ const actions = {
   confirm, finish,
   lateStart({ taskId, eventTime }) { update(taskId, "running", eventTime); },
   start() { update(queue[0].id, "running"); },
+  fail(reason) { update(queue.shift().id, "failed", now(), reason); report({ queue: { effectiveAt: now(), taskIds: queue.map(t => t.id) } }); },
   cancel() { for (const id of work.cancellations) update(id, "cancelled"); confirm(); },
   displace() {
     const [first, second] = queue;

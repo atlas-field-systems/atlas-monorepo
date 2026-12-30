@@ -93,7 +93,7 @@ Admins can turn **May command Assets** on or off for a Plugin. It defaults to of
 
 Answer each [Core heartbeat](../../core/docs/api.md#contact). After five seconds without one, mark the last picture visibly stale. Keep navigation, inspection of available data and private map tools usable. Block shared actions. Nothing is queued for later.
 
-The client retries a lost network connection every second. Respect an Admin’s deliberate disconnection. On reconnecting within the same Run, replace the stale picture with Core's fresh one. Keep the map position, layout and open panels. Show the outage duration and missed activity count. Selecting the summary opens those events.
+The client retries a lost network connection every second. Respect an Admin’s deliberate disconnection. On reconnecting within the same Run, replace the stale picture with Core's fresh one. Keep the map position, layout and open panels. Show the outage duration and missed activity count. Selecting the summary opens those events. When something failed meanwhile and is still wrong, the summary is an alarm that names it.
 
 ## Sending a Task
 
@@ -104,7 +104,7 @@ Enter height above ground. The editor uses Core's terrain height at the destinat
 - **Queue** is the default. Core appends the Task to the wanted queue.
 - **Do it now** sends one replacement request to Core. A refusal leaves all existing work in place. On acceptance, the new Task appears as pending alongside the cancellation outcomes or outstanding requests for the old work.
 
-If Core refuses a Command, show the reason immediately and keep it with the refused Command on the Asset's history timeline. No Task is created. Otherwise, all Gateways see the Task, and only the registering Gateway relays it. Keep the confirmed queue visible while a new order awaits the Asset. Only the Asset confirms that it queued or started work.
+If Core refuses a Command, show the reason immediately and keep it with the refused Command on the Asset's history timeline. No Task is created. Otherwise, all Gateways see the Task, and only the registering Gateway relays it. Drag a waiting Task to change the order. A running Task stays first. Keep the confirmed queue visible while a new order awaits the Asset. Only the Asset confirms that it queued or started work.
 
 While connected to Core, you can send work to an out-of-contact Asset. Mark its queue and unfinished work stale. A new Task stays pending without a timeout until contact returns, someone cancels it or the Run ends.
 

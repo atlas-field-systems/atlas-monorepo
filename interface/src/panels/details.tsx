@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { desk, report, useAsset, useEvents, useMotion, useNow, usePicture, useTrails, type Asset, type Task } from "../core";
 import { describe } from "../describe";
 import { age, clock, degrees, distance, meters, place, speed, whole } from "../format";
-import { areaOf, lengthOf, metres, middleOf, type Point } from "../geo";
+import { areaOf, metres, type Point } from "../geo";
 import { fixAt, type MapView } from "../map";
 import { assetSymbol, sightingSymbol } from "../map/symbols";
 import { shared } from "../moves";
@@ -16,9 +16,10 @@ import { useTracks } from "../tracks";
 import { useUi, type Selected } from "../ui";
 import { appliedPause, ask, assetOf, jobsOf, timeOf, type Job } from "../work";
 import { useNames, useTaskNames } from "./activity";
-import { FeatureMark, shapeName, sizeOf } from "./features";
+import { DrawingDetails, FeatureDetails } from "./shapes";
 import { Facts, Head, Mark, partOf } from "./list";
 import { ObservationTab } from "./observations";
+import { Queue } from "./queue";
 import { DeviceDetails, GatewayDetails, PluginDetails, SourceDetails } from "./system";
 
 function useOnline() { return usePicture(p => p.status === "live"); }
@@ -156,51 +157,6 @@ export function Readings({ asset, view, without = [] }: { asset: Asset; view: Ma
   );
 }
 
-function Steps({ job }: { job: Job }) {
-  const steps: [string, number?][] = [["Sent", job.sentAt], ["Queued", job.queuedAt], ["Started", job.startedAt]];
-  return (
-    <ol className="steps">
-      {steps.map(([name, time]) => <li key={name} data-done={time !== undefined}>{name}<time>{time !== undefined && clock(time)}</time></li>)}
-    </ol>
-  );
-}
-
-export function Queue({ asset }: { asset: Asset }) {
-  const events = useEvents();
-  const jobs = useMemo(() => jobsOf(events, asset.id), [events, asset.id]);
-  const tasks = usePicture(p => p.tasks);
-  const live = useOnline();
-  const fix = useMotion(m => m[asset.id]?.last);
-  const queue = asset.wantedQueue.map(id => tasks.find(t => t.id === id)).filter(t => t !== undefined);
-  const cancelling = tasks.filter(t => t.assetId === asset.id && t.execution.cancelRequested && !asset.wantedQueue.includes(t.id));
-  const trail = useTrails(t => t[asset.id]);
-  let from: Point | undefined = fix;
-  return (
-    <section>
-      <h3 {...shared("asset", asset.id, "Queue")}>Queue</h3>
-      {!queue.length && !cancelling.length && <p className="quiet-line">Empty</p>}
-      {[...queue, ...cancelling].map((task, i) => {
-        const { action, execution } = task;
-        const target = endOf(action, trail);
-        const gap = from && target ? metres(from, target) : undefined;
-        from = target ?? from;
-        const job = jobs.find(j => j.id === task.id);
-        return (
-          <div className="task" key={task.id} {...shared("task", task.id)}>
-            <i data-confirmed={asset.queue?.taskIds.includes(task.id)}>{i + 1}</i>
-            <b>{taskName(action)}</b>
-            <span>{gap !== undefined && distance(gap)}</span>
-            {execution.cancelRequested
-              ? <span className="end" data-tone="warn">Cancel requested</span>
-              : <button className="text-button" disabled={!live} onClick={() => ask({ type: "cancel", taskId: task.id })}>Cancel</button>}
-            {job && <Steps job={job} />}
-          </div>
-        );
-      })}
-    </section>
-  );
-}
-
 export function History({ asset }: { asset: Asset }) {
   const events = useEvents();
   const at = useUi(u => u.at);
@@ -327,27 +283,6 @@ function TrackDetails({ id, view }: { id: string; view: MapView }) {
   );
 }
 
-function FeatureDetails({ id, view }: { id: string; view: MapView }) {
-  const feature = usePicture(p => p.features.find(f => f.id === id));
-  if (!feature) return null;
-  const { geometry, label, note, attribution } = feature;
-  const middle = middleOf(geometry);
-  return (
-    <>
-      <Head item={{ type: "feature", id }} mark={<FeatureMark feature={feature} />} name={label} state={sizeOf(feature)} kind={shapeName[geometry.type] + " " + id}
-        tools={<button className="icon-button" title="Center on map" onClick={() => view.look(middle)}><Crosshair /></button>} />
-      <div className="scroll">
-        <Facts rows={[
-          ["Note", note],
-          ["Outline", geometry.type === "Polygon" && distance(lengthOf(geometry.coordinates[0]))],
-          ["Middle", geometry.type !== "Point" && place(middle)],
-          ["Added", clock(Date.parse(attribution.createdAt))],
-        ]} />
-      </div>
-    </>
-  );
-}
-
 /** What the sidebar shows once something slides over its menu. */
 export function Details({ item: { type, id }, view }: { item: Selected; view: MapView }) {
   const asset = useAsset(type === "asset" ? id : undefined);
@@ -355,6 +290,7 @@ export function Details({ item: { type, id }, view }: { item: Selected; view: Ma
   if (type === "sighting") return <SightingDetails id={id} view={view} />;
   if (type === "track") return <TrackDetails id={id} view={view} />;
   if (type === "feature") return <FeatureDetails id={id} view={view} />;
+  if (type === "drawing") return <DrawingDetails id={id} view={view} />;
   if (type === "gateway") return <GatewayDetails id={id} />;
   if (type === "device") return <DeviceDetails id={id} />;
   if (type === "plugin") return <PluginDetails id={id} />;

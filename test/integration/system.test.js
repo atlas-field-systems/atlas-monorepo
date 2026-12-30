@@ -13,8 +13,11 @@ test("System controls the real Gateway and grants and removes Plugin control", a
   const scout = await field.asset("Scout");
   const plugin = await connect(field.url, { kind: "plugin", name: "Patrol", installationId: "patrol" });
   t.after(plugin.close);
+  // Core is too busy for the first question about its maps. The page asks again.
+  await page.route("**/maps/providers", route => route.fulfill({ status: 503 }), { times: 1 });
   await page.locator(".home-system h2").click();
   const node = name => page.locator(".diagram .node").filter({ hasText: name });
+  await node("OpenFreeMap").waitFor();
   await node("Patrol").click();
   const permission = page.getByRole("checkbox", { name: "May command Assets" });
   for (const allowed of [false, true, false]) {
@@ -155,4 +158,17 @@ test("An End Run confirmation expires when another operator ends the Run", async
   await desk.request({ type: "endRun", run: desk.run, requestId: "end" });
   await visible(page.getByRole("status"), "A new Run started");
   same("old confirmation closed", await dialog.count(), 0);
+});
+
+test("The map opens even when Core was lost as the page opened", async t => {
+  const field = await lab(t);
+  const { page, tab } = await field.open();
+  let refused = 0, lost = true;
+  // Core answers 403 to a page it has lost.
+  await page.context().route("**/maps", route => lost && route.request().frame().page() !== page ? (refused++, route.fulfill({ status: 403 })) : route.continue());
+  const late = await tab(), canvas = late.locator("canvas.maplibregl-canvas");
+  await expect("asked again", () => refused > 3, true);
+  same("no map yet", await canvas.count(), 0);
+  lost = false;
+  await canvas.waitFor();
 });

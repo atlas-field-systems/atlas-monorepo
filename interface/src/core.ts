@@ -140,19 +140,28 @@ function extend(id: string, position: Position) {
 function same<T>(a: T[], b: T[]) {
   return a === b || a.length === b.length && a.every((value, i) => value === b[i]);
 }
+type Gap = NonNullable<typeof desk.outage> & { before: Picture };
+/** The last outage Core has told all about. What the page showed before it, and exactly what happened meanwhile. */
+export const useOutage = create<{ last?: Gap & { events: Event[] } }>(() => ({}));
+let gaps: Gap[] = [];
 let loading = false;
 let loaded = 0;
-/** Reads the activity feed up to what Core has announced. */
+/** Reads the activity feed up to what Core has announced. An outage is read by itself, so its events stay apart. */
 async function syncEvents() {
   if (loading) return;
   loading = true;
   try {
     for (;;) {
-      const { run, activityCount: through = 0 } = desk;
-      if (desk.status() !== "live" || through === loaded) return;
+      const { run, activityCount = 0 } = desk, gap = gaps[0];
+      const through = !gap ? activityCount : loaded < gap.after ? gap.after : gap.through;
+      if (desk.status() !== "live" || through === loaded && !gap) return;
       const events = await desk.activity({ run, after: loaded, through });
       if (run !== desk.run) continue;
       loaded = through;
+      if (gap && through === gap.through) {
+        gaps.shift();
+        useOutage.setState({ last: { ...gap, events } });
+      }
       useEvents.setState(all => [...all, ...events], true);
     }
   } finally {
@@ -183,15 +192,19 @@ function sync() {
   const next = read(old.sightings);
   if (next.run !== old.run) {
     useUi.getState().select(); // What was selected, and the times picked, belong to the last Run.
-    useUi.setState({ seen: {}, left: undefined });
+    useUi.setState(({ notices }) => ({ seen: {}, left: undefined, missed: undefined, notices: notices.filter(n => !n.missed) }));
     loaded = 0;
+    gaps = [];
     opened.forEach(trail => trail.stop());
     opened.clear();
     useEvents.setState([], true);
     useTrails.setState({}, true);
     useMotion.setState({}, true);
   }
-  if (old.status !== "live" && next.status === "live") for (const id of opened.keys()) void load(id);
+  if (old.status !== "live" && next.status === "live") {
+    for (const id of opened.keys()) void load(id);
+    if (desk.outage) gaps.push({ ...desk.outage, before: old });
+  }
   for (const key of ["assets", "tasks", "gateways", "plugins", "controls", "sightings", "features"] as const)
     if (same<unknown>(old[key], next[key])) (next[key] as unknown[]) = old[key];
   next.staleSince = next.status === "live" ? undefined : old.staleSince ?? Date.now();

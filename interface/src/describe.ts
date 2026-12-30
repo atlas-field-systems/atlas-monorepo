@@ -31,6 +31,8 @@ export function describe(event: Event, name: (id?: string) => string, task: (id:
     case "disconnected": return { text: event.session.name + " disconnected" + (event.actor === "core" ? "" : " by " + event.actor.name), tone: event.session.kind === "gateway" ? "bad" : undefined };
     case "health": return event.health === "healthy" ? undefined : { text: name(event.source) + " is " + event.health, tone: "warn" };
     case "featureCreated": return "actor" in event ? { text: `${event.feature.label} drawn by ${event.actor.name}` } : undefined;
+    case "featureReplaced": return "actor" in event ? { text: `${event.feature.label} changed by ${event.actor.name}` } : undefined;
+    case "featureDeleted": return "actor" in event ? { text: `${name(event.feature.id)} deleted by ${event.actor.name}` } : undefined;
     case "management": {
       const { action, outcome, actor } = event;
       const gateway = name(event.gatewayId);

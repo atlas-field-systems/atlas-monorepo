@@ -1,7 +1,9 @@
 // What this browser is showing. Nothing here reaches Core.
 import { create } from "zustand";
 import type { Api } from "@atlas-field-systems/api";
+import type { Look, Tool } from "./drawings";
 import type { Point } from "./geo";
+import type { Missed } from "./missed";
 import { restructure } from "./moves";
 
 export const panelNames = {
@@ -13,9 +15,9 @@ export type Panel = keyof typeof panelNames;
 export const menuNames = { ...panelNames, system: "System" };
 export type Screen = "home" | "map" | "system" | "asset";
 export const screenName = { home: "Home", map: "Map", system: "System" };
-export type Selected = { type: "asset" | "sighting" | "track" | "feature" | "gateway" | "device" | "plugin" | "source"; id: string };
+export type Selected = { type: "asset" | "sighting" | "track" | "feature" | "drawing" | "gateway" | "device" | "plugin" | "source"; id: string };
 const menuOf = {
-  asset: "assets", sighting: "observations", track: "tracks", feature: "features",
+  asset: "assets", sighting: "observations", track: "tracks", feature: "features", drawing: "features",
   gateway: "system", device: "system", plugin: "system", source: "system",
 } as const;
 /** The menu in the sidebar. Something opened from the map while no menu is open uses the menu that lists it. */
@@ -23,10 +25,10 @@ export const menuOn = ({ screen, panel, open, selected }: Pick<Ui, "screen" | "p
   screen === "system" ? "system" : screen !== "map" ? undefined : panel ?? (open && selected ? menuOf[selected.type] : undefined);
 /** Where something opens when the current screen cannot show it. */
 const screenOf = {
-  asset: "asset", sighting: "map", track: "map", feature: "map", gateway: "system", device: "system", plugin: "system", source: "system",
+  asset: "asset", sighting: "map", track: "map", feature: "map", drawing: "map", gateway: "system", device: "system", plugin: "system", source: "system",
 } as const;
 const shows = (screen: Screen, { type }: Selected) => type === "asset" ? screen !== "home" : screenOf[type] === screen;
-export type Notice = { id: number; tone?: "bad" | "warn"; text: string; detail?: string; item?: Selected };
+export type Notice = { id: number; tone?: "bad" | "warn"; text: string; detail?: string; item?: Selected; /** Opens these in Activity. It stays until someone does, or dismisses it. */ missed?: Missed; /** What went wrong meanwhile. It makes the notice an alarm. */ failures?: { text: string; detail?: string }[] };
 export const layerNames = {
   terrain: "3D terrain", hillshade: "Relief shading", roads: "Roads and trails", names: "Place names",
   tracks: "Tracks", sightings: "Observations", features: "Geo features", cameras: "Camera coverage", groundLines: "Lines to the ground", offline: "Offline area",
@@ -43,17 +45,29 @@ type Ui = {
   /** What was open on the map screen when it was left. */
   left?: Pick<Ui, "selected" | "open">;
   draft?: Point & { assetId: string }; picking?: string; landing?: string;
+  /** The order someone is dragging an Asset's waiting Tasks into. It goes with the drag, or once Core has answered. */
+  order?: { assetId: string; ids: string[]; held?: boolean };
+  /** Placing a new drawing or measurement on the map. */
+  tool?: { kind: Tool; from?: Point };
+  /** The shared Geo feature someone is changing, the way it will look once saved. */
+  changing?: Look & { id: string };
+  /** A shape is on its way to Core. It cannot change until the answer is here. */
+  sending?: boolean;
   menu?: Point & { x: number; y: number }; palette: boolean;
   /** Choosing the offline area on the map, and the box dragged so far. */
   boxing: boolean; box?: Api["AreaOutline"];
   /** Only Observations seen in this stretch of time show. An open end means the start of the Run, or now. */
   seen: { from?: number; to?: number };
+  /** Activity only shows what happened during this outage. */
+  missed?: Missed;
   layers: Record<Layer, boolean>; notices: Notice[]; hovered?: string;
   /** Marks something on the map and opens it in the sidebar. */
   select(selected?: Selected, open?: boolean): void;
   toggle(panel: Panel): void;
   /** Opens a screen, on something if given, and then does the rest. */
   go(screen: Screen, item?: Selected, then?: () => void): void;
+  /** Opens Activity on what an outage hid. */
+  catchUp(missed: Missed): void;
   tell(notice: Omit<Notice, "id">): void;
   dismiss(id: number): void;
 };
@@ -64,9 +78,9 @@ if (saved.panel && !(saved.panel in panelNames)) saved.panel = "assets"; // Gate
 
 const same = (a?: Selected, b?: Selected) => a?.id === b?.id && a?.type === b?.type;
 const picked = (old: Selected | undefined, selected: Selected | undefined, open: boolean): Partial<Ui> => ({
-  selected, menu: undefined,
+  selected, menu: undefined, tool: undefined,
   open: !!selected && open,
-  ...(!same(old, selected) && { at: undefined, draft: undefined, picking: undefined, landing: undefined, follow: undefined }),
+  ...(!same(old, selected) && { at: undefined, draft: undefined, picking: undefined, landing: undefined, order: undefined, changing: undefined, follow: undefined }),
 });
 /** What changes when a screen opens. It keeps an open Asset, and the map screen comes back the way it was left. */
 function entering(screen: Screen, { screen: old, selected, open, left }: Ui, item?: Selected): Partial<Ui> {
@@ -74,7 +88,7 @@ function entering(screen: Screen, { screen: old, selected, open, left }: Ui, ite
   const back = screen === "map" && !kept ? left : undefined;
   return {
     ...(old === "map" && { left: { selected, open } }),
-    screen, menu: undefined, boxing: false, box: undefined, picking: undefined, draft: undefined, landing: undefined,
+    screen, boxing: false, box: undefined, picking: undefined, draft: undefined, landing: undefined,
     ...picked(selected, kept ?? back?.selected, !!item || screen === "map" && (back?.open ?? open)),
     follow: screen === "asset" ? kept?.id : undefined,
   };
@@ -103,7 +117,7 @@ export const useUi = create<Ui>((set, get) => ({
   },
   toggle(panel) {
     const { selected } = get();
-    set({ boxing: false, box: undefined });
+    set({ boxing: false, box: undefined, missed: undefined });
     if (panel === menuOn(get())) set({ panel: undefined, open: false });
     else set({ panel, open: !!selected && menuOf[selected.type] === panel });
   },
@@ -114,10 +128,15 @@ export const useUi = create<Ui>((set, get) => ({
     restructure(() => set(entering(screen, get(), item)));
     then?.();
   },
+  catchUp(missed) {
+    const open = () => set({ panel: "activity", open: false, missed });
+    if (get().screen === "map") restructure(open);
+    else get().go("map", undefined, open);
+  },
   tell(fields) {
     const id = ++notice;
-    set(({ notices }) => ({ notices: [...notices.slice(-3), { id, ...fields }] }));
-    setTimeout(() => get().dismiss(id), 8000);
+    set(({ notices }) => ({ notices: [...notices.filter((n, i) => n.missed || i > notices.length - 4), { id, ...fields }] }));
+    if (!fields.missed) setTimeout(() => get().dismiss(id), 8000);
   },
   dismiss: id => set(({ notices }) => ({ notices: notices.filter(n => n.id !== id) })),
 }));

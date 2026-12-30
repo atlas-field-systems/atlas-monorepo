@@ -10,6 +10,7 @@ What the owner likes and dislikes, learned page by page. Read it before you buil
 - Make the hierarchy obvious from structure. A heading sits right on top of the things it names.
 - Keep the look of the map: how Assets appear on it, and the 3D tilt.
 - Keep the size and coloring of the icon strip, and the look of notifications.
+- What someone missed waits until they deal with it. If something failed, it is solid red, flashes as it arrives and names what failed. A routine one stays quiet.
 
 ## Screens
 

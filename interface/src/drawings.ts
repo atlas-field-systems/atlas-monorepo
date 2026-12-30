@@ -1,0 +1,54 @@
+// Drawings and measurements made on this device. Core knows nothing of a drawing until someone shares it.
+import { create } from "zustand";
+import type { Feature } from "./core";
+import type { Point } from "./geo";
+import { useUi } from "./ui";
+
+export type Geometry = Feature["geometry"];
+export type Look = Pick<Feature, "label" | "colour" | "note">;
+export type Drawing = Look & { id: string; geometry: Geometry };
+export const shapeName = { Point: "Point", LineString: "Line", Polygon: "Area" } as const;
+export const toolName = { ...shapeName, measure: "Measure" } as const;
+export type Tool = keyof typeof toolName;
+
+const key = "atlas-drawings";
+const kept = (): Drawing[] => JSON.parse(localStorage.getItem(key) ?? "[]");
+/** Private drawings. This browser keeps them, also after the Run ends. */
+export const useDrawings = create(kept);
+const keep = (all: Drawing[]) => { useDrawings.setState(all, true); localStorage.setItem(key, JSON.stringify(all)); };
+addEventListener("storage", e => { // Another tab changed them.
+  if (e.key !== key) return;
+  useDrawings.setState(kept(), true);
+  const { selected, select } = useUi.getState();
+  if (selected?.type === "drawing" && !useDrawings.getState().some(d => d.id === selected.id)) select();
+});
+
+function add(geometry: Geometry) {
+  const all = useDrawings.getState(), name = shapeName[geometry.type], taken = all.map(d => d.label);
+  let number = 1;
+  while (taken.includes(name + " " + number)) number++;
+  const id = crypto.randomUUID();
+  keep([...all, { id, label: name + " " + number, colour: "blue", geometry }]);
+  return id;
+}
+export const change = (id: string, fields: Partial<Drawing>) => keep(useDrawings.getState().map(d => d.id === id ? { ...d, ...fields } : d));
+export const remove = (id: string) => keep(useDrawings.getState().filter(d => d.id !== id));
+
+/** Measured distances, from corner to corner. They go when the page closes. */
+export const useMeasured = create<Point[][]>(() => []);
+
+/** The shape in hand while it is being placed or changed. A new one has no ID yet. */
+export type Sketch = { id?: string; geometry: Geometry; /** Core takes no outline that crosses itself. */ crossed?: boolean };
+export const useSketch = create<{ now?: Sketch }>(() => ({}));
+
+/** Keeps a finished drawing and opens it. */
+export const finish = (geometry: Geometry) => useUi.getState().select({ type: "drawing", id: add(geometry) });
+export const pointAt = ({ latitude, longitude }: Point): Geometry => ({ type: "Point", coordinates: [longitude, latitude] });
+/** Starts a drawing or a measurement, from a place if there is one. */
+export function begin(kind: Tool, from?: Point) {
+  const { screen, go } = useUi.getState();
+  if (kind === "Point" && from) return finish(pointAt(from));
+  const start = () => useUi.setState(({ layers }) => ({ tool: { kind, from }, changing: undefined, menu: undefined, picking: undefined, draft: undefined, layers: { ...layers, features: true } }));
+  if (kind === "measure" && screen === "asset") start();
+  else go("map", undefined, start);
+}

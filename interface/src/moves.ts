@@ -31,9 +31,9 @@ function survey(where?: ParentNode) {
   for (const element of all("[data-shared]", where)) {
     const name = element.dataset.shared!;
     if (found.has(name) || !where && element.closest("[inert]")) continue;
-    const place = placeOf(element), { outer: { x, y, width, height } } = place;
+    const { x, y, width, height } = element.getBoundingClientRect();
     const frame = element.closest(scrollers)?.getBoundingClientRect(), middle = y + height / 2;
-    if (width && (!frame || middle > frame.top && middle < frame.bottom && x < frame.right && x + width > frame.left)) found.set(name, place);
+    if (width && (!frame || middle > frame.top && middle < frame.bottom && x < frame.right && x + width > frame.left)) found.set(name, placeOf(element));
   }
   return found;
 }
