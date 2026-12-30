@@ -21,6 +21,7 @@ type Lane = {
 const row = { axis: 20, tasks: 30, seen: 48, least: 74 };
 
 const before = (line: Reading[], time: number) => line.findLast(r => r.time <= time);
+const peak = (line: Reading[]) => line.reduce((high, r) => Math.max(high, r.value), -Infinity);
 /** Round values between two others, about three of them. */
 function steps(low: number, high: number) {
   const rough = (high - low) / 3, unit = 10 ** Math.floor(Math.log10(rough));
@@ -88,11 +89,14 @@ function useLanes(asset: Asset, span: Span): Lane[] {
   const ground = useGroundAlong(trail, from, now, width);
   const speeds = useMemo(() => (trail ?? []).slice(1).map(({ time, speed }) => ({ time, value: speed })), [trail]);
   const heights = useMemo(() => (trail ?? []).flatMap(({ time, altitude }) => altitude === undefined ? [] : [{ time, value: altitude }]), [trail]);
+  const topSpeed = useMemo(() => peak(speeds), [speeds]);
+  const highest = useMemo(() => peak(heights), [heights]);
   const { type, reports, limits: { maxAltitude } } = asset.description;
   const lanes: Lane[] = [];
-  if (type !== "sensor") lanes.push({ name: "Speed", now: fix && speed(fix.speed), line: speeds, low: 0, high: Math.max(1, ...speeds.map(r => r.value)) * 1.1, format: speed, tick: value => whole(value) + " m/s" });
+  if (type !== "sensor") lanes.push({ name: "Speed", now: fix && speed(fix.speed), line: speeds, low: 0, high: Math.max(1, topSpeed) * 1.1, format: speed, tick: value => whole(value) + " m/s" });
   if (type !== "sensor" && ground.length > 1) {
-    const below = ground.at(-1)!.value, floor = Math.min(...ground.map(r => r.value)), roof = Math.max(...ground.map(r => r.value), ...heights.map(r => r.value), maxAltitude ?? -Infinity);
+    const below = ground.at(-1)!.value, floor = Math.min(...ground.map(r => r.value));
+    const roof = Math.max(peak(ground), highest, maxAltitude ?? -Infinity);
     const spare = Math.max(10, (roof - floor) * 0.12); // One that never moved still gets a scale.
     const range = { low: floor - spare, high: roof + spare, format: meters };
     const altitude = fix?.altitude;
@@ -116,7 +120,8 @@ function Chart({ id, lane: { name, line, ground, limit, low, high, format, tick 
   const base = top + height - 6;
   const path = (points: [number, number][]) => "M" + points.map(([left, value]) => `${left},${y(value).toFixed(1)}`).join("L");
   const under = (points: [number, number][]) => `${path(points)}L${points.at(-1)![0]},${base}L${points[0][0]},${base}Z`;
-  const points = thin(line, from, x), land = ground && thin(ground, from, x);
+  const points = useMemo(() => thin(line, from, x), [line, from, x]);
+  const land = useMemo(() => ground && thin(ground, from, x), [ground, from, x]);
   const end = points.at(-1);
   return (
     <g>

@@ -130,3 +130,32 @@ test("Reselecting Scout recovers a failed trail read on the live connection", as
   assert.equal(reads, 2);
   assert.deepEqual(await page.evaluate(() => atlas.useTrails.getState().A1.map(f => f.latitude)), [1, 2, 3, 4]);
 });
+
+test("A ten-hour trail at four fixes per second shows a new peak while an earlier fix is pinned", async t => {
+  const { north, page, openPage } = await workspace(t);
+  const description = { type: "rover", commands: [], reports: ["position"], settings: [], limits: {} };
+  await north.request({ type: "register", requestId: "register", asset: { name: "Scout", description, availableCommands: [] } });
+  await openPage(`
+    import { createRoot } from "react-dom/client";
+    import { desk, useTrails } from "./core";
+    import { Timeline } from "./timeline";
+    const start = Date.now() - 36_000_000 - 250;
+    const trail = Array.from({ length: 144_001 }, (_, i) => ({
+      time: start + i * 250, latitude: 35.9, longitude: -81.88, speed: i === 72_000 ? 12 : 2,
+    }));
+    useTrails.setState({ A1: trail });
+    createRoot(document.querySelector(".boot")).render(<Timeline asset={desk.asset("A1")} />);
+    window.atlas = { trail, useTrails };
+  `);
+  await page.getByText("12.0 m/s top").waitFor();
+  await page.locator(".track").click({ position: { x: 5, y: 30 } });
+  const pinned = await page.locator(".timeline header b").innerText();
+  await page.evaluate(() => {
+    const last = atlas.trail.at(-1);
+    atlas.useTrails.setState({ A1: [...atlas.trail, { ...last, time: last.time + 250, speed: 15 }] });
+  });
+  await page.getByText("15.0 m/s top").waitFor();
+  assert.equal(await page.locator(".timeline header b").innerText(), pinned);
+  await page.getByText("Back to live").click();
+  assert.equal(await page.locator(".pin").count(), 0);
+});

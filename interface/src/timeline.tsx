@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { useEvents, useNow, useTrails, type Asset, type Fix } from "./core";
 import { clock, minute, span, speed, ticksOf } from "./format";
 import { fixAt } from "./map";
@@ -11,20 +11,21 @@ const ranges = { "10 min": 600_000, "1 h": 3600_000, Run: Infinity };
 const graph = { top: 46, height: 30 };
 
 function graphOf(trail: Fix[], x: (time: number) => number, from: number, width: number) {
-  const top = Math.max(...trail.map(f => f.speed)) * 1.1;
-  if (top < 0.5) return;
+  let peak = 0;
   const columns = new Map<number, number>();
-  for (const f of trail) {
-    if (f.time < from) continue;
-    const column = Math.round(x(f.time) / 2) * 2;
-    columns.set(column, Math.max(columns.get(column) ?? 0, f.speed));
+  for (const { time, speed } of trail) {
+    peak = Math.max(peak, speed);
+    if (time < from) continue;
+    const column = Math.round(x(time) / 2) * 2;
+    if (column <= width) columns.set(column, Math.max(columns.get(column) ?? 0, speed));
   }
+  const top = peak * 1.1;
+  if (top < 0.5 || columns.size < 2) return;
   const base = graph.top + graph.height;
-  const shown = [...columns].filter(([c]) => c <= width);
+  const shown = [...columns];
   const points = shown.map(([c, value]) => `${c},${(base - (value / top) * graph.height).toFixed(1)}`);
-  if (points.length < 2) return;
   const [first] = shown[0], [last] = shown.at(-1)!;
-  return { top: top / 1.1, line: "M" + points.join("L"), area: `M${first},${base}L${points.join("L")}L${last},${base}Z` };
+  return { top: peak, line: "M" + points.join("L"), area: `M${first},${base}L${points.join("L")}L${last},${base}Z` };
 }
 
 /** The stretch of time a chart covers, and the instant the pointer reads. The map's Timeline and the Asset screen share it. */
@@ -46,6 +47,7 @@ export function useSpan(asset: Asset) {
   const start = trail?.[0]?.time ?? (events[0] ? timeOf(events[0]) : now);
   const from = Math.max(start, now - ranges[range]);
   const scale = width / Math.max(1000, now - from);
+  const x = useCallback((time: number) => (time - from) * scale, [from, scale]);
   const time = (event: PointerEvent) => {
     const left = box.current!.getBoundingClientRect().left;
     return Math.round(Math.min(now, Math.max(from, from + (event.clientX - left) / scale)));
@@ -54,7 +56,7 @@ export function useSpan(asset: Asset) {
   const gaps = useMemo(() => silences(events, asset.id), [events, asset.id]);
   return {
     trail, now, at, box, width, range, setRange, hover, start, from, jobs, gaps,
-    x: (time: number) => (time - from) * scale, ticks: ticksOf(from, now - 34 / scale, 74 / scale),
+    x, ticks: ticksOf(from, now - 34 / scale, 74 / scale),
     pointer: {
       onPointerDown(e: PointerEvent) { e.currentTarget.setPointerCapture(e.pointerId); useUi.setState({ at: time(e) }); },
       onPointerMove(e: PointerEvent) { setHover(time(e)); if (e.buttons) useUi.setState({ at: time(e) }); },
@@ -95,7 +97,7 @@ export function Timeline({ asset }: { asset: Asset }) {
   const over = useSpan(asset);
   const { trail, now, at, box, width, hover, from, gaps, x, ticks: { step, ticks }, pointer } = over;
   const following = useUi(u => u.follow === asset.id);
-  const shape = trail && graphOf(trail, x, from, width);
+  const shape = useMemo(() => trail && graphOf(trail, x, from, width), [trail, x, from, width]);
   const reading = hover ?? at;
   const fix = reading !== undefined && trail?.length ? fixAt(trail, reading) : undefined;
 
