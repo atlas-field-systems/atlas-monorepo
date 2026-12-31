@@ -126,6 +126,27 @@ test("A queue change under the pointer keeps Send on Add to queue", async t => {
   same("no cancellation", scout.work.cancellations, []);
 });
 
+test("A Move after Return home waits for a Position at or after arrival", async t => {
+  const field = await lab(t);
+  await field.startGateway();
+  const scout = await field.asset("Scout");
+  await scout.do("drive", 0);
+  const { page } = await field.open();
+  await map(page, "Scout");
+  await clickButton(button(page, "Return home"));
+  await order(scout, ["T1"]);
+  await scout.do("late");
+  await visible(history(page), "Finished Return home T1");
+  await expect("completion at Core", () => field.desk.task("T1")?.execution.state, "done");
+  const arrival = field.desk.task("T1").execution.eventTime;
+  same("Core's earliest route Position", field.desk.asset(scout.id).routeOriginSince, arrival);
+  await draft(page, "Scout");
+  const editor = page.locator(".send");
+  same("old Position cannot supply a distance", await editor.getByText("Unknown", { exact: true }).isVisible(), true);
+  await scout.do("positionAt", arrival);
+  await visible(editor, "Distance");
+});
+
 test("Live and newly joined operators see the same completed and cancelled Tasks", async t => {
   const field = await lab(t);
   await field.startGateway();

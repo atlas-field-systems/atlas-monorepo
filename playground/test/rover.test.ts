@@ -268,6 +268,26 @@ test("pause and cancellation apply immediately in manual mode, including before 
   ), [true, false]);
 });
 
+test("Scout keeps its readings but drops work while waiting for the next Run's assignment", () => {
+  const { state, receive, step, reassign } = manual();
+  step({ kind: "battery", rover, percentage: 57 });
+  receive(work);
+  step({ kind: "confirm", rover, order: ["T1", "T2"] });
+  step({ kind: "start", rover, task: "T1" });
+  assert.equal(state().latest[0].state, "running");
+  reassign(undefined);
+  receive(work);
+  assert.equal(state().received, undefined);
+  assert.deepEqual(state().queue, []);
+  assert.deepEqual(state().latest, []);
+  assert.equal(state().battery, 57);
+  assert.equal(step({ kind: "move", rover, position: destination }), undefined);
+  reassign({ ...assignment, run: "second" });
+  assert.deepEqual(state().position, destination);
+  assert.equal(state().battery, 57);
+  assert.ok(step({ kind: "finish", rover, task: "T1" }));
+});
+
 test("automatic responses suspend in place, finish both destinations and clear work on reassignment", () => {
   const { state, receive, step, tick, reassign } = manual();
   receive(work);

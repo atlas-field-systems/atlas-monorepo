@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { button, draft, drag, history, map, operatorMaps, place, queue, reading, sendTogether, visible } from "../../test/integration/parity.js";
+import { button, clickButton, draft, drag, history, map, operatorMaps, place, queue, reading, sendTogether, visible } from "../../test/integration/parity.js";
 import { manualResponses, move, screens, stationary } from "./screens.mjs";
 
 test("Operators: concurrent commands, reorder, pause, resume and cancellation", async (t) => {
@@ -36,19 +36,27 @@ test("Operators: concurrent commands, reorder, pause, resume and cancellation", 
   for (const page of pages) await queue(page, ["T2", "T1"]);
   assert.deepEqual((await rover()).queue, ["T2", "T1"]);
 
-  await button(atlas, "Pause").click();
+  // A brief loss of Core can disable Pause after Chrome has aimed the pointer.
+  const pause = button(atlas, "Pause");
+  await pause.evaluate((control) => {
+    control.addEventListener("pointermove", () => {
+      control.disabled = true;
+      window.addEventListener("pointerup", () => setTimeout(() => control.disabled = false), { once: true });
+    }, { once: true });
+  });
+  await clickButton(pause);
   await reading(other, "Pause", "On");
   await visible(desk.locator("#rover"), "Paused");
   await click("Start");
   await visible(desk, "Rover is paused");
   await reading(atlas, "Task", "None");
-  await button(other, "Resume").click();
+  await clickButton(button(other, "Resume"));
   await reading(atlas, "Pause", "Off");
   await click("Start");
   const command = received[1].action.command === "move-to" ? "Move" : "Return home";
   for (const page of pages) await reading(page, "Task", command + " T2");
   await capture(desk, "reordered");
-  await button(other.locator('[data-task="T2"]'), "Cancel").click();
+  await clickButton(button(other.locator('[data-task="T2"]'), "Cancel"));
   await wait(async () =>
     assert.equal((await rover()).latest.find((u) => u.taskId === "T2")?.state, "cancelled"),
   );
@@ -71,15 +79,15 @@ test("Navigation: move in Playground, replace queued work in Atlas and drive hom
   await move(desk, parked);
   await reading(atlas, "Position", place(parked));
   const responses = await manualResponses(desk);
-  await button(atlas, "Return home").click();
+  await clickButton(button(atlas, "Return home"));
   await click("Confirm queue");
   await queue(atlas, ["T1"]);
   await draft(atlas, "Scout");
-  await button(atlas, "Add to queue").click();
+  await clickButton(button(atlas, "Add to queue"));
   await click("Confirm queue");
   await queue(atlas, ["T1", "T2"]);
   const target = await draft(atlas, "Scout", 730);
-  await button(atlas, "Do it now").click();
+  await clickButton(button(atlas, "Do it now"));
   await visible(history(atlas), "Cancelled Return home T1");
   await visible(history(atlas), "Cancelled Move T2");
   await queue(atlas, ["T3"], []);
@@ -101,7 +109,7 @@ test("Navigation: move in Playground, replace queued work in Atlas and drive hom
   await queue(atlas, []);
   assert.deepEqual((await scout()).position, order.action.position);
   await capture(atlas, "arrived");
-  await button(atlas, "Return home").click();
+  await clickButton(button(atlas, "Return home"));
   await visible(history(atlas), "Finished Return home T4");
   await reading(atlas, "Position", home);
   await visible(desk.locator("#rover"), home);

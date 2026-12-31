@@ -1,4 +1,5 @@
 import {
+  resetWork,
   sameLink,
   type Action,
   type AtRover,
@@ -16,16 +17,6 @@ import { bridge, type MapFetch } from "./runtime/bridge.ts";
 
 function initial(rover: Rover): AtRover {
   return { key: rover.key, enabled: !rover.staged, position: rover.route[0], queue: [], latest: [] };
-}
-
-function withoutWork(rover: AtRover): AtRover {
-  const { key, enabled, position, airborne, battery, elevation } = rover;
-  return {
-    key, enabled, position, airborne, battery, elevation,
-    awaitingReassignment: Boolean(rover.assignment || rover.awaitingReassignment),
-    queue: [],
-    latest: [],
-  };
 }
 
 function world(setup: Setup, interfaceUrl: string) {
@@ -62,7 +53,7 @@ function world(setup: Setup, interfaceUrl: string) {
       if (frame.run !== message.run) {
         frame.recent = [];
         frame.handoffs = [];
-        frame.rovers = frame.rovers.map(withoutWork);
+        frame.rovers = frame.rovers.map(rover => resetWork(rover));
       }
       const before = frame.core.picture;
       frame.run = message.run;
@@ -85,7 +76,7 @@ function world(setup: Setup, interfaceUrl: string) {
       const previous = frame.rovers[index];
       const local = { ...message.state, enabled: previous.enabled };
       if (assignment?.run !== frame.run) {
-        frame.rovers[index] = withoutWork(local);
+        frame.rovers[index] = resetWork(local);
         return;
       }
       frame.rovers[index] = local;
