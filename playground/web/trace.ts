@@ -57,7 +57,7 @@ export function trace(frame: Frame, focus: Rover[] | undefined, reports: boolean
         if ("task" in item) {
           const task = frame.core.picture.tasks?.find(t => t.id === item.task);
           if (!focus || (task && assignments.includes(task.assetId))) row("Core", item.task + " · " + item.state, item.state === "failed");
-        } else if (selected(item.key)) row("Core", rover(item.key) + " · Contact " + item.contact, item.contact === "no");
+        } else if (selected(item.key)) row("Core", rover(item.key) + " · " + ({ yes:"In contact", no:"Lost contact", unknown:"Contact unknown" })[item.contact], item.contact === "no");
         break;
       }
       case "rover": {

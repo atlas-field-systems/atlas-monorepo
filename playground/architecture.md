@@ -20,83 +20,19 @@ Choose the **host session**. Loading a setup is part of normal exploration. Keep
 
 ```text
 Browser and Node client → host session → private control pipe → field supervisor
-Atlas Interface and observer → HTTPS / WSS via Unix socket → Core
-                                                            ↑
-Scout and Mule → IP Fieldlink → North → dedicated relay ─────┘
+Atlas Interface → HTTPS / WSS via Unix socket → Core ← observer
+                                                ↑
+Scout and Mule → IP Fieldlink → North → relay ─────┘
 ```
 
 - The **host** serves Playground and the built Interface on separate local origins. The [Interface](../interface/src/join.tsx) connects to its own HTTPS origin. Serve its static files there and relay Atlas requests and WebSocket upgrades through a private Unix socket to Core over TLS. Include that origin in Core’s `interfaces` at startup. A separate Interface-role observer watches Core through the unshaped path.
 - In a **private Linux network namespace**, the supervisor starts an open Run with `startCore`, North’s foreground Gateway CLI and one process per active rover. Use a private directory for data, trust, certificates and rover files. Keep control traffic on pipes. Use Core’s `mapFetch` hook to carry provider requests to the host so the isolated network needs only loopback.
-- For **Fieldlink** traffic, the supervisor gives each rover process a stable loopback source address through `ATLAS_IP_INTERFACE`. Configure replies to come from North’s listening address. Cut both directions by address, including discovery. To disconnect explicitly, pause discovery and close just that rover’s TCP connection. Keep its process alive so IP retains the offline reports. Shaping the shared Fieldlink port affects the group.
+- For **Fieldlink** traffic, the supervisor gives each rover process a stable loopback source address through `ATLAS_IP_INTERFACE`. Configure replies to come from North’s listening address. Cut both directions by address, including discovery. To disconnect explicitly, pause discovery and close just that rover’s TCP connection. Keep its process alive so IP retains the offline reports.
 - **Gateway to Core** traffic uses a dedicated TCP relay per Gateway. Apply loss on that relay’s port. Applying it to Core’s listener would also disconnect the Interface and observer.
-
-## Proposed modules
-
-| Under `playground/` | Owns | Entry points |
-| --- | --- | --- |
-| `setup.ts` | Readable starting configuration and presets | `parseSetup(json) → Setup` |
-| `session.ts` | Active setup, action receipts, sequence and trace | `open(setup) → Session` |
-| `control.ts`, `client.ts` | One local HTTP service and one client shared by the web UI and Node | `attach(url, actor) → Playground` |
-| `web/` | Selection, map and unsubmitted edits | `mount(client)` |
-| `runtime/` | Child lifetime, private paths, bridges and CLI launch | `launch(setup) → Field`, `field.close()` |
-| `network.ts` | Link profiles, kernel rules, temporary cuts and measured counters | `cut(link)`, `restore(link)`, `sample(link)` |
-| `rover/` | Movement, received Work, actual queue, Task outcomes and reports | `receive(work)`, `step(input)` |
-| `observer.ts` | Read-only view of the shared Atlas client | `watchPicture`, `watchStatus`, `trail` |
 
 ## Control contract
 
-These are private Playground types for the first workflow. Reuse the [Protocol](../protocol/README.md) and [Fieldlink SDK](../gateway/sdk/index.ts) exports. Declare Gateway as a local package dependency. Keep test fixtures in the experiments.
-
-```ts
-import type { Position, TaskId, TaskUpdate, Execution, Contact } from "@atlas-field-systems/protocol"
-import type { Assignment, Work } from "@atlas-field-systems/gateway/sdk"
-import type { connect } from "@atlas-field-systems/client"
-
-type Key = string // stable within a setup
-type Link = { kind: "field", rover: Key } | { kind: "uplink", gateway: Key }
-type Mode = "auto" | "manual"
-type Rover = { key: Key, name: string, via: Key, route: [Position, ...Position[]], mode: Mode, staged: boolean }
-type Gateway = { key: Key, name: string }
-type Setup = { gateways: Gateway[], rovers: Rover[] }
-type Target = { rover: Key, task: TaskId }
-type Action =
-  | { kind: "load", setup: Setup }
-  | { kind: "addGateway", gateway: Gateway }
-  | { kind: "addRover", rover: Rover }
-  | { kind: "connect" | "disconnect", rover: Key }
-  | { kind: "mode", rover: Key, mode: Mode }
-  | { kind: "move", rover: Key, position: Position }
-  | { kind: "confirm", rover: Key, order: TaskId[] }
-  | ({ kind: "start" | "finish" } & Target)
-  | ({ kind: "fail", reason: string } & Target)
-  | { kind: "cut" | "restore", link: Link }
-
-type Receipt = { id: number, actor: string, at: string } &
-  ({ applied: true } | { applied: false, reason: string })
-
-type Desk = Awaited<ReturnType<typeof connect>>
-type AtRover = {
-  key: Key, assignment?: Assignment, position: Position, enabled: boolean
-  received?: Work, queue: TaskId[], latest: TaskUpdate[]
-}
-type Picture = Pick<ReturnType<Desk["picture"]>, "assets" | "gateways" | "tasks">
-type Snapshot = {
-  run: string, setup: Setup, rovers: AtRover[], cuts: Link[]
-  core: { status: ReturnType<Desk["status"]>, picture: Picture }
-}
-type TraceItem =
-  | { source: "control", action: Action, receipt: Receipt }
-  | { source: "rover", key: Key, reportId: string, update?: TaskUpdate }
-  | { source: "gateway", gateway: Key, reportId: string, receivedAt: string }
-  | { source: "core", task: TaskId, state: Execution["state"] }
-  | { source: "core", key: Key, contact: Contact["status"] }
-type Entry = { seq: number, run: string, at: string, item: TraceItem }
-type Frame = Snapshot & { cursor: number, recent: Entry[] }
-interface Playground {
-  watch(): AsyncIterable<Frame>
-  act(run: string, action: Action): Promise<Receipt>
-}
-```
+[model.ts](model.ts) defines the setup, actions, frames and trace. [setup.ts](setup.ts) validates incoming JSON. The [host](session.ts) accepts one action at a time so it can reject an old Run before dispatch. The [supervisor](runtime/supervisor.ts) sends observations independently. Its shared client connects directly to Core. The [bridge](runtime/bridge.ts) forwards the built Interface's requests through a private socket.
 
 Bind the actor label once at attach. A single `GET /events` sends an initial frame and subsequent frames as server-sent events. Each carries current state and recent trace entries. Use the sequence for presentation order. Preserve source times for measurements. For two rovers, full frames keep browsers and scripts free of merge logic.
 
@@ -132,9 +68,4 @@ On replacement or shutdown, close the observer, stop rovers and Gateway, close C
 | Restore either link | Check the failed Task, empty queue, recovered fixes and cleared catch-up through the shared client and built Interface. |
 | Load the same setup with reversed registration order | Scout changes from A1 to A2. The script targets the same setup key and Mule remains independent. |
 
-The [probes](experiments/README.md#architecture-checks) verified individual boundaries. Run these checks with both the browser and the Node client once the application exists.
-
-## Next phases
-
-- Network controls own each directional profile. Include their values in exported setups. A cut overlays the active profile and restore removes only that overlay. Compute rates from counter differences over a named interval. Present **Configured**, **Measured** and **At Core** separately.
-- Add sensors to Asset behavior and feed the existing routes through the same startup path. Use the shared client’s `heightAt`. Operators and Plugins join as separate Atlas clients. Use authenticated Runs for roles. Keep accelerated scenarios in Simulator.
+The [agent test](test/live.test.ts) checks both links, operator presence, stale actions and registration order. The [two-screen test](test/screens.test.mjs) drives Playground and Atlas Interface together. The [network tests](test/network.test.ts) exercise delays, limits and interruptions in a disposable namespace.

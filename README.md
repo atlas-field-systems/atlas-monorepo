@@ -10,6 +10,7 @@ Start with the [system overview](core/docs/systems.md) and [principles](core/doc
 | [Core](core/README.md) | Shared state, history, permissions, the Atlas API and Plugin management |
 | [Gateway](gateway/README.md) | CLI, Fieldlink SDK, IP Fieldlink, software rover and delivery of reports and Tasks |
 | [Interface](interface/README.md) | The operator's browser workspace and live map |
+| [Playground](playground/README.md) | Change live rover behavior, operators and link conditions while watching Atlas Interface |
 | [Simulator](simulator/README.md) | Repeatable scenarios and evidence for evaluations |
 | [Atlas client](packages/atlas-client/README.md) | Connection to Core and a local copy of the shared picture |
 

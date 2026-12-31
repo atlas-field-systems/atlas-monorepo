@@ -11,6 +11,8 @@
     "packages/atlas-client"
   ],
   "scripts": {
+    "playground": "node playground/main.ts",
+    "playground:setup": "npm ci --prefix protocol && npm ci && npm ci --prefix interface && npm ci --prefix playground && npm run build && npm --prefix gateway run build && npm --prefix interface run build",
     "build": "npm --prefix protocol run build && npm run build -w packages/atlas-api && npm run build -w packages/atlas-client && npm run build -w core",
     "test": "npm run build && tsc --strict --noEmit --module nodenext core/test/location.ts && node --test --test-timeout=15000 core/test/*.test.js",
     "exercise": "npm run build && ATLAS_EVIDENCE=core/dist/exercise node --test --test-timeout=15000 core/test/rover.test.js",

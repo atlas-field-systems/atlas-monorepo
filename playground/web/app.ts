@@ -85,8 +85,8 @@ export function mount(client: Playground): void {
     const work = local?.received;
     const order = work?.tasks.map(t => t.id) ?? [];
     const queue = local?.queue ?? [];
-    get("#order").textContent = work ? order.join(", ") || "Empty" : "—";
-    get("#queue").textContent = local ? queue.join(", ") || "Empty" : "—";
+    get("#order").textContent = work ? order.join(", ") || "Empty" : "None";
+    get("#queue").textContent = local ? queue.join(", ") || "Empty" : "None";
     get("#settings").textContent = [
       work?.requestedSettings.pause && "Pause requested",
       work?.cancellations.length && "Cancel " + work.cancellations.join(", "),
@@ -95,7 +95,8 @@ export function mount(client: Playground): void {
     const task = queue[0];
     const running = local?.latest.some(u => u.taskId === task && u.state === "running");
     get("#transitions").hidden = !manual;
-    button("confirm").disabled = !work || order.join() === queue.join();
+    const unfinished = order.filter(id => !local?.latest.some(update => update.taskId === id && update.state !== "running"));
+    button("confirm").disabled = !work || unfinished.join() === queue.join();
     button("confirm").onclick = () => act({ kind: "confirm", rover: key, order });
     button("start").hidden = !!running;
     button("start").disabled = !task;
@@ -130,7 +131,7 @@ export function mount(client: Playground): void {
     const gateway = frame.setup.gateways.find(g => g.key === (field ? focused[0].via : link.gateway))!;
     const up = field ? gateway.name : "Core";
     const down = field ? focused[0].name : gateway.name;
-    get("#kind").textContent = field ? "IP Fieldlink" : "Gateway uplink";
+    get("#kind").textContent = field ? "IP Fieldlink" : "DataLink";
     get("#endpoints").textContent = up + " ↔ " + down;
     get("#group").textContent = !field && focused.length ? "Shared by " + focused.map(r => r.name).join(", ") : "";
     edit(frame, link, up, down);

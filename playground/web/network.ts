@@ -118,9 +118,9 @@ export function compare(frame: Frame, rovers: Rover[]) {
   for (const rover of rovers) {
     const { local, core } = stateAt(frame, rover);
     const fix = core?.reports.find(r => r.report === "position");
-    const position = element("span", fix ? coords(fix.position) : "—", "numeric");
+    const position = element("span", fix ? coords(fix.position) : "Unknown", "numeric");
     if (fix) position.append(element("small", time(fix.measuredAt) + " UTC"));
-    const status = core ? ({ yes: "In contact", no: "Lost contact", unknown: "Unknown" })[core.contact.status] : "—";
+    const status = core ? ({ yes: "In contact", no: "Lost contact", unknown: "Unknown" })[core.contact.status] : "Unknown";
     grid.append(
       element("h3", rover.name),
       element("h3", "At rover"),
@@ -130,11 +130,11 @@ export function compare(frame: Frame, rovers: Rover[]) {
       element("span", [status, core?.catchingUp && "Catching up", core?.staleWork && "Stale work"].filter(Boolean).join(" · "),
         core?.contact.status === "no" || core?.staleWork ? "hot" : ""),
       element("span", "Position"),
-      element("span", local ? coords(local.position) : "—", "numeric"),
+      element("span", local ? coords(local.position) : "Unknown", "numeric"),
       position,
       element("span", "Queue"),
-      element("span", local ? local.queue.join(", ") || "Empty" : "—"),
-      element("span", core?.queue ? core.queue.taskIds.join(", ") || "Empty" : "—"),
+      element("span", local ? local.queue.join(", ") || "Empty" : "Unknown"),
+      element("span", core?.queue ? core.queue.taskIds.join(", ") || "Empty" : "Unknown"),
     );
     const tasks = (frame.core.picture.tasks ?? []).filter(t => t.assetId === core?.id);
     const work = local?.received?.tasks ?? [];
@@ -150,12 +150,12 @@ export function compare(frame: Frame, rovers: Rover[]) {
       const command = action?.command.replaceAll("-", " ");
       const label = element("b", [id, command].join(" "));
       if (action?.command === "move-to") label.append(element("small", coords(action.position)));
-      const state = update?.state ?? (local?.queue.includes(id) ? "queued" : received ? "received" : "—");
+      const state = update?.state ?? (local?.queue.includes(id) ? "queued" : received ? "received" : "Unknown");
       const execution = task?.execution;
       grid.append(
         label,
         result(state, update?.reason),
-        result(execution?.state ?? "—", execution?.reason, execution?.cancelRequested),
+        result(execution?.state ?? "Unknown", execution?.reason, execution?.cancelRequested),
       );
     }
   }

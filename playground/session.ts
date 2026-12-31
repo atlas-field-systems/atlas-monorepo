@@ -48,8 +48,14 @@ function world(setup: Setup, interfaceUrl: string) {
       }
     } else if ("measurements" in message) frame.measurements = message.measurements;
     else if ("state" in message) {
-      const rover = frame.rovers.find((r) => r.key === message.state.key)!;
-      frame.rovers[frame.rovers.indexOf(rover)] = { ...message.state, enabled: rover.enabled };
+      const index = frame.rovers.findIndex((r) => r.key === message.state.key);
+      const previous = frame.rovers[index];
+      const { assignment, key } = message.state;
+      frame.rovers[index] = { ...message.state, enabled: previous.enabled };
+      if (assignment && assignment.assetId !== previous.assignment?.assetId) {
+        const asset = frame.core.picture.assets.find((a) => a.id === assignment.assetId);
+        if (asset) trace({ source: "core", key, contact: asset.contact.status });
+      }
       if (message.report) trace(message.report);
     } else trace(message.trace);
   }
