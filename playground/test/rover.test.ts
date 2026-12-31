@@ -65,6 +65,15 @@ test("Takeoff uses the requested altitude above sea level", () => {
   assert.equal(state().position.altitude, 220);
 });
 
+test("a Takeoff below ground fails without moving Pilot", () => {
+  const { state, tick, available } = startTakeoff([{ id: "T1", action: { command: "takeoff", altitude: 50 } }]);
+  tick();
+  assert.equal(state().latest[0].state, "failed");
+  assert.deepEqual(state().queue, []);
+  assert.equal(state().position.altitude, 100);
+  assert.deepEqual(available(), ["takeoff"]);
+});
+
 test("cancelling Takeoff during the climb leaves Pilot airborne", () => {
   const { state, receive, tick, available } = startTakeoff();
   tick();
