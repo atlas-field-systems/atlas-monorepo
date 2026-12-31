@@ -1,6 +1,6 @@
 import test from "node:test";
 import { lab, expect, same } from "./lab.js";
-import { browsers, button, draft, drag, history, map, order, panel, parity, queue, reading, visible } from "./parity.js";
+import { browsers, button, draft, drag, history, map, order, panel, parity, queue, reading, sendTogether, visible } from "./parity.js";
 
 const outage = page => page.locator(".notices > div").filter({ hasText: "Core back after" });
 const missed = page => page.locator(".pane:first-child .event-row span").allTextContents();
@@ -18,7 +18,7 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   const a = first.page, b = other.page;
   await Promise.all([map(a, "Scout"), map(b, "Scout")]);
   await draft(a, "Scout");
-  await Promise.all([button(a, "Send").click(), button(b, "Return home").click()]);
+  await sendTogether(a, b);
   await order(scout, ["T1", "T2"]);
   const tasks = desk.picture().tasks;
   same("both actions", tasks.map(t => t.action.command).sort(), ["move-to", "return-home"]);
@@ -523,10 +523,12 @@ test("An unanswered Move warns the operator and is never replayed", async t => {
   operator.hold();
   await button(page, "Send").click();
   operator.down();
-  await page.getByText(/Core lost/).waitFor();
   const notice = page.getByRole("status");
-  await visible(notice, "Core did not answer");
-  await visible(notice, "Check Scout’s work before sending again.");
+  await Promise.all([
+    page.getByText(/Core lost/).waitFor(),
+    visible(notice, "Core did not answer"),
+    visible(notice, "Check Scout’s work before sending again."),
+  ]);
   operator.up();
   await page.locator('.bar[data-status="live"]').waitFor();
   same("draft closed", await page.locator(".send").count(), 0);

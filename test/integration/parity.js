@@ -26,6 +26,12 @@ export async function draft(page, name, x = 830) {
   return point;
 }
 
+// Return home can move Send out from under the pointer as it becomes Add to queue.
+export async function sendTogether(move, home) {
+  await Promise.all([button(move, "Send").focus(), button(home, "Return home").focus()]);
+  await Promise.all([move.keyboard.press("Enter"), home.keyboard.press("Enter")]);
+}
+
 export const fixes = asset => asset.record.flatMap(({ measurement: m }) => m?.report === "position" ? [m] : [])
   .sort((a, b) => a.measuredAt.localeCompare(b.measuredAt));
 

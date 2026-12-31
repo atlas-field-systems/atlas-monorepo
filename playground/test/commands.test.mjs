@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { button, draft, drag, history, map, panel, place, queue, reading, select, visible } from "../../test/integration/parity.js";
+import { button, draft, drag, history, map, panel, place, queue, reading, select, sendTogether, visible } from "../../test/integration/parity.js";
 import { manualResponses, move, screens, stationary } from "./screens.mjs";
 
 test("Operators: concurrent commands, reorder, pause, resume and cancellation", async (t) => {
@@ -17,7 +17,7 @@ test("Operators: concurrent commands, reorder, pause, resume and cancellation", 
   }
   await manualResponses(desk);
   const destination = await draft(atlas, "Scout");
-  await Promise.all([button(atlas, "Send").click(), button(other, "Return home").click()]);
+  await sendTogether(atlas, other);
   const rover = async () => (await current()).rovers.find((r) => r.key === "scout");
   await visible(desk.locator("#rover"), "T1, T2");
   const received = (await rover()).received.tasks;
