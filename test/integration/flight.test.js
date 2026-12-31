@@ -1,7 +1,8 @@
-import test from "node:test";
-import { expect, lab, same } from "./lab.js";
+import { scenario } from "../../simulator/evidence.js";
+import { expect, lab, same } from "../../simulator/lab.js";
 import { browsers, button, clickButton, draft, history, map, order, panel, parity, place, queue, reading, tab, visible } from "./parity.js";
 
+const test = scenario("flight");
 test("Fly, refuse a high move, replace the queue, return and land", async t => {
   const field = await lab(t);
   const { desk } = field;

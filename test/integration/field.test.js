@@ -1,7 +1,8 @@
-import test from "node:test";
-import { lab, expect, same } from "./lab.js";
+import { scenario } from "../../simulator/evidence.js";
+import { lab, expect, same } from "../../simulator/lab.js";
 import { browsers, button, clickButton, fixes, map, panel, parity, place, reading, select, tab, visible } from "./parity.js";
 
+const test = scenario("field");
 const square = { type: "Polygon", coordinates: [[[-81.88, 35.9], [-81.879, 35.9], [-81.879, 35.901], [-81.88, 35.901], [-81.88, 35.9]]] };
 const radarFix = {
   sensor: "radar", classification: { kind: "aircraft" },
@@ -92,12 +93,10 @@ test("Back to live stays under the pointer when the counter reaches a minute", a
   const field = await lab(t);
   await field.startGateway();
   const scout = await field.asset("Scout");
-  await scout.do("drive", 0);
-  await scout.do("drive", 1);
   const { page } = await field.open();
   await map(page, "Scout");
-  const start = Date.parse(fixes(scout)[0].measuredAt);
-  await page.clock.setFixedTime(start + 50000);
+  await scout.do("positionAt", new Date(Date.now() - 45000).toISOString());
+  await scout.do("drive", 6);
   await page.locator(".timeline .speed").waitFor();
   await page.locator(".timeline .track").click({ position: { x: 1, y: 30 } });
   const timeline = page.locator(".timeline");
@@ -105,7 +104,6 @@ test("Back to live stays under the pointer when the counter reaches a minute", a
   const back = button(timeline, "Back to live");
   const box = await back.boundingBox();
   await page.mouse.move(box.x + 5, box.y + box.height / 2);
-  await page.clock.setFixedTime(start + 61000);
   await visible(timeline, "1 min 01 s ago");
   same("Back to live stays in place", await back.boundingBox(), box);
   await page.mouse.down();
@@ -313,7 +311,7 @@ test("Scout's clock jumps ahead and recovers while the map is open", async t => 
   await reading(page, "Position", place(recovered.position));
   const row = page.getByRole("row", { name: /^Position / });
   await row.getByText(/^[1-9]\d* (s|min)$/).waitFor();
-  await page.clock.setFixedTime(new Date(Date.parse(recovered.measuredAt) - 1000));
+  await scout.do("positionAt", new Date(Date.now() + 4000).toISOString());
   await visible(row, "Clock ahead");
 });
 
@@ -357,14 +355,14 @@ test("Wide readings and status changes keep their lines in Asset details", async
   }
 
   await check("live");
-  await page.clock.setFixedTime(new Date(Date.parse(fixes(pilot)[0].measuredAt) - 1000));
+  await pilot.do("positionAt", new Date(Date.now() + 4000).toISOString());
   const position = page.getByRole("row", { name: /^Position / });
   await visible(position, "Clock ahead");
   await check("clock warning");
   await resize(240);
   await check("narrow sidebar");
 
-  await page.clock.setFixedTime(new Date());
+  await position.getByText("Clock ahead").waitFor({ state: "hidden" });
   await page.locator(".timeline .track").click({ position: { x: 2, y: 30 } });
   await reading(page, "Position", place(point), true);
   await check("comparing coordinates", 2);

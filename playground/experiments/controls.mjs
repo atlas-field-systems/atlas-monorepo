@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { connect } from "@atlas-field-systems/client";
-import { lab, expect } from "../../test/integration/lab.js";
+import { lab, expect } from "../../simulator/lab.js";
 import {
   browsers,
   button,

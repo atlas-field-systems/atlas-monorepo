@@ -1,7 +1,8 @@
-import test from "node:test";
-import { lab, expect, same } from "./lab.js";
+import { scenario } from "../../simulator/evidence.js";
+import { lab, expect, same } from "../../simulator/lab.js";
 import { browsers, button, clickButton, draft, drag, history, map, operatorMaps, order, panel, parity, queue, reading, sendTogether, visible } from "./parity.js";
 
+const test = scenario("work");
 const outage = page => page.locator(".notices > div").filter({ hasText: "Core back after" });
 const missed = page => page.locator(".pane:first-child .event-row span").allTextContents();
 /** What the notice says, without how long Core was gone. */
@@ -167,7 +168,7 @@ test("Live and newly joined operators see the same completed and cancelled Tasks
   await scout.do("lateFailure", { taskId: "T1", eventTime: new Date(done - 1).toISOString() });
   await expect("both reports recorded", async () => (await desk.activity()).flatMap(e => e.update?.state ?? []), ["failed", "done"]);
 
-  field.disconnect();
+  await field.disconnect();
   await expect("Gateway offline", () => desk.asset(scout.id).contact.status, "no");
   await desk.request({ ...home, requestId: "second" });
   await desk.request({ ...home, requestId: "replacement", doItNow: true });
@@ -231,17 +232,17 @@ test("The outage notice turns red for what failed and is still wrong", async t =
   await contact(() => desk.asset(mule.id), "yes");
   const north = () => desk.picture().gateways[0];
   await during(async () => {
-    field.disconnect();
+    await field.disconnect();
     await contact(north, "no");
   });
   same("lost Gateway", (await says(page)).replace(/^\d+ missed /, ""), "1 failed North lost contact 3 Assets out of reach");
   await dismiss();
-  field.reconnect();
+  await field.reconnect();
   await contact(north, "yes");
 
   // This time it returns right behind Core.
   await during(async () => {
-    field.disconnect();
+    await field.disconnect();
     await contact(north, "no");
   }, field.reconnect);
   same("Gateway came back", await alarm.count(), 0);
@@ -258,7 +259,7 @@ test("The outage notice turns red for what failed and is still wrong", async t =
   // North is lost again, so the page waits a moment before it judges. A new Run starts first.
   screen.down();
   await page.getByText(/Core lost/).waitFor();
-  field.disconnect();
+  await field.disconnect();
   await contact(north, "no");
   screen.up();
   await page.locator('.bar[data-status="live"]').waitFor();

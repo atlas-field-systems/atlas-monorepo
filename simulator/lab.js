@@ -10,7 +10,7 @@ import { connect, login, resume } from "@atlas-field-systems/client";
 import { empty } from "@atlas-field-systems/simulation/asset";
 import { bridge, launch, screen } from "@atlas-field-systems/simulation/field";
 import { controls, device } from "./devices.js";
-import { current } from "./evidence.js";
+import { current, evidence } from "./evidence.js";
 import { monitor } from "./monitor.js";
 
 const patience = 60000;
@@ -45,7 +45,8 @@ async function maps() {
 }
 
 export async function lab(t, { initialAdmin } = {}) {
-  const proof = current.getStore();
+  const proof = current.getStore() ?? evidence({ kind: "fixed", name: t.name });
+  if (!current.getStore()) t.after(() => proof.close());
   const { record, errors, pages } = proof;
   const front = await bridge(await maps());
   let browser, desk, field, id = 0;

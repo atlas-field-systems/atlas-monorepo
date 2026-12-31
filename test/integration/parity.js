@@ -1,4 +1,4 @@
-import { expect, same } from "./lab.js";
+import { expect, same } from "../../simulator/lab.js";
 
 export const button = (root, name) => root.getByRole("button", { name, exact: true });
 // A stalled page can lose Core between Playwright's enabled check and pointerdown.

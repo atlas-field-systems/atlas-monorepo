@@ -13,7 +13,7 @@ Give one private package, `packages/atlas-simulation`, two entry points.
 | `asset` | Declarations, movement, sensing, received work, confirmed queue and outcomes for one device | Standalone Scout and each managed Asset process |
 | `field` | Start and stop participants, control links and publish events | Playground and Simulator |
 
-Extract [Asset behavior](../../packages/atlas-simulation/rover/behavior.ts) and [device declarations](../../packages/atlas-simulation/rover/devices.ts). Automatic and manual control use the same Task transitions. A device can also wait for explicit actions between readings, as the [integration tests](../../test/integration/asset.js) need. Atlas clocks always keep running.
+Extract [Asset behavior](../../packages/atlas-simulation/rover/behavior.ts) and [device declarations](../../packages/atlas-simulation/rover/devices.ts). Automatic and manual control use the same Task transitions. A device can also wait for explicit actions between readings, as the [integration tests](../devices.js) need. Atlas clocks always keep running.
 
 The Asset process joins through the public IP Fieldlink, reads [AssetEnd.work](../../gateway/sdk/index.ts) continuously and records complete Reports before sending them. The Fieldlink owns offline buffering. Gateway owns registration and delivery. Core owns shared state. Operators and Plugins use the [shared client](../../packages/atlas-client/README.md). Browser scenarios drive the built Interface in Chrome.
 
@@ -47,7 +47,7 @@ type Field = {
 declare function launchField(setup: Setup, record: (event: FieldEvent) => void): Promise<Field>
 ```
 
-Use a private Linux network namespace for the fleet. Shape each Asset by address and each Gateway uplink by relay port. A cut silently drops traffic. Disconnect closes the Asset link and suspends discovery. Give each screen its own [connection to Core](../../test/integration/lab.js) through the [bridge](../../packages/atlas-simulation/runtime/bridge.ts) so a test can delay or drop one screen's traffic. Control pipes remain available during outages. A completed control confirms the local action only.
+Use a private Linux network namespace for the fleet. Shape each Asset by address and each Gateway uplink by relay port. A cut silently drops traffic. Disconnect closes the Asset link and suspends discovery. Give each screen its own [connection to Core](../lab.js) through the [bridge](../../packages/atlas-simulation/runtime/bridge.ts) so a test can delay or drop one screen's traffic. Control pipes remain available during outages. A completed control confirms the local action only.
 
 ### First scenario
 

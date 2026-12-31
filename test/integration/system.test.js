@@ -1,9 +1,10 @@
-import test from "node:test";
+import { scenario } from "../../simulator/evidence.js";
 import { readdirSync } from "node:fs";
 import { connect } from "@atlas-field-systems/client";
-import { lab, expect, same } from "./lab.js";
+import { lab, expect, same } from "../../simulator/lab.js";
 import { browsers, button, clickButton, map, order, reading, visible } from "./parity.js";
 
+const test = scenario("system");
 test("A normal Run keeps the signed-in operator on the map through a reload", async t => {
   const field = await lab(t, { initialAdmin: { username: "admin", password: crypto.randomUUID() } });
   const username = "pat", password = crypto.randomUUID();
@@ -76,11 +77,11 @@ test("System controls the real Gateway and grants and removes Plugin control", a
   await expect("Fieldlink came back with Scout", () => desk.asset(scout.id).contact.status, "yes");
   operator.hold();
   await edit("diagnostics", "3");
-  field.disconnect();
+  await field.disconnect();
   await expect("Gateway went offline", () => desk.picture().gateways[0].contact.status, "no");
   operator.release();
   await visible(page.getByRole("status"), "The Gateway is offline. Try again when it reconnects.");
-  field.reconnect();
+  await field.reconnect();
   await expect("Gateway rejoined", () => desk.asset(scout.id).contact.status, "yes");
   same("offline edit was not queued", desk.picture().gateways[0].settings.diagnosticInterval.value, 2);
   const other = await field.open(1);
@@ -134,7 +135,7 @@ test("Review unfinished work, cancel it, then end the Run with reports at both l
   await scout.do("start");
   await visible(system.locator(".work-row"), "Return home T2, running");
 
-  field.disconnect();
+  await field.disconnect();
   await reading(page, "Contact", "Lost");
   await scout.do("battery", 33);
   const pending = () => readdirSync(field.instance).filter(f => f.startsWith("report-") && f.endsWith(".json")).length;
@@ -151,7 +152,7 @@ test("Review unfinished work, cancel it, then end the Run with reports at both l
   await expect("new Run reached both pages", () => [first, admin].map(s => s.frames.findLast(f => f.type === "snapshot")?.run), [desk.run, desk.run]);
   await reading(system, "Unfinished", "No Tasks");
   await expect("old registration gone", () => page.locator(".tab").count(), 0);
-  field.reconnect();
+  await field.reconnect();
   await expect("old Gateway reports dropped", pending, 0);
   await scout.do("reconnect");
   await expect("fresh assignment", () => scout.id !== original, true);
