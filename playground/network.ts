@@ -71,8 +71,11 @@ export class Network {
 
   disconnect(key: string, blocked: boolean) {
     const { address, handle } = this.#rovers.get(key)!;
+    const action = blocked ? "drop" : "pass";
     tc(`filter replace dev lo egress protocol ip pref 1 handle ${handle} flower src_ip ${address} ` +
-      `ip_proto udp dst_port 42310 action ${blocked ? "drop" : "pass"}`);
+      `ip_proto udp dst_port 42310 action ${action}`);
+    // Loopback ingress sees discovery replies after they leave the delay queue.
+    tc(`filter replace dev lo ingress protocol ip pref 1 handle ${handle} flower dst_ip ${address} action ${action}`);
     if (blocked) execFileSync("ss", ["-4tK", "state", "established", "src", address, "dst", "127.0.0.1"]);
   }
 
@@ -102,8 +105,11 @@ export class Network {
 
   sample(): Measurement[] {
     // Class counters survive changes to the queue below them, including cuts.
-    const classes: { handle: string; stats: Counters }[] = JSON.parse(tc("-j -s class show dev lo"));
-    const counters = new Map(classes.map(({ handle, stats }) => [handle, stats]));
+    // iproute2 6.1 prints class stats as text even with -j.
+    const counters = new Map<string, Counters>();
+    const stats = /^class htb (\S+) .*\n\s*Sent (\d+) bytes .* \(dropped (\d+),/gm;
+    for (const [, id, bytes, drops] of tc("-s class show dev lo").matchAll(stats))
+      counters.set(id, { bytes: Number(bytes), drops: Number(drops) });
     const now = performance.now();
     return this.#links.map((connection) => {
       const intervalMs = Math.round(now - connection.sampledAt);
