@@ -88,6 +88,31 @@ test("An open trail gains late fixes while the map and the other screens stay li
   await browsers(field.desk, first, late);
 });
 
+test("Back to live stays under the pointer when the counter reaches a minute", async t => {
+  const field = await lab(t);
+  await field.startGateway();
+  const scout = await field.asset("Scout");
+  await scout.do("drive", 0);
+  await scout.do("drive", 1);
+  const { page } = await field.open();
+  await map(page, "Scout");
+  const start = Date.parse(fixes(scout)[0].measuredAt);
+  await page.clock.setFixedTime(start + 50000);
+  await page.locator(".timeline .speed").waitFor();
+  await page.locator(".timeline .track").click({ position: { x: 1, y: 30 } });
+  const timeline = page.locator(".timeline");
+  await visible(timeline, "50 s ago");
+  const back = button(timeline, "Back to live");
+  const box = await back.boundingBox();
+  await page.mouse.move(box.x + 5, box.y + box.height / 2);
+  await page.clock.setFixedTime(start + 61000);
+  await visible(timeline, "1 min 01 s ago");
+  same("Back to live stays in place", await back.boundingBox(), box);
+  await page.mouse.down();
+  await page.mouse.up();
+  await back.waitFor({ state: "hidden" });
+});
+
 test("Camera ground area, radar thread and sensor capabilities", async t => {
   const field = await lab(t);
   const { desk } = field;
