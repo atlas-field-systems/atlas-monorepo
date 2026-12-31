@@ -1,16 +1,8 @@
 # Atlas
 
-Start with the [principles](core/docs/principles.md), [build plan](core/docs/build.md) and [system boundaries](core/docs/systems.md). Follow the [component index](README.md) to the relevant blueprint.
+Work in a separate worktree. Open or merge a PR only when the owner asks. Use `poteto-mode` only on explicit request.
 
-Work in a separate worktree for implementation. Open or merge a pull request only when the owner asks.
-
-Keep application internals private to their folders. [Protocol](protocol/README.md) defines what Assets can do. Core owns shared state. Connect to the [Atlas API](core/docs/api.md) through the [shared client](packages/atlas-client/README.md). Check every affected client when the API changes.
-
-## Working with P-Stack
-
-Start from the requested outcome and name the observable result that would prove it. Use `poteto-mode` only when explicitly requested.
-
-Run the [checks](README.md#automated-checks) for the systems you changed. For operator workflows, use [verify-atlas](.agents/skills/verify-atlas/SKILL.md) to exercise the built Interface against Core and Gateway. Report the action, observed result and any checks left unrun.
+Name the observable outcome first. Run the [affected checks](README.md#automated-checks), including every affected client for API changes. Use [verify-atlas](.agents/skills/verify-atlas/SKILL.md) for operator workflows. Report the action, observed result and checks left unrun.
 
 ## Checks for recurring mistakes
 

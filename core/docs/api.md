@@ -14,7 +14,7 @@ The same permissions apply to the snapshot, updates and replies. Every Gateway s
 
 ## Client library
 
-Use the same Atlas client in a browser or on a server. It handles connection and reconnection, checks messages, matches replies to requests and keeps one local picture per connection. It reports connection status and replaces the whole copy on reconnect. A program can watch individual records or follow the whole picture. The whole-picture watch runs once when attached and once after each complete update or replacement snapshot, including a new Run. These watches run locally and leave the complete picture available.
+Each connection keeps one local picture. [Watch individual records](../../packages/atlas-client/README.md#read-the-current-picture-and-trail) or [follow the whole picture](../../packages/atlas-client/README.md#follow-the-whole-picture). Watches filter local notifications without limiting which records the client receives.
 
 After losing Core, the client marks the picture stale. For requests still awaiting a reply, tell the caller the outcome is unknown. Reject new offline actions. Never replay either on reconnect. [Interfaces](interface.md#losing-the-connection) keep local inspection available. Gateways own [Report catch-up](gateway.md#report-delivery).
 
@@ -142,4 +142,4 @@ A [thread](../../protocol/README.md#observation) combines the source ID and its 
 
 ## Text
 
-Free text, such as names, Task reasons and Observation notes, must be valid Unicode with no control characters except tab, newline and carriage return.
+See the [Protocol text constraints](../../protocol/schemas/shared/Text.json) for names, reasons and notes.

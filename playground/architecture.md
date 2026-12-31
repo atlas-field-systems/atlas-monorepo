@@ -59,13 +59,4 @@ Save by serializing the frame’s setup. The first point of each route is its st
 
 On replacement or shutdown, close the observer, stop rovers and Gateway, close Core and bridges, reap the supervisor and remove its private Run directory. Saved setups live outside it.
 
-## Acceptance checks
-
-| Action | Independent observations |
-| --- | --- |
-| Cut Scout’s link during T1 and fail T1 at Scout | North stays connected. Mule’s trail grows. Scout’s new Position and outcome stay local. |
-| Repeat with North’s uplink cut | Both trails stall at Core. The Interface stays live. After recovery, North’s log dates receipt of the new Position to the outage. |
-| Restore either link | Check the failed Task, empty queue, recovered fixes and cleared catch-up through the shared client and built Interface. |
-| Load the same setup with reversed registration order | Scout changes from A1 to A2. The script targets the same setup key and Mule remains independent. |
-
-The [device scenarios](test/devices.test.mjs) check flight, observations and Plugin control through the same Gateway and Core. The [agent test](test/live.test.ts) checks both links, operator presence, stale actions and registration order. The [coverage matrix](test/README.md) maps each two-screen scenario to its operator actions and checks. The [network tests](test/network.test.ts) exercise delays, limits and interruptions in a disposable namespace.
+See the [two-screen scenarios](test/README.md#coverage-matrix), [live client](test/live.test.ts) and [network checks](test/network.test.ts).

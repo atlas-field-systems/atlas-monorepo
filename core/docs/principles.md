@@ -7,4 +7,4 @@
 - Start with real use. Fix problems that normal use would hit. Fix an unlikely one only if it could stop Atlas, lose data, show operators something false or make an Asset do the wrong thing. List the rest in the PR. Code for unlikely cases makes Atlas harder to change. Use earlier Atlas designs as background.
 - Tools exist to help us change Atlas. When a tool and Atlas disagree, change the tool. Do it in the same PR so the tool keeps working.
 - Core checks permissions, inputs, support and limits. The Asset decides how to execute the work and reports what happened.
-- Stopping never waits for new work. The Gateway sends a pause, or a cancellation of work the Asset may already have, as soon as it arrives. A late stop can't be taken back. New Tasks wait until Core has recorded their [handoff](../../gateway/docs/gateway.md#cancelling-a-task).
+- A late stop cannot be taken back. Preserve [stop priority during handoff](../../gateway/docs/gateway.md#how-work-reaches-the-rover).
