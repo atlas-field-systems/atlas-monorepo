@@ -75,7 +75,9 @@ export function SendTask({ view }: { view: MapView }) {
       <h2>Move {asset.name} here</h2>
       <dl className="facts">
         <dt>Position</dt><dd>{place(draft)}</dd>
-        {start && <><dt>{fromStop ? "From last stop" : "Distance"}</dt><dd>{distance(metres(start, draft))} at {degrees(bearing(start, draft))}</dd></>}
+        {start
+          ? <><dt>{fromStop ? "From last stop" : "Distance"}</dt><dd>{distance(metres(start, draft))} at {degrees(bearing(start, draft))}</dd></>
+          : <><dt>Start</dt><dd>Unknown</dd></>}
         <dt>Ground</dt><dd>{typeof ground === "number" ? meters(ground) : ground}</dd>
         {hasFlightHeight && <>
           <dt><label htmlFor="height">Above ground</label></dt>

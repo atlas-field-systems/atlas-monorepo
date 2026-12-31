@@ -102,6 +102,30 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   same("late queue stayed empty", desk.asset(scout.id).queue.taskIds, []);
 });
 
+test("A queue change under the pointer keeps Send on Add to queue", async t => {
+  const field = await lab(t);
+  await field.startGateway();
+  const { page: move } = await field.open();
+  const scout = await field.asset("Scout");
+  await scout.do("drive", 0);
+  const { page: home } = await field.open(1);
+  await Promise.all([map(move, "Scout"), map(home, "Scout")]);
+  await draft(move, "Scout");
+  const box = await button(move, "Send").boundingBox();
+  const cancel = button(move.locator(".send"), "Cancel");
+  const cancelBox = await cancel.boundingBox();
+  // The top right of Send used to become Do it now, cancelling the other operator's Task.
+  await move.mouse.move(box.x + box.width * 0.85, box.y + 6);
+  await button(home, "Return home").click();
+  await button(move, "Add to queue").waitFor();
+  same("Cancel stays in place", await cancel.boundingBox(), cancelBox);
+  await move.mouse.down();
+  await move.mouse.up();
+  await order(scout, ["T1", "T2"]);
+  same("both commands", scout.work.tasks.map(t => t.action.command), ["return-home", "move-to"]);
+  same("no cancellation", scout.work.cancellations, []);
+});
+
 test("Live and newly joined operators see the same completed and cancelled Tasks", async t => {
   const field = await lab(t);
   await field.startGateway();

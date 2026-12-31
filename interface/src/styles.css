@@ -395,9 +395,11 @@ main .rl-drawing-move { width: 22px; height: 22px; border: 1px solid var(--line-
 .send { position: absolute; left: 0; top: 0; width: 268px; background: var(--panel); border: 1px solid var(--line-strong); box-shadow: 0 8px 28px #000a; z-index: 1; animation: appear .15s; }
 .send h2 { padding: 9px 12px 6px; }
 .send > p { padding: 0 12px 9px; }
-.send footer { display: flex; gap: 0; border-top: 1px solid var(--line); }
+/* Keep Send and Cancel in place when another operator's Task adds Do it now. */
+.send footer { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); }
 .send footer + p { padding: 7px 12px; border-top: 1px solid var(--line); color: var(--key); }
-.send footer button { flex: 1; height: 32px; text-align: center; font-weight: 600; transition: background .12s; }
+.send footer button { height: 32px; text-align: center; font-weight: 600; transition: background .12s; }
+.send footer button:last-child { grid-column: 3; }
 .send footer button:hover:enabled { background: var(--hover); }
 .send footer button + button { border-left: 1px solid var(--line); }
 .send footer .primary:enabled, .send footer .primary:hover:enabled { background: var(--text); color: var(--sunk); }
