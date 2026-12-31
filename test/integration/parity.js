@@ -26,10 +26,10 @@ export async function draft(page, name, x = 830) {
   return point;
 }
 
-// Return home can move Send out from under the pointer as it becomes Add to queue.
 export async function sendTogether(move, home) {
-  await Promise.all([button(move, "Send").focus(), button(home, "Return home").focus()]);
-  await Promise.all([move.keyboard.press("Enter"), home.keyboard.press("Enter")]);
+  // Click waits for each control to be enabled after a reconnect. Return home can rename Send.
+  const submit = move.locator(".send").getByRole("button", { name: /^(Send|Add to queue)$/ });
+  await Promise.all([submit.click(), button(home, "Return home").click()]);
 }
 
 export const fixes = asset => asset.record.flatMap(({ measurement: m }) => m?.report === "position" ? [m] : [])
