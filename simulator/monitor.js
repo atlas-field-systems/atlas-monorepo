@@ -10,7 +10,13 @@ export function monitor({ record, errors }) {
   const tasks = new Map(), work = new Map(), live = new Map();
   const packets = new Map(), wire = new Map(), forwarded = new Map(), receipts = new Map();
   const offline = new Set(), timings = [], screens = new Map();
-  const declarations = new Map();
+  const declarations = new Map(), approvals = new Map();
+  function accept(run, input, reply) {
+    if (input?.type !== "command" || reply.type !== "accepted") return;
+    const id = key(run, reply.taskId);
+    approvals.set(id, { assetId: input.assetId, action: input.action });
+    match(id);
+  }
   function compare(label, actual, expected) {
     if (isDeepStrictEqual(actual, expected)) return;
     if (!errors.length) errors.push(new assert.AssertionError({ message: label, actual, expected }));
@@ -18,6 +24,8 @@ export function monitor({ record, errors }) {
   function match(id) {
     const task = tasks.get(id);
     if (!task) return;
+    if (approvals.has(id))
+      compare("Operator command changed for " + id, { assetId: task.assetId, action: task.action }, approvals.get(id));
     for (const { assetId, action } of work.get(id) ?? []) {
       compare("Work reached the wrong Asset for " + id, assetId, task.assetId);
       if (action) compare("Delivered action changed for " + id, action, task.action);
@@ -51,6 +59,11 @@ export function monitor({ record, errors }) {
       const id = key(run, task.id);
       if (seen.get(id) === task) continue;
       if (source === "client") {
+        const original = tasks.get(id);
+        if (original) {
+          compare("Task reassigned " + id, task.assetId, original.assetId);
+          compare("Task action changed " + id, task.action, original.action);
+        }
         tasks.set(id, task);
         match(id);
       }
@@ -76,7 +89,12 @@ export function monitor({ record, errors }) {
     }
   }
   function gateway(entry) {
-    if (entry.frame?.reportId) wire.set(entry.frame.reportId, entry.frame);
+    if (entry.frame?.reportId) {
+      const { sequence, ...packet } = entry.frame;
+      const prior = wire.get(packet.reportId);
+      if (prior) compare("Changed report on retry " + packet.reportId, packet, prior);
+      wire.set(packet.reportId, packet);
+    }
     if (entry.reportId && ["confirmed", "forwarded"].includes(entry.event)) forwarded.set(entry.reportId, entry);
   }
   function control(action) {
@@ -107,6 +125,8 @@ export function monitor({ record, errors }) {
         receipts.set(receipt.reportId, receipt);
       }
       const missing = [];
+      for (const id of tasks.keys()) if (!approvals.has(id)) missing.push({ id, last: "No accepted operator command" });
+      for (const id of approvals.keys()) if (!tasks.has(id)) missing.push({ id, last: "Operator acceptance" });
       for (const { packet, assetId, run, healthy, at } of owed) {
         const { reportId: id, measurement, update, queue } = packet;
         const hop = forwarded.get(id), receipt = receipts.get(id);
@@ -114,8 +134,7 @@ export function monitor({ record, errors }) {
           missing.push({ id, assetId, last: hop ? "Gateway forwarded" : wire.has(id) ? "Gateway received" : "Asset" });
           continue;
         }
-        const { sequence, ...payload } = wire.get(id);
-        compare("IP report " + id, payload, packet);
+        compare("IP report " + id, wire.get(id), packet);
         compare("Gateway assignment " + id, [hop.run, hop.assetId], [run, assetId]);
         compare("Core receipt " + id,
           [receipt.run, receipt.assetId, receipt.report, receipt.measuredAt ?? receipt.eventTime ?? receipt.effectiveAt],
@@ -147,11 +166,21 @@ export function monitor({ record, errors }) {
       const fixes = reports.map(r => r.measurement).filter(m => m?.report === "position")
         .sort((a, b) => a.measuredAt.localeCompare(b.measuredAt));
       const trail = (await desk.trail(asset.id)).points.map(p => p.measurement);
-      const history = new Set(trail.map(m => JSON.stringify(m)));
-      for (const fix of fixes) compare("Missing Position in Core trail " + id + " " + fix.measuredAt, history.has(JSON.stringify(fix)), true);
+      const byTime = Map.groupBy(trail, m => m.measuredAt);
+      for (const fix of fixes) {
+        const matches = byTime.get(fix.measuredAt) ?? [];
+        if (!matches.some(m => isDeepStrictEqual(m, fix))) compare("Missing Position in Core trail " + id, matches, [fix]);
+      }
+      const changes = reports.flatMap(r => r.update ?? []);
+      if (changes.length) {
+        const updates = (await desk.workHistory(asset.id)).flatMap(e => e.update ?? []);
+        for (const update of changes)
+          if (!updates.some(u => isDeepStrictEqual(u, update))) compare("Missing Task history " + id, undefined, update);
+      }
       for (const { measurement: m } of reports) {
         if (!m || m.report === "observation") continue;
         const current = asset.reports.find(r => r.report === m.report);
+        if (m.measuredAt === current?.measuredAt) compare("Changed live report " + id, current, m);
         if (Date.parse(m.measuredAt) <= Date.now() && (!current || m.measuredAt > current.measuredAt))
           compare("Missing live report " + id, current, m);
       }
@@ -174,5 +203,5 @@ export function monitor({ record, errors }) {
     }
     if (errors.length) throw errors[0];
   }
-  return { asset, picture, control, gateway, checkpoint };
+  return { asset, picture, control, gateway, checkpoint, accept };
 }

@@ -35,9 +35,7 @@ async function round(field, fleet, operators, choice) {
   const live = () => desk.asset(assetId);
   await act({ kind: "profile", profile });
   const input = { type: "command", requestId: crypto.randomUUID(), assetId, action };
-  current.getStore().record(operator, input);
   const reply = await operators[operator].request(input);
-  current.getStore().record(operator, reply);
   same("Operator command accepted", reply.type, "accepted");
   const id = reply.taskId;
   await expect("Command reached only " + rover, () => scout.work?.tasks, [{ id, action }]);

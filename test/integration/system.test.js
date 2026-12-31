@@ -33,6 +33,7 @@ test("System controls the real Gateway and grants and removes Plugin control", a
   const { page } = operator;
   const scout = await field.asset("Scout");
   const plugin = await connect(field.url, { kind: "plugin", name: "Patrol", installationId: "patrol" });
+  field.observe("Patrol", plugin);
   t.after(plugin.close);
   // Core is too busy for the first question about its maps. The page asks again.
   await page.route("**/maps/providers", route => route.fulfill({ status: 503 }), { times: 1 });

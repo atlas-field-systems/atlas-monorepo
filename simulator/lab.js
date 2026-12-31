@@ -92,15 +92,22 @@ export async function lab(t, { initialAdmin } = {}) {
   desk = initialAdmin
     ? await resume(url, "Recorder", await login(url, initialAdmin.username, initialAdmin.password))
     : await connect(url, { kind: "interface", name: "Recorder", deviceId: "recorder" });
-  const request = desk.request;
-  desk.request = async input => {
-    record("operator", input);
-    const reply = await request(input);
-    record("reply", reply);
-    return reply;
-  };
-  desk.watchStatus(status => record("client", { status }));
-  desk.watchPicture(() => observer.picture("client", desk.run, desk.picture()));
+  function observe(name, client) {
+    const request = client.request;
+    client.request = async input => {
+      const run = client.run;
+      record(name + " request", input);
+      const allowed = client.session.kind !== "plugin" || client.mayCommandAssets(client.session.id);
+      const reply = await request(input);
+      record(name + " reply", reply);
+      if (!allowed && input.type === "command") same("Plugin permission", reply.type, "refused");
+      observer.accept(run, input, reply);
+      return reply;
+    };
+    client.watchStatus(status => record(name, { status }));
+    client.watchPicture(() => observer.picture(name, client.run, client.picture()));
+  }
+  observe("client", desk);
   const checkpoint = () => observer.checkpoint(desk, diagnostics, viewers);
   proof.check = checkpoint;
   async function act(action) {
@@ -175,8 +182,10 @@ export async function lab(t, { initialAdmin } = {}) {
       });
       page.on("websocket", socket => {
         let run;
+        const requests = new Map();
         socket.on("framesent", ({ payload }) => {
           const message = JSON.parse(payload);
+          if (message.type === "command") requests.set(message.requestId, message);
           if (message.requestId) record(source + " request", message);
         });
         socket.on("framereceived", ({ payload }) => {
@@ -185,6 +194,10 @@ export async function lab(t, { initialAdmin } = {}) {
           frames.push(frame);
           run = frame.run ?? run;
           record(source, frame);
+          if (frame.requestId) {
+            observer.accept(run, requests.get(frame.requestId), frame);
+            requests.delete(frame.requestId);
+          }
           if (frame.records) observer.picture(source, run, frame.records);
         });
       });
@@ -197,7 +210,7 @@ export async function lab(t, { initialAdmin } = {}) {
       down: operate("down"), up: operate("up"), hold: operate("hold"), release: operate("release") };
   }
   return {
-    url, desk, log, asset, observe: (name, client) => client.watchPicture(() => observer.picture(name, client.run, client.picture())), open, startGateway, act, checkpoint, diagnostics,
+    url, desk, log, asset, observe, open, startGateway, act, checkpoint, diagnostics,
     instance: join(field.data, "gateway-north"),
     stopGateway: () => act({ kind: "stopGateway", key: "north" }),
     disconnect: () => act({ kind: "detach", key: "north" }),
