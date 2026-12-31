@@ -46,7 +46,14 @@ test("An open trail gains late fixes while the map and the other screens stay li
   await reading(page, "Position", place(fixes(scout)[0].position));
   await reading(page, "Speed", "Unknown");
   await visible(page.locator(".detail-head"), "Motion unknown");
-  for (const step of [1, 3, 2]) await scout.do("drive", step);
+  await scout.do("drive", 1);
+  await scout.do("drive", 3);
+  // A reconnect restores the trail but does not replay the live late-report event.
+  // Wait for Chrome to show the gap from 1 to 3 before filling it with 2.
+  await reading(page, "Position", place(fixes(scout).at(-1).position));
+  await reading(page, "Speed", "27.9 m/s");
+  await page.locator('.bar[data-status="live"]').waitFor();
+  await scout.do("drive", 2);
   await expect("Chrome received the late report", () => frames.find(f => f.lateReport)?.lateReport.measurement, fixes(scout)[2]);
   await reading(page, "Speed", "29.5 m/s"); // From step 2 to 3, even though 2 arrived last.
   await inspectTrail(page, scout);

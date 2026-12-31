@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atlas Playground</title>
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <symbol id="rover-mark" viewBox="0 0 30 30">
+      <path fill="#80e0ff" stroke="#0b0d0e" stroke-width="1.5" d="M1 6h28v18H1z"/>
+      <path stroke="#0b0d0e" stroke-width="1.6" d="m8 13 7 4 7-4"/>
+    </symbol>
+    <symbol id="radio-mark" viewBox="0 0 24 24">
+      <circle cx="12" cy="9" r="1.6"/>
+      <path d="M8.5 5.5a5 5 0 0 0 0 7m7 0a5 5 0 0 0 0-7M6 3a8.5 8.5 0 0 0 0 12m12 0a8.5 8.5 0 0 0 0-12M8 22l4-11 4 11M10 18h4"/>
+    </symbol>
+  </svg>
+  <header>
+    <h1><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" stroke="none" d="M8 1 15 15 8 11.5 1 15Z"/></svg>Atlas</h1>
+    <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>Playground</h2>
+    <span class="warn">Open Run, no sign-in</span>
+    <button id="find" disabled aria-label="Find" aria-keyshortcuts="Control+k Meta+k" title="Find an Asset, Gateway or link">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.4-4.4"/></svg>
+      Find <kbd>Ctrl K</kbd>
+    </button>
+    <a id="interface" target="_blank" rel="noopener">Atlas Interface<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a>
+    <span id="status">Core <b></b></span>
+    <time id="clock" title="UTC"></time>
+  </header>
+  <div role="status" id="notice">Connecting to Playground…</div>
+  <main hidden>
+    <aside>
+      <div class="toolbar">
+        <button popovertarget="setups" id="setup">Setup</button>
+        <div id="setups" popover>
+          <h3>Start a new Run</h3>
+          <button id="two">Two rovers</button>
+          <button id="empty">Empty</button>
+          <button id="load">Load JSON…</button>
+          <input id="file" type="file" accept=".json,application/json" hidden>
+        </div>
+        <button popovertarget="add" id="plus">+ Add</button>
+        <div id="add" popover>
+          <button id="gateway">Gateway</button>
+          <button id="asset">Asset</button>
+          <button id="person">Person</button>
+        </div>
+        <button id="save">Save setup</button>
+      </div>
+      <div id="inspector">
+        <section id="rover" hidden>
+          <div class="detail-head">
+            <svg aria-hidden="true"><use href="#rover-mark"/></svg>
+            <div><h2 id="name"></h2><div><span id="activity"></span> <span id="assignment"></span></div></div>
+          </div>
+          <div class="commands">
+            <button id="move-toggle" aria-controls="movement" aria-expanded="false">Move</button>
+            <button id="connection"></button>
+            <button id="quick" title="Toggle the rover’s IP Fieldlink"></button>
+          </div>
+          <div id="movement" hidden>
+            <form id="move">
+              <div class="pair">
+                <label>Latitude<input type="number" name="latitude" step="any" min="-90" max="90" required></label>
+                <label>Longitude<input type="number" name="longitude" step="any" min="-180" max="180" required></label>
+              </div>
+              <button class="primary">Move here</button>
+            </form>
+          </div>
+          <div class="reading">Position <span id="coords"></span></div>
+          <div class="reading">IP Fieldlink <button id="field"></button></div>
+          <div id="telemetry">
+            <h3>Reports</h3>
+            <form id="battery" class="row">
+              <label>Battery, %<input name="percentage" type="number" min="0" max="100" value="78" required></label>
+              <button>Report battery</button>
+            </form>
+            <div id="sensor" hidden>
+              <form id="tilt" class="row">
+                <label>Elevation, °<input name="elevation" type="number" min="-90" max="90" value="-45" required></label>
+                <button>Set camera</button>
+              </form>
+              <form id="sighting">
+                <label class="row">Confidence, %<input name="confidence" type="number" min="0" max="100" value="81" required></label>
+                <div class="commands">
+                  <button value="camera">Spot beacon</button>
+                  <button value="radar">Track aircraft</button>
+                </div>
+              </form>
+            </div>
+          </div>
+          <div id="tasks">
+            <h3>Tasks</h3>
+            <label class="row">Task responses
+              <select id="mode" aria-label="Task responses"><option value="auto">Auto</option><option value="manual">Manual</option></select>
+            </label>
+            <div class="row">Received <b id="order"></b></div>
+            <div class="row">Queue <b id="queue"></b></div>
+            <div id="settings"></div>
+            <div class="commands" id="transitions">
+              <button class="primary" id="confirm">Confirm queue</button>
+              <button id="start">Start</button>
+              <button id="finish">Finish</button>
+            </div>
+            <form id="fail" class="row">
+              <input id="reason" placeholder="Failure reason" aria-label="Failure reason" required pattern=".*\S.*">
+              <button class="danger">Fail</button>
+            </form>
+          </div>
+        </section>
+        <section id="link" hidden>
+          <div class="detail-head">
+            <svg aria-hidden="true"><use href="#radio-mark"/></svg>
+            <div><h2 id="endpoints"></h2><span id="kind"></span></div>
+          </div>
+          <div id="group"></div>
+          <div class="row">Configured <b id="configured"></b><button id="cut"></button></div>
+          <form id="profile">
+            <div class="row">
+              <select id="preset" aria-label="Link condition">
+                <option>Clear</option><option>Slow</option><option>Custom</option>
+              </select>
+              <button class="primary" id="apply">Apply</button>
+            </div>
+            <details id="advanced">
+              <summary>Advanced settings</summary>
+              <div class="conditions" id="conditions">
+                <span>Direction</span><b id="up"></b><b id="down"></b>
+              </div>
+              <small>0 kbit/s = unlimited</small>
+            </details>
+          </form>
+          <hr>
+          <h3 id="interval">Measured</h3>
+          <div id="traffic"></div>
+          <small id="handoff"></small>
+          <hr>
+          <button id="controls"></button>
+        </section>
+        <section id="core" hidden>
+          <h3>Local Run</h3>
+          <h2>Atlas Core</h2>
+          <div class="numeric" id="run"></div>
+          <hr>
+          <h3>Gateways</h3>
+          <div id="gateways"></div>
+          <button id="add-gateway">+ Add Gateway</button>
+        </section>
+      </div>
+      <section id="people" hidden>
+        <form id="join" class="row">
+          <input aria-label="Person name" placeholder="Person name" required pattern=".*\S.*">
+          <button class="primary">Join</button>
+        </form>
+        <div id="participants"></div>
+        <hr>
+        <div class="row"><b>Patrol plugin</b><button id="patrol">Connect Patrol</button></div>
+        <div id="plugin" hidden>
+          <div id="access" class="row"></div>
+          <form id="recall" class="row">
+            <select aria-label="Patrol Asset" required></select>
+            <button>Return home</button>
+          </form>
+        </div>
+      </section>
+      <section id="finder" hidden>
+        <div class="row"><input type="search" placeholder="Find" aria-label="Find"><button id="close-find">Close</button></div>
+        <div id="results"></div>
+      </section>
+      <div class="edge" role="separator" aria-orientation="vertical" aria-label="Sidebar width" aria-valuemin="260" aria-valuenow="280" aria-valuemax="540" tabindex="0"></div>
+    </aside>
+    <section class="workspace">
+      <nav>
+        <button id="network-tab" aria-pressed="true">Network</button>
+        <button id="people-tab" aria-pressed="false">People</button>
+      </nav>
+      <div id="network">
+        <div class="diagram"><div id="tree"></div></div>
+        <div id="comparison"></div>
+      </div>
+    </section>
+  </main>
+  <section class="trace" hidden>
+    <div class="row">
+      <h3>Activity <span>UTC</span></h3>
+      <select id="scope" aria-label="Activity scope"><option>All events</option><option id="follow"></option></select>
+      <label><input type="checkbox" id="reports"> Reports</label>
+    </div>
+    <div id="events"></div>
+  </section>
+  <dialog>
+    <form id="create">
+      <h2></h2>
+      <label>Name<input name="display" autocomplete="off" required pattern=".*\S.*" autofocus></label>
+      <label>Setup key<input name="key" autocomplete="off" required></label>
+      <fieldset>
+        <label>Asset type<select name="type">
+          <option value="rover">Rover</option>
+          <option value="quadcopter">Quadcopter</option>
+          <option value="sensor">Sensor</option>
+        </select></label>
+        <label>Gateway<select name="via" required></select></label>
+        <div class="pair">
+          <label>Latitude<input type="number" name="latitude" step="any" min="-90" max="90" required></label>
+          <label>Longitude<input type="number" name="longitude" step="any" min="-180" max="180" required></label>
+        </div>
+        <label id="altitude" hidden>Starting altitude above sea level, m<input type="number" name="altitude" step="any" required disabled></label>
+        <label>Task responses<select name="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label>
+      </fieldset>
+      <div role="alert"></div>
+      <div class="actions">
+        <button type="button" id="cancel">Cancel</button>
+        <button class="primary" id="now">Add now</button>
+        <button id="stage">Stage</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "atlas-playground",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node main.ts",
+    "check": "tsc --noEmit",
+    "test": "node --test --test-concurrency=1 --test-shard=${PART:-1/1} --test-timeout=300000 test/*.test.ts test/*.test.mjs"
+  },
+  "dependencies": {
+    "@atlas-field-systems/gateway": "file:../gateway",
+    "@fontsource-variable/archivo": "^6.0.2",
+    "zod": "^4.6.7"
+  }
+}

@@ -10,6 +10,7 @@ Start with the [system overview](core/docs/systems.md) and [principles](core/doc
 | [Core](core/README.md) | Shared state, history, permissions, the Atlas API and Plugin management |
 | [Gateway](gateway/README.md) | CLI, Fieldlink SDK, IP Fieldlink, software rover and delivery of reports and Tasks |
 | [Interface](interface/README.md) | The operator's browser workspace and live map |
+| [Playground](playground/README.md) | Change live rover behavior, operators and link conditions while watching Atlas Interface |
 | [Simulator](simulator/README.md) | Repeatable scenarios and evidence for evaluations |
 | [Atlas client](packages/atlas-client/README.md) | Connection to Core and a local copy of the shared picture |
 
@@ -29,7 +30,7 @@ Start each [task](core/docs/build.md#planning-work) with a goal and a check that
 
 ## Automated checks
 
-[GitHub Actions](.github/workflows/checks.yml) runs the same 16 checks on every pull request and push to `main`. They cover Protocol, Core and the shared client, the Gateway and rover across networks, both Chrome suites, the Interface build, [all three programs together with fake Assets](test/integration/README.md) in five parts, Docker Plugins, installation and updates, and startup after a restart. Open a failed check and expand the failed step for the test output.
+[GitHub Actions](.github/workflows/checks.yml) runs the same 19 checks on every pull request and push to `main`. They cover Protocol, Core and the shared client, the Gateway and rover across networks, the Interface build, Playground and browser workflows in three parts, [all three programs together with fake Assets](test/integration/README.md) in five parts, Docker Plugins, installation and updates, and startup after a restart. Open a failed check and expand the failed step for the test output.
 
 Run these commands in order from the repository root. Use Linux with Node 26, OpenSSL, Chrome, `certutil`, [Docker with the containerd image store](core/docs/installation.md#verification), a [systemd user session with lingering enabled](gateway/README.md#boot-update-and-remove) and [network namespaces](gateway/README.md#check-a-routed-connection).
 
@@ -42,6 +43,7 @@ bash gateway/test/routed.sh
 npm run test:browser
 npm --prefix interface run build && npm --prefix interface test
 npm run test:integration
+npm ci --prefix playground && npm --prefix playground run check && npm --prefix playground test
 docker pull node:26-slim
 npm run test:docker
 npm run test:installer

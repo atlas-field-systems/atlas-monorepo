@@ -16,7 +16,7 @@ jobs:
   check:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: ${{ matrix.part && 15 || 10 }}
     strategy:
       fail-fast: false
       matrix:
@@ -47,6 +47,27 @@ jobs:
               npm run build
               npm --prefix interface run build
               npm --prefix interface test
+          - name: Playground in Chrome, 1 of 3
+            part: 1/3
+            project: interface
+            namespaces: true
+            run: &playground |
+              npm ci --prefix playground
+              npm run build
+              npm --prefix gateway run build
+              npm --prefix interface run build
+              npm --prefix playground run check
+              npm --prefix playground test
+          - name: Playground in Chrome, 2 of 3
+            part: 2/3
+            project: interface
+            namespaces: true
+            run: *playground
+          - name: Playground in Chrome, 3 of 3
+            part: 3/3
+            project: interface
+            namespaces: true
+            run: *playground
           # Each part gets its own machine, because drawing the map takes all of one.
           - name: Fake Assets through all three programs, 1 of 5
             project: interface
@@ -106,10 +127,12 @@ jobs:
         run: npm ci
       - if: matrix.project == 'interface'
         run: npm ci --prefix interface
-      - name: Allow the Gateway tests to create isolated networks
+      - name: Allow tests to create isolated networks
         if: matrix.namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - if: matrix.docker
         run: docker pull node:26-slim
       - name: ${{ matrix.name }}
+        env:
+          PART: ${{ matrix.part }}
         run: ${{ matrix.run }}

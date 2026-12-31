@@ -120,7 +120,7 @@ function reports(client: Client, assetId: string, waiting: Set<Saved>, nextFile:
     if (client.run !== run) return;
     unlinkSync(report.file);
     waiting.delete(report);
-    const trace = { at: new Date().toISOString(), receivedAt, forwardedAt, assetId, reportId };
+    const trace = { run, at: new Date().toISOString(), receivedAt, forwardedAt, assetId, reportId };
     if (reply.type === "invalid" || reply.type === "refused") {
       const source = reply.type === "invalid" ? "client" : "core";
       console.log(JSON.stringify({ event: "skipped", ...trace, source, reason: reply.reason }));

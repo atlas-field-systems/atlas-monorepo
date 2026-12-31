@@ -1,6 +1,7 @@
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { apiLabel, docker, inspect, type Installation } from "./plugins.js";
 
 export type Core = {
@@ -19,9 +20,15 @@ export const containerName = (plugin: Installation) => "atlas-plugin-" + plugin.
 export function running(container: string) {
   return docker(["ps", "-q", "--filter", "name=^/" + container + "$"]) !== "";
 }
-export function stop(plugin: Installation) {
+export async function stop(plugin: Installation) {
   const container = containerName(plugin);
   if (running(container)) docker(["stop", container]);
+  // Docker can return from stop before --rm releases the name for the next start.
+  const deadline = performance.now() + 5000;
+  while (docker(["ps", "-aq", "--filter", "name=^/" + container + "$"])) {
+    if (performance.now() >= deadline) throw Error("Docker did not remove " + container);
+    await delay(100);
+  }
 }
 
 export function coreApi(container: string) {

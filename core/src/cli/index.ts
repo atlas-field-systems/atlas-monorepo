@@ -162,7 +162,7 @@ async function command() {
     if (answer.value !== "yes") return { ended: false, message: "Run unchanged" };
     await local(config, { type: "endRun", run: inspection.run, stop: stopCore });
     if (stopCore) {
-      for (const plugin of plugins) stop(plugin);
+      for (const plugin of plugins) await stop(plugin);
       docker(["wait", config.container]);
     }
     return {
@@ -215,7 +215,7 @@ async function command() {
       await launch(config);
       for (const p of enabled) start(config, p);
     } else {
-      for (const p of plugins) stop(p);
+      for (const p of plugins) await stop(p);
       docker(["stop", config.container]);
     }
     return { running: running(config.container), plugins: enabled.map(summary) };
@@ -254,7 +254,7 @@ async function command() {
     if (running(config.container)) start(config, plugin);
     else if (action === "start") throw Error("Start Core first");
   } else if (action === "stop" || action === "disable" || action === "remove") {
-    stop(plugin);
+    await stop(plugin);
     if (action !== "stop") plugin.enabled = false;
     if (action === "remove") plugins.splice(plugins.indexOf(plugin), 1);
   } else throw Error("Unknown plugin command");

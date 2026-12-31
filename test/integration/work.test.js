@@ -1,6 +1,6 @@
 import test from "node:test";
 import { lab, expect, same } from "./lab.js";
-import { browsers, button, draft, drag, history, map, order, panel, parity, queue, reading, visible } from "./parity.js";
+import { browsers, button, draft, drag, history, map, operatorMaps, order, panel, parity, queue, reading, sendTogether, visible } from "./parity.js";
 
 const outage = page => page.locator(".notices > div").filter({ hasText: "Core back after" });
 const missed = page => page.locator(".pane:first-child .event-row span").allTextContents();
@@ -16,9 +16,9 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   await scout.do("drive", 0);
   const other = await field.open(1);
   const a = first.page, b = other.page;
-  await Promise.all([map(a, "Scout"), map(b, "Scout")]);
+  await operatorMaps([a, b], "Scout");
   await draft(a, "Scout");
-  await Promise.all([button(a, "Send").click(), button(b, "Return home").click()]);
+  await sendTogether(a, b);
   await order(scout, ["T1", "T2"]);
   const tasks = desk.picture().tasks;
   same("both actions", tasks.map(t => t.action.command).sort(), ["move-to", "return-home"]);
@@ -100,6 +100,30 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   await field.restartCore();
   await browsers(desk, first, other);
   same("late queue stayed empty", desk.asset(scout.id).queue.taskIds, []);
+});
+
+test("A queue change under the pointer keeps Send on Add to queue", async t => {
+  const field = await lab(t);
+  await field.startGateway();
+  const { page: move } = await field.open();
+  const scout = await field.asset("Scout");
+  await scout.do("drive", 0);
+  const { page: home } = await field.open(1);
+  await operatorMaps([move, home], "Scout");
+  await draft(move, "Scout");
+  const box = await button(move, "Send").boundingBox();
+  const cancel = button(move.locator(".send"), "Cancel");
+  const cancelBox = await cancel.boundingBox();
+  // The top right of Send used to become Do it now, cancelling the other operator's Task.
+  await move.mouse.move(box.x + box.width * 0.85, box.y + 6);
+  await button(home, "Return home").click();
+  await button(move, "Add to queue").waitFor();
+  same("Cancel stays in place", await cancel.boundingBox(), cancelBox);
+  await move.mouse.down();
+  await move.mouse.up();
+  await order(scout, ["T1", "T2"]);
+  same("both commands", scout.work.tasks.map(t => t.action.command), ["return-home", "move-to"]);
+  same("no cancellation", scout.work.cancellations, []);
 });
 
 test("Live and newly joined operators see the same completed and cancelled Tasks", async t => {
@@ -523,10 +547,12 @@ test("An unanswered Move warns the operator and is never replayed", async t => {
   operator.hold();
   await button(page, "Send").click();
   operator.down();
-  await page.getByText(/Core lost/).waitFor();
   const notice = page.getByRole("status");
-  await visible(notice, "Core did not answer");
-  await visible(notice, "Check Scout’s work before sending again.");
+  await Promise.all([
+    page.getByText(/Core lost/).waitFor(),
+    visible(notice, "Core did not answer"),
+    visible(notice, "Check Scout’s work before sending again."),
+  ]);
   operator.up();
   await page.locator('.bar[data-status="live"]').waitFor();
   same("draft closed", await page.locator(".send").count(), 0);
