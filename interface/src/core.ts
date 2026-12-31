@@ -198,8 +198,9 @@ function track(assets: Asset[]) {
       && last.altitude === position.position.altitude && last.heading === position.heading) continue;
     const previous = correction ? motion.previous : last;
     const current = sample(position);
-    // A later running report can replace the first one before activity finishes loading.
-    if (asset.running && Date.parse(asset.running.eventTime) <= time) current.duringTask = asset.running.taskId;
+    // A repeated running report can be newer than a correction to a Position already measured during this Task.
+    const { running } = asset;
+    if (running && (last?.duringTask === running.taskId || Date.parse(running.eventTime) <= time)) current.duringTask = running.taskId;
     useMotion.setState({ [asset.id]: { last: current, previous } });
     extend(asset.id, position);
   }
