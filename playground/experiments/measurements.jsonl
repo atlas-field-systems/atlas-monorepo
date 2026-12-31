@@ -1,0 +1,39 @@
+{"name":"baseline","msToGatewayAndObserver":[[1,5],[1,3],[0,3],[1,2],[0,2],[1,3],[0,3],[2,5],[0,2]],"median":[1,3]}
+{"name":"delay before send","msToGatewayAndObserver":[[100,103],[100,102],[101,103],[101,103],[102,106],[101,103],[101,102],[101,103],[134,137]],"median":[101,103]}
+{"name":"Fieldlink","msToGatewayAndObserver":[[101,104],[100,103],[101,103],[100,102],[101,103],[101,103],[100,103],[100,105],[100,102]],"median":[100,103],"network":{"bytes":2186,"packets":9,"drops":0}}
+{"name":"Gateway to Core","msToGatewayAndObserver":[[1,102],[1,103],[1,103],[1,103],[0,102],[1,103],[1,102],[0,102],[0,102]],"median":[1,102],"network":{"bytes":2936,"packets":10,"drops":0}}
+{"name":"Fieldlink jitter","msToGatewayAndObserver":[[121,124],[150,152],[98,102],[118,128],[80,82],[116,118],[104,106],[78,80],[103,105]],"median":[104,106],"network":{"bytes":2424,"packets":12,"drops":0}}
+{"cut":"Fieldlink","id":"p46","detected":4995,"atGateway":false,"onDisk":0,"gwContact":{"status":"yes","lastContactAt":"2026-12-31T00:11:18.640Z"},"network":{"bytes":0,"packets":0,"drops":13},"before":45,"after":46,"msToObserver":1328}
+{"cut":"Gateway to Core","id":"p47","detected":4640,"atGateway":true,"onDisk":1,"gwContact":{"status":"no","lastContactAt":"2026-12-31T00:11:19.641Z"},"network":{"bytes":0,"packets":0,"drops":10},"before":46,"after":47,"msToObserver":1048}
+{"mbps":0,"ms":52,"payloadBytes":98304,"network":0}
+{"mbps":1,"ms":1103,"payloadBytes":98304,"network":{"bytes":132816,"packets":17,"drops":0}}
+{"mbps":2,"ms":576,"payloadBytes":98304,"network":{"bytes":132108,"packets":9,"drops":0}}
+{"name":"baseline","msToGatewayAndObserver":[[0,4],[1,3],[0,2],[0,2],[1,2],[0,2],[0,2],[0,1],[1,2]],"median":[0,2]}
+{"name":"delay before send","msToGatewayAndObserver":[[101,103],[100,102],[100,102],[100,102],[100,102],[100,103],[101,103],[100,101],[101,103]],"median":[100,102]}
+{"name":"Fieldlink","msToGatewayAndObserver":[[101,103],[139,141],[100,102],[100,103],[100,102],[100,102],[100,102],[100,102],[101,102]],"median":[100,102],"network":{"bytes":2490,"packets":13,"drops":0}}
+{"name":"Gateway to Core","msToGatewayAndObserver":[[1,102],[1,103],[0,102],[1,102],[1,102],[0,102],[0,102],[0,102],[0,102]],"median":[0,102],"network":{"bytes":2870,"packets":9,"drops":0}}
+{"name":"Fieldlink jitter","msToGatewayAndObserver":[[77,80],[81,83],[179,180],[84,85],[83,85],[116,118],[98,100],[124,126],[100,102]],"median":[98,100],"network":{"bytes":2358,"packets":11,"drops":0}}
+{"cut":"Fieldlink","id":"p46","detected":4996,"atGateway":false,"onDisk":0,"gwContact":{"status":"yes","lastContactAt":"2026-12-31T00:15:35.560Z"},"network":{"bytes":0,"packets":0,"drops":13},"before":45,"after":46,"msToObserver":1323}
+{"cut":"Gateway to Core","id":"p47","detected":4724,"atGateway":true,"onDisk":1,"gwContact":{"status":"no","lastContactAt":"2026-12-31T00:15:36.559Z"},"network":{"bytes":0,"packets":0,"drops":8},"before":46,"after":47,"msToObserver":1048}
+{"loss":"5%","counters":{"bytes":24663,"packets":103,"drops":7},"positions":100,"slowestMs":208}
+{"path":"baseline","msToAcceptanceAndAsset":[[1,40],[1,1],[0,1],[0,0],[1,1]]}
+{"path":"North to Asset","msToAcceptanceAndAsset":[[0,101],[0,101],[0,101],[0,101],[0,101]]}
+{"path":"Core to North","msToAcceptanceAndAsset":[[1,101],[1,102],[0,101],[0,101],[1,101]]}
+{"mbps":0,"ms":60,"payloadBytes":98304,"network":0}
+{"mbps":1,"ms":1149,"payloadBytes":98304,"network":{"bytes":132832,"packets":18,"drops":0}}
+{"mbps":2,"ms":614,"payloadBytes":98304,"network":{"bytes":132348,"packets":12,"drops":0}}
+{"name":"baseline","msToGatewayAndObserver":[[0,4],[4,6],[0,2],[1,2],[0,3],[0,2],[0,2],[0,2],[0,4]],"median":[0,2]}
+{"name":"delay before send","msToGatewayAndObserver":[[101,103],[100,103],[101,103],[100,103],[100,103],[100,103],[101,102],[101,103],[141,144]],"median":[101,103]}
+{"name":"Fieldlink","msToGatewayAndObserver":[[101,103],[100,103],[100,102],[101,103],[101,104],[100,104],[102,109],[101,104],[101,103]],"median":[101,103],"network":{"bytes":2186,"packets":9,"drops":0}}
+{"name":"Gateway to Core","msToGatewayAndObserver":[[1,103],[1,105],[1,103],[1,104],[1,103],[1,103],[1,108],[1,103],[1,103]],"median":[1,103],"network":{"bytes":2936,"packets":10,"drops":0}}
+{"name":"Fieldlink jitter","msToGatewayAndObserver":[[105,286],[106,112],[103,106],[120,124],[111,113],[78,91],[112,115],[90,92],[104,107]],"median":[105,112],"network":{"bytes":2490,"packets":13,"drops":0}}
+{"cut":"Fieldlink","id":"p46","detected":4993,"atGateway":false,"onDisk":0,"gwContact":{"status":"yes","lastContactAt":"2026-12-31T00:19:20.932Z"},"network":{"bytes":0,"packets":0,"drops":10},"before":45,"after":46,"msToObserver":1316}
+{"cut":"Gateway to Core","id":"p47","detected":4496,"atGateway":true,"onDisk":1,"gwContact":{"status":"no","lastContactAt":"2026-12-31T00:19:21.932Z"},"network":{"bytes":0,"packets":0,"drops":10},"before":46,"after":47,"msToObserver":1006}
+{"loss":"5%","counters":{"bytes":24873,"packets":106,"drops":7},"positions":100,"slowestMs":212}
+{"path":"baseline","msToAcceptanceAndAsset":[[2,40],[1,2],[0,1],[0,1],[0,1]]}
+{"path":"North to Asset","msToAcceptanceAndAsset":[[0,101],[5,110],[1,102],[1,102],[0,101]]}
+{"path":"Core to North","msToAcceptanceAndAsset":[[1,102],[1,101],[1,102],[1,102],[1,102]]}
+{"mbps":0,"ms":61,"payloadBytes":98304,"network":0}
+{"mbps":1,"ms":1150,"payloadBytes":98304,"network":{"bytes":132832,"packets":18,"drops":0}}
+{"mbps":2,"ms":577,"payloadBytes":98304,"network":{"bytes":132348,"packets":12,"drops":0}}
+{"isolated":"A2","unaffected":"A1","network":{"bytes":0,"packets":0,"drops":9}}
