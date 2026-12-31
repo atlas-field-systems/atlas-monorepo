@@ -1,0 +1,87 @@
+import { once } from "node:events";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { buildSync } from "esbuild";
+import { ZodError } from "zod";
+import { host, type MapFetch } from "./runtime/bridge.ts";
+import { open } from "./session.ts";
+import { request } from "./setup.ts";
+import { twoRovers } from "./model.ts";
+
+function bundle() {
+  const web = join(import.meta.dirname, "web");
+  const app = buildSync({
+    bundle: true,
+    write: false,
+    format: "esm",
+    stdin: {
+      contents:
+        'import { mount } from "./web/app.ts"; import { attach } from "./client.ts"; mount(attach(location.origin,"Browser"));',
+      resolveDir: import.meta.dirname,
+    },
+  });
+  return new Map([
+    ["/", { type: "text/html", body: readFileSync(join(web, "index.html")) }],
+    ["/style.css", { type: "text/css", body: readFileSync(join(web, "style.css")) }],
+    ["/app.js", { type: "text/javascript", body: app.outputFiles[0].contents }],
+  ]);
+}
+
+export async function serve({
+  setup = twoRovers,
+  port = 0,
+  mapFetch,
+}: { setup?: typeof twoRovers; port?: number; mapFetch?: MapFetch } = {}) {
+  let files: ReturnType<typeof bundle> | undefined;
+  const session = await open(setup, mapFetch);
+  const server = createServer(async (req, res) => {
+    if (req.headers.host !== address || (req.headers.origin && req.headers.origin !== url))
+      return res.writeHead(403).end();
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method === "GET" && req.url === "/events") {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const unsubscribe = session.subscribe((frame) => res.write("data: " + JSON.stringify(frame) + "\n\n"));
+      res.on("close", unsubscribe);
+      return;
+    }
+    if (req.method === "POST" && req.url === "/actions") {
+      if (req.headers["content-type"]?.split(";")[0] !== "application/json") return res.writeHead(415).end();
+      try {
+        let body = "";
+        for await (const chunk of req.setEncoding("utf8")) body += chunk;
+        const { run, action, actor } = request.parse(JSON.parse(body));
+        const receipt = await session.act(actor, run, action);
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(receipt));
+      } catch (error) {
+        res.writeHead(400).end(error instanceof ZodError ? error.issues[0].message : "Expected a JSON action");
+      }
+      return;
+    }
+    files ??= bundle();
+    const file = files.get(req.url!);
+    if (req.method === "GET" && file)
+      return res.writeHead(200, { "content-type": file.type + "; charset=utf-8" }).end(file.body);
+    res.writeHead(404).end();
+  });
+  server.listen(port, host);
+  try {
+    await once(server, "listening");
+  } catch (error) {
+    await session.close();
+    throw error;
+  }
+  const bound = server.address();
+  if (!bound || typeof bound === "string") throw Error("Expected an HTTP port");
+  const address = host + ":" + bound.port;
+  const url = "http://" + address;
+  return {
+    url,
+    ca: session.ca,
+    async close() {
+      server.close();
+      server.closeAllConnections();
+      await session.close();
+    },
+  };
+}

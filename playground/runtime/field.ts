@@ -1,0 +1,90 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readlinkSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import type { Action, Measurement, Reply, RoverEvent, Setup, Snapshot, TraceItem } from "../model.ts";
+
+export type Command = Exclude<Action, { kind: "load" }>;
+export type Request = { id: number; action: Command };
+export type Update =
+  RoverEvent | { core: Snapshot["core"]; run: string } | { measurements: Measurement[] } | { trace: TraceItem };
+export type Message = Update | Reply | { ready: true };
+export type Field = Awaited<ReturnType<typeof launch>>;
+
+export async function launch(
+  home: string,
+  origin: string,
+  setup: Setup,
+  update: (event: Update) => void,
+  fail: (error: Error) => void,
+) {
+  const data = mkdtempSync(join(home, "field-"));
+  const parentNet = readlinkSync("/proc/self/ns/net");
+  const guest = spawn(
+    "unshare",
+    [
+      "--map-root-user",
+      "--net",
+      "--pid",
+      "--fork",
+      "--kill-child",
+      "--mount-proc",
+      "bash",
+      "-ec",
+      'ip link set lo up; exec "$@"',
+      "bash",
+      process.execPath,
+      join(import.meta.dirname, "supervisor.ts"),
+      home,
+      data,
+      origin,
+      parentNet,
+    ],
+    {
+      detached: true,
+      stdio: ["ignore", "inherit", "inherit", "ipc"],
+      env: { ...process.env, ATLAS_HOME: data, TMPDIR: data, ATLAS_IP_INTERFACE: "127.0.0.1" },
+    },
+  );
+  const ready = Promise.withResolvers<void>();
+  let pending: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+  let stopping = false;
+  const closed = once(guest, "exit");
+  guest.on("message", (message: Message) => {
+    if ("ready" in message) ready.resolve();
+    else if ("id" in message) {
+      if (message.error) pending!.reject(Error(message.error));
+      else pending!.resolve();
+      pending = undefined;
+    } else update(message);
+  });
+  closed.then(([code, signal]) => {
+    if (stopping) return;
+    const error = Error("Field stopped (" + (signal ?? code) + "). Check the Playground terminal.");
+    ready.reject(error);
+    pending?.reject(error);
+    fail(error);
+  });
+  async function close() {
+    stopping = true;
+    if (guest.connected) guest.disconnect();
+    await closed;
+    rmSync(data, { recursive: true, force: true });
+  }
+  guest.send(setup);
+  try {
+    await ready.promise;
+  } catch (error) {
+    await close();
+    throw error;
+  }
+  return {
+    data,
+    close,
+    act(request: Request) {
+      pending = Promise.withResolvers<void>();
+      guest.send(request);
+      return pending.promise;
+    },
+  };
+}

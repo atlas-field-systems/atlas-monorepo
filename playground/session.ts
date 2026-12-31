@@ -1,0 +1,171 @@
+import {
+  sameLink,
+  type Action,
+  type AtRover,
+  type Frame,
+  type Receipt,
+  type Rover,
+  type Setup,
+  type TraceItem,
+} from "./model.ts";
+import { editedSetup, parseSetup } from "./setup.ts";
+import { launch, type Field, type Update } from "./runtime/field.ts";
+import { bridge, type MapFetch } from "./runtime/bridge.ts";
+
+function initial(rover: Rover): AtRover {
+  return { key: rover.key, enabled: !rover.staged, position: rover.route[0], queue: [], latest: [] };
+}
+
+function world(setup: Setup, interfaceUrl: string) {
+  const frame: Frame = {
+    run: "",
+    interfaceUrl,
+    setup,
+    rovers: setup.rovers.map(initial),
+    cuts: [],
+    measurements: [],
+    cursor: 0,
+    recent: [],
+    core: { status: "live", picture: { assets: [], gateways: [] } },
+  };
+  function trace(item: TraceItem) {
+    frame.recent.push({ run: frame.run, at: new Date().toISOString(), seq: ++frame.cursor, item });
+    if (frame.recent.length > 100) frame.recent.shift();
+  }
+  function update(message: Update) {
+    if ("core" in message) {
+      const before = frame.core.picture;
+      frame.run = message.run;
+      frame.core = message.core;
+      for (const task of message.core.picture.tasks ?? []) {
+        if (before.tasks?.find((t) => t.id === task.id)?.execution.state !== task.execution.state)
+          trace({ source: "core", task: task.id, state: task.execution.state });
+      }
+      for (const asset of message.core.picture.assets) {
+        const rover = frame.rovers.find((r) => r.assignment?.assetId === asset.id);
+        if (rover && before.assets.find((a) => a.id === asset.id)?.contact.status !== asset.contact.status)
+          trace({ source: "core", key: rover.key, contact: asset.contact.status });
+      }
+    } else if ("measurements" in message) frame.measurements = message.measurements;
+    else if ("state" in message) {
+      const rover = frame.rovers.find((r) => r.key === message.state.key)!;
+      frame.rovers[frame.rovers.indexOf(rover)] = { ...message.state, enabled: rover.enabled };
+      if (message.report) trace(message.report);
+    } else trace(message.trace);
+  }
+  return { frame, trace, update };
+}
+
+export async function open(setup: Setup, mapFetch: MapFetch = fetch) {
+  const front = await bridge(mapFetch);
+  const listeners = new Set<(frame: Frame) => void>();
+  let active: ReturnType<typeof world> & { field: Field };
+  let stopped: Error | undefined;
+  let scheduled: NodeJS.Immediate | undefined;
+  function publish() {
+    if (scheduled) return;
+    scheduled = setImmediate(() => {
+      scheduled = undefined;
+      if (active) for (const listener of listeners) listener(active.frame);
+    });
+  }
+  async function replace(next: Setup) {
+    const pending = world(next, front.origin);
+    const field = await launch(
+      front.home,
+      front.origin,
+      next,
+      (message) => {
+        pending.update(message);
+        if (active?.frame === pending.frame) publish();
+      },
+      (error) => {
+        if (active?.frame === pending.frame) {
+          stopped = error;
+          active.frame.core.status = "closed";
+          publish();
+          console.error(error.message);
+        }
+      },
+    );
+    const previous = active;
+    active = { ...pending, field };
+    stopped = undefined;
+    front.use(field.data);
+    if (previous) await previous.field.close();
+  }
+  try {
+    await replace(parseSetup(setup));
+  } catch (error) {
+    front.close();
+    throw error;
+  }
+
+  async function apply(id: number, action: Action) {
+    const { frame, field } = active;
+    const next = editedSetup(frame.setup, action);
+    if (action.kind === "load") return replace(next);
+    if (stopped) throw stopped;
+    if ("rover" in action && typeof action.rover === "string" && !frame.rovers.some((r) => r.key === action.rover))
+      throw Error("Unknown rover");
+    if ("link" in action) {
+      const { link } = action;
+      if (
+        link.kind === "field"
+          ? !frame.rovers.some((r) => r.key === link.rover)
+          : !frame.setup.gateways.some((g) => g.key === link.gateway)
+      )
+        throw Error("Unknown link");
+    }
+    await field.act({ id, action });
+    frame.setup = next;
+    if (action.kind === "cut" || action.kind === "restore") {
+      frame.cuts = frame.cuts.filter((l) => !sameLink(action.link, l));
+      if (action.kind === "cut") frame.cuts.push(action.link);
+    }
+    if (action.kind === "addRover") frame.rovers.push(initial(action.rover));
+    if (action.kind === "connect" || action.kind === "disconnect")
+      frame.rovers.find((r) => r.key === action.rover)!.enabled = action.kind === "connect";
+    if (action.kind === "move") frame.rovers.find((r) => r.key === action.rover)!.position = action.position;
+  }
+  let serial = Promise.resolve();
+  let issued = 0;
+  return {
+    ca: front.ca,
+    subscribe(listener: (frame: Frame) => void) {
+      listeners.add(listener);
+      listener(active.frame);
+      return () => listeners.delete(listener);
+    },
+    act(actor: string, run: string, action: Action) {
+      const id = ++issued;
+      const result = serial.then(async () => {
+        let receipt: Receipt;
+        try {
+          if (run !== active.frame.run) throw Error("Run changed. Read the current frame first.");
+          await apply(id, action);
+          receipt = { actor, id, at: new Date().toISOString(), applied: true };
+        } catch (error) {
+          receipt = {
+            actor,
+            id,
+            at: new Date().toISOString(),
+            applied: false,
+            reason: error instanceof Error ? error.message : String(error),
+          };
+        }
+        active.trace({ source: "control", action, receipt });
+        publish();
+        return receipt;
+      });
+      serial = result.then(() => {});
+      return result;
+    },
+    async close() {
+      await serial;
+      listeners.clear();
+      await active.field.close();
+      front.close();
+    },
+  };
+}

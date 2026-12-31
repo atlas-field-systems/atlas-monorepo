@@ -1,0 +1,199 @@
+import { execFileSync, fork, spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { mkdirSync, readFileSync } from "node:fs";
+import { get, type IncomingMessage } from "node:http";
+import { createServer, connect, type Socket } from "node:net";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { Readable } from "node:stream";
+import { setDefaultCACertificates } from "node:tls";
+import { startCore } from "@atlas-field-systems/core";
+import { connect as observe } from "@atlas-field-systems/client";
+import { Network } from "../network.ts";
+import type { Desk, Gateway, Rover, RoverMessage, RoverRequest, Setup } from "../model.ts";
+import type { Command, Message, Request } from "./field.ts";
+
+const [home, data, origin, parentNet] = process.argv.slice(2);
+const setup: Setup = (await once(process, "message"))[0];
+const host = "127.0.0.1";
+const network = new Network(parentNet);
+const cli = join(import.meta.dirname, "../../gateway/dist/cli/index.js");
+const cert = readFileSync(join(home, "cert"), "utf8");
+setDefaultCACertificates([cert]);
+
+function send(message: Message) {
+  if (process.connected) process.send!(message);
+}
+
+async function mapFetch(url: string) {
+  const response = await new Promise<IncomingMessage>((resolve, reject) => {
+    get({ socketPath: join(home, "maps"), path: "/" + encodeURIComponent(url) }, resolve).on("error", reject);
+  });
+  return new Response(Readable.toWeb(response) as ReadableStream<Uint8Array>, {
+    status: response.statusCode,
+    headers: { "content-type": response.headers["content-type"] ?? "" },
+  });
+}
+
+const core = await startCore({ data, cert, key: readFileSync(join(home, "key")), interfaces: [origin], mapFetch });
+function forward(socket: Socket) {
+  const target = connect({ host, port: Number(new URL(core.url).port) });
+  const close = () => {
+    socket.destroy();
+    target.destroy();
+  };
+  for (const end of [socket, target]) end.on("error", close).on("close", close);
+  socket.pipe(target).pipe(socket);
+}
+const bridge = createServer(forward).listen(join(data, "core.sock"));
+await once(bridge, "listening");
+
+const operator = (name: string) => observe(core.url, { kind: "interface", name, deviceId: crypto.randomUUID() });
+const observer = await operator("Playground");
+function publish() {
+  const { assets, gateways, tasks } = observer.picture();
+  send({ run: observer.run, core: { status: observer.status(), picture: { assets, gateways, tasks } } });
+}
+observer.watchPicture(publish);
+observer.watchStatus(publish);
+const people = new Map<string, Desk>();
+const children = new Set<ChildProcess>();
+const joined = new Set<string>();
+const rovers = new Map<string, { ip: string; rover: Rover; child?: ChildProcess }>();
+function supervise(child: ChildProcess, label: string) {
+  children.add(child);
+  child.once("exit", (code, signal) => {
+    if (children.delete(child)) throw Error(label + " stopped (" + (signal ?? code) + ")");
+  });
+}
+
+const trust = (key: string) => join(data, "gateway-" + key, "trust");
+async function addGateway(gateway: Gateway) {
+  const relay = createServer(forward).listen(0, host);
+  await once(relay, "listening");
+  const address = relay.address();
+  if (!address || typeof address === "string") throw Error("Expected a relay port");
+  network.gateway(gateway.key, address.port);
+  const dir = join(data, "gateway-" + gateway.key);
+  mkdirSync(dir);
+  const child = spawn(
+    process.execPath,
+    [
+      cli,
+      "start",
+      "--fieldlink",
+      "ip",
+      "--name",
+      gateway.name,
+      "--core",
+      "https://" + host + ":" + address.port,
+      "--ca",
+      join(home, "cert"),
+      "--trust",
+      trust(gateway.key),
+      "--instance",
+      dir,
+    ],
+    { stdio: ["ignore", "pipe", "inherit"] },
+  );
+  supervise(child, gateway.name);
+  createInterface({ input: child.stdout }).on("line", (line) => {
+    if (!line.startsWith("{")) return;
+    const { event, reportId, receivedAt, forwardedAt, reason } = JSON.parse(line);
+    if (event === "forwarded" || event === "confirmed") {
+      send({ trace: { source: "gateway", gateway: gateway.key, reportId, receivedAt, forwardedAt } });
+    } else if (reason) console.error(gateway.name, reason);
+  });
+}
+
+let response: ((error?: string) => void) | undefined;
+function startRover(key: string) {
+  const record = rovers.get(key)!;
+  const { ip, rover } = record;
+  const file = join(data, "rover-" + key);
+  execFileSync(process.execPath, [cli, "rover-file", "--trust", trust(rover.via), "--id", key, "--out", file]);
+  const child = fork(join(import.meta.dirname, "../rover/index.ts"), [file, JSON.stringify(rover)], {
+    env: { ...process.env, ATLAS_IP_INTERFACE: ip },
+  });
+  record.child = child;
+  supervise(child, rover.name);
+  child.on("message", (message: RoverMessage) => {
+    if ("state" in message) {
+      joined.add(key);
+      send(message);
+    } else response!(message.error);
+  });
+}
+function addRover(rover: Rover) {
+  rovers.set(rover.key, { ip: network.rover(rover.key), rover });
+  if (!rover.staged) startRover(rover.key);
+}
+
+async function apply(id: number, action: Command) {
+  switch (action.kind) {
+    case "addGateway":
+      return addGateway(action.gateway);
+    case "addRover":
+      return addRover(action.rover);
+    case "join":
+      people.set(action.name, await operator(action.name));
+      return;
+    case "leave":
+      people.get(action.name)?.close();
+      people.delete(action.name);
+      return;
+    case "profile":
+      return network.profile(action.profile);
+    case "cut":
+    case "restore":
+      return network.cut(action.link, action.kind === "cut");
+    case "connect":
+    case "disconnect": {
+      const record = rovers.get(action.rover)!;
+      if (record.child) network.disconnect(action.rover, action.kind === "disconnect");
+      else if (action.kind === "connect") startRover(action.rover);
+      return;
+    }
+    default: {
+      const { child, rover } = rovers.get(action.rover)!;
+      if (!child && action.kind === "mode") {
+        rover.mode = action.mode;
+        return;
+      }
+      if (!child && action.kind === "move") {
+        rover.route[0] = action.position;
+        return;
+      }
+      if (!child) throw Error("Connect this rover first");
+      if (!joined.has(action.rover)) throw Error("Wait for the rover to register");
+      return new Promise<void>((resolve, reject) => {
+        response = (error) => (error ? reject(Error(error)) : resolve());
+        child.send({ id, action } satisfies RoverRequest);
+      });
+    }
+  }
+}
+process.on("disconnect", async () => {
+  observer.close();
+  for (const person of people.values()) person.close();
+  const exited = Array.from(children, (child) => once(child, "exit"));
+  for (const child of children) child.kill();
+  children.clear();
+  await Promise.all(exited);
+  await core.close();
+  process.exit();
+});
+for (const gateway of setup.gateways) await addGateway(gateway);
+for (const rover of setup.rovers) addRover(rover);
+for (const profile of setup.profiles) network.profile(profile);
+for (const name of setup.people) people.set(name, await operator(name));
+setInterval(() => send({ measurements: network.sample() }), 1000);
+process.on("message", async ({ id, action }: Request) => {
+  try {
+    await apply(id, action);
+    send({ id });
+  } catch (error) {
+    send({ id, error: error instanceof Error ? error.message : String(error) });
+  }
+});
+send({ ready: true });
