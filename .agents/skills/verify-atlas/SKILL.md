@@ -1,6 +1,6 @@
 ---
 name: verify-atlas
-description: Verify Atlas operator workflows in Chrome with the built Interface, Core and Gateway. Use for map, Task, flight, recovery and Run changes that cross system boundaries.
+description: Verify Atlas operator workflows in Chrome with the built Interface, Core and Gateway. Use for Playground and Interface parity, Asset movement, concurrent operators, map, Task, flight, recovery and Run changes.
 ---
 
 # Verify Atlas
@@ -9,18 +9,21 @@ Pick the operator action and expected result in the [feature map](features/READM
 
 ## Launch
 
-Run from the repository root in Bash with Node 24.5 or newer, OpenSSL and Chrome. Install once per fresh worktree, then rebuild after code changes.
+Run from the repository root in Bash with OpenSSL and Chrome. Choose the environment that can demonstrate the expected result.
+
+- **Playground** drives both screens in one private Run. Use it for simulated Asset behavior and changes that should cross between Playground and Atlas Interface. Run `npm run playground:setup` on Linux with Node 26, iproute2 with netem and permission to create user and network namespaces. See [Playground setup](../../../playground/README.md#start).
+- **Atlas lab** drives the Interface with scripted Assets. Use it for controlled reports, permissions and multi-operator interactions. With Node 24.5 or newer, install once per fresh worktree and rebuild after code changes.
 
 ```bash
 npm ci --prefix protocol && npm ci && npm ci --prefix interface
 npm run build && npm --prefix gateway run build && npm --prefix interface run build
 ```
 
-Each test starts its own [lab](../../../test/integration/lab.js) on loopback with temporary certificates, data and Chrome profiles. The lab waits for “Open Run, no sign-in” in Chrome, a listening Gateway when needed and an assignment for each test Asset. No development server or account is needed.
+Both suites start their own services and Chrome profiles. The [lab](../../../test/integration/lab.js) waits for “Open Run, no sign-in” in Chrome, a listening Gateway when needed and an assignment for each test Asset.
 
 ## Doctor
 
-Check the tools and build outputs before driving. Set `CHROME_PATH` for a different Chrome installation.
+Check the tools and build outputs before driving. The lab accepts `CHROME_PATH` for a different Chrome installation. Playground uses Playwright's Chrome channel.
 
 ```bash
 node --version && openssl version && "${CHROME_PATH:-/usr/bin/google-chrome-stable}" --version &&
@@ -39,7 +42,22 @@ echo "$proof"
 
 For one scenario, insert a test name filter before the file path, such as `--test-name-pattern="^An open trail"` for Scout's trail in Field. Check that the named test ran.
 
-For new behavior, extend the matching scenario. Use [the existing controls](../../../test/integration/parity.js) such as `await map(page, "Scout")` and `await button(page, "Return home").click()`. The lab supplies fake Assets and map data. Drive the production page and check what Core or the Asset actually received.
+For new behavior, extend the matching scenario. Drive the production page with [the existing controls](../../../test/integration/parity.js) and check what Core or the Asset received. When another operator can change a control under the pointer, follow the [concurrent pointer check](features/work.md#concurrent-pointer-check).
+
+### Playground and Interface
+
+Choose a scenario in the [coverage matrix](../../../playground/test/README.md#coverage-matrix). Use [screens](../../../playground/test/screens.mjs) to act in one UI, check the other and confirm the same event through the independent Playground client. Match the Run, Asset and Task or report ID.
+
+```bash
+ATLAS_EVIDENCE="$proof" node --test --test-timeout=300000 --test-name-pattern='^Mule:' playground/test/screens.test.mjs 2>&1 | tee "$proof/mule.log"
+```
+
+For movement, compare the requested destination with measured Positions and check what happens after arrival. A Task can be running while the rover follows the wrong route.
+
+- In **Manual**, confirm the queue and verify Mule stays put until Start. Check both screens show the chosen point and the Task remains running until Finish.
+- In **Auto**, send Mule to a different point. Check Atlas shows completion and the next three rover Position reports stay at that point.
+
+For a patrolling Asset, check its expected route after completion.
 
 ## Evidence
 
