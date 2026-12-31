@@ -50,7 +50,7 @@ function read(shown: Sighting[] = []): Picture {
 export const usePicture = create<Picture>(() => read());
 export const useAsset = (id?: string) => usePicture(p => p.assets.find(a => a.id === id));
 
-type Sample = Point & { time: number; altitude?: number; heading?: number; duringTask?: Asset["running"] };
+type Sample = Point & { time: number; altitude?: number; heading?: number };
 export type Fix = Sample & { speed?: number };
 type Motion = { last: Sample; previous?: Sample };
 /** Trails by Asset ID. Loaded from Core when opened, then extended by live and late reports. */
@@ -197,12 +197,7 @@ function track(assets: Asset[]) {
     if (correction && last.latitude === position.position.latitude && last.longitude === position.position.longitude
       && last.altitude === position.position.altitude && last.heading === position.heading) continue;
     const previous = correction ? motion.previous : last;
-    const current = sample(position);
-    // A repeated running report can be newer than a delayed Position. Keep the dated report that preceded it.
-    const { running } = asset;
-    if (running && Date.parse(running.eventTime) <= time) current.duringTask = running;
-    else if (running && last?.duringTask?.taskId === running.taskId) current.duringTask = last.duringTask;
-    useMotion.setState({ [asset.id]: { last: current, previous } });
+    useMotion.setState({ [asset.id]: { last: sample(position), previous } });
     extend(asset.id, position);
   }
 }

@@ -99,13 +99,12 @@ function About({ asset }: { asset: Asset }) {
 export function AssetScreen({ view }: { view: MapView }) {
   const id = useUi(u => u.selected?.id);
   const asset = useAsset(id);
-  const events = useEvents();
   const tasks = usePicture(p => p.tasks);
   const fix = useCurrentFix(id);
   // An Asset lives as long as its Run.
   useEffect(() => { if (!asset) queueMicrotask(() => useUi.getState().go("home")); }, [!asset]); // React changes the page after this.
   if (!asset) return null;
-  const state = doing(asset, tasks, fix, events);
+  const state = doing(asset, tasks, fix);
   const works = asset.description.commands.length > 0;
   const item: Selected = { type: "asset", id: asset.id };
   return (

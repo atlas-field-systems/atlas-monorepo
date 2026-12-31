@@ -1,4 +1,4 @@
-import { openTrail, report, useCurrentFix, useNow, useEvents, usePicture, type Asset } from "../core";
+import { openTrail, report, useCurrentFix, useNow, usePicture, type Asset } from "../core";
 import { meters, reportAge, speed } from "../format";
 import { assetSymbol } from "../map/symbols";
 import type { Selected } from "../ui";
@@ -7,10 +7,9 @@ import { Mark, PanelHead, Tab, useSearch } from "./list";
 
 export function AssetTab({ asset, search }: { asset: Asset; search?: ReturnType<typeof useSearch> }) {
   const now = useNow();
-  const events = useEvents();
   const tasks = usePicture(p => p.tasks);
   const fix = useCurrentFix(asset.id);
-  const state = doing(asset, tasks, fix, events);
+  const state = doing(asset, tasks, fix);
   if (search && !search.matches(asset.name, asset.id, typeName[asset.description.type], state.text)) return null;
   const position = report(asset, "position");
   const reached = asset.contact.status === "yes";
