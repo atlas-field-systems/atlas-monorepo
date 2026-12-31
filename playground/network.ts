@@ -34,12 +34,10 @@ export class Network {
   }
 
   #add(link: Link, up: string, down: string) {
-    // Classify by rover before relay port. Unmatched traffic goes directly to loopback.
     const pref = link.kind === "field" ? 1 : 2;
     let next = this.#links.length * 2;
     function direction(match: string): Direction {
       const id = "1:" + (++next).toString(16);
-      // HTB schedules each queue independently. Leave capacity control to netem.
       tc(`class add dev lo parent 1: classid ${id} htb rate 1tbit quantum 65536`);
       tc(`qdisc add dev lo parent ${id} netem`);
       tc(`filter add dev lo parent 1: protocol ip pref ${pref} flower ${match} classid ${id}`);

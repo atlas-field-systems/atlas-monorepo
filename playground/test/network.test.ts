@@ -77,7 +77,6 @@ if (!parent) {
       await once(north, "message");
       return performance.now() - start;
     }
-    // 48 kilobits at 160 kbit/s takes at least 300 ms.
     assert.ok(await duration(160) >= 295);
     assert.ok(await duration(0) < 200);
   });
@@ -99,7 +98,6 @@ if (!parent) {
     await once(a.client, "data");
     assert.ok(performance.now() - start >= 145);
 
-    // Both 48-kilobit uploads share the same 160 kbit/s uplink.
     const uploading = performance.now();
     a.client.write(Buffer.alloc(6000));
     b.client.write(Buffer.alloc(6000));

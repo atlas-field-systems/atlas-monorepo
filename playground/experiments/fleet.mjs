@@ -1,4 +1,3 @@
-// Can the current development actors run without the Interface development server?
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";

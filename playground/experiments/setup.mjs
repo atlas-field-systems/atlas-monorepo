@@ -1,4 +1,3 @@
-// Can an agent load the same starting world with different Core assignments?
 import test from "node:test";
 import assert from "node:assert/strict";
 import { writeFileSync, readFileSync, rmSync, mkdtempSync } from "node:fs";

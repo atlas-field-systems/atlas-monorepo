@@ -36,7 +36,6 @@ function activity(rover: Rover, local?: AtRover) {
   return rover.mode === "manual" ? "Manual" : "Auto";
 }
 
-// Keep the focusable tree in place while link measurements and Task states change.
 export function network(root: HTMLElement, select: (target: Selection) => void) {
   let topology = "";
   const refresh: Array<(frame: Frame, selection: Selection) => void> = [];

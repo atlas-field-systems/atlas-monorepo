@@ -1,4 +1,3 @@
-// Disposable controls for comparing a real Asset path with a direct Gateway client.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { connect } from "@atlas-field-systems/client";

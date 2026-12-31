@@ -68,7 +68,6 @@ export function createRover(
   }
 
   function confirm(order: TaskId[]) {
-    // A reorder can cross our start report. Only the waiting order changes.
     const queue = order.filter(id => id !== running?.id && !finished(id));
     if (running) queue.unshift(running.id);
     state = { ...state, queue };
