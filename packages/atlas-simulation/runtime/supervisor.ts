@@ -18,7 +18,7 @@ const [home, data, origin, parentNet] = process.argv.slice(2);
 const setup: Setup = (await once(process, "message"))[0];
 const host = "127.0.0.1";
 const network = new Network(parentNet);
-const cli = join(import.meta.dirname, "../../gateway/dist/cli/index.js");
+const cli = join(import.meta.dirname, "../../../gateway/dist/cli/index.js");
 const cert = readFileSync(join(home, "cert"), "utf8");
 setDefaultCACertificates([cert]);
 

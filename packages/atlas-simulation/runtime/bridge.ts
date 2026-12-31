@@ -21,7 +21,7 @@ const content = new Map(
 );
 export type MapFetch = (url: string) => Promise<Response>;
 
-export async function bridge(mapFetch: MapFetch, dist = join(import.meta.dirname, "../../interface/dist")) {
+export async function bridge(mapFetch: MapFetch, dist = join(import.meta.dirname, "../../../interface/dist")) {
   const home = mkdtempSync(join(tmpdir(), "atlas-play-"));
   const keyFile = join(home, "key");
   const ca = join(home, "cert");

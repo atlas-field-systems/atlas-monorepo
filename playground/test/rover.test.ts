@@ -9,8 +9,7 @@ import test from "node:test";
 import type { Gateway, Report, Work } from "@atlas-field-systems/gateway/sdk";
 import { isConfirmedQueue, isReport, isTaskUpdate, type Availability } from "@atlas-field-systems/protocol";
 import { twoRovers, type AtRover, type Rover, type RoverMessage, type RoverRequest } from "../model.ts";
-import { createRover } from "../rover/behavior.ts";
-import { declaration } from "../rover/devices.ts";
+import { assetProcess, createRover, declaration } from "@atlas-field-systems/simulation/asset";
 
 const [scout, mule] = twoRovers.rovers;
 const assignment = { run: "first", assetId: "A1", lastThread: 0 };
@@ -341,7 +340,7 @@ test("forked rovers patrol over IP, then deliver a manual failure after reconnec
   };
   await link.start(gateway);
   const children = [scout, mule].map((config, i) => {
-    const child = fork(new URL("../rover/index.ts", import.meta.url), [
+    const child = fork(assetProcess, [
       join(folder, config.key), JSON.stringify(config),
     ], { env: { ...process.env, ATLAS_IP_INTERFACE: "127.0.0." + (i + 2) } });
     const messages: RoverMessage[] = [];

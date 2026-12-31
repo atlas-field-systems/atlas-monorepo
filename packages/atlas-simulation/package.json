@@ -1,0 +1,15 @@
+{
+  "name": "@atlas-field-systems/simulation",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./asset": { "browser": "./model.ts", "default": "./asset.ts" },
+    "./field": "./field.ts"
+  },
+  "dependencies": {
+    "@atlas-field-systems/client": "*",
+    "@atlas-field-systems/core": "*",
+    "@atlas-field-systems/gateway": "file:../../gateway",
+    "@atlas-field-systems/protocol": "file:../../protocol"
+  }
+}

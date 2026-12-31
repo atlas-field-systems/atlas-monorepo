@@ -9,7 +9,7 @@ import test from "node:test";
 import { attach } from "../client.ts";
 import { serve } from "../control.ts";
 import { empty } from "../model.ts";
-import { bridge } from "../runtime/bridge.ts";
+import { bridge } from "@atlas-field-systems/simulation/field";
 
 test("refreshing Atlas after a rebuild loads the new entry script", async t => {
   const dist = mkdtempSync(join(tmpdir(), "atlas-build-"));

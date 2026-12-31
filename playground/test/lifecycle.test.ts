@@ -10,7 +10,7 @@ import { setDefaultCACertificates } from "node:tls";
 import { connect } from "@atlas-field-systems/client";
 import sharp from "sharp";
 import { clear, empty, twoRovers, type Action, type Frame, type Rover } from "../model.ts";
-import type { MapFetch } from "../runtime/bridge.ts";
+import type { MapFetch } from "@atlas-field-systems/simulation/field";
 import { open } from "../session.ts";
 
 async function field(t: TestContext, rovers = twoRovers.rovers, mapFetch?: MapFetch) {

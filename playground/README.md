@@ -75,9 +75,9 @@ for await (const frame of api.watch()) {
 }
 ```
 
-[Action and Frame](model.ts) define the controls and observations. Each frame is a complete snapshot. Slow readers skip intermediate frames and catch up to the latest state. An applied receipt means the simulation acted. Read the Core picture to confirm delivery. To issue an operator Command, connect the [Atlas client](../packages/atlas-client/README.md) to `frame.interfaceUrl` with the printed certificate as `NODE_EXTRA_CA_CERTS`. The [live test](test/live.test.ts) exercises both clients together.
+[Action and Frame](../packages/atlas-simulation/model.ts) define the controls and observations. Each frame is a complete snapshot. Slow readers skip intermediate frames and catch up to the latest state. An applied receipt means the simulation acted. Read the Core picture to confirm delivery. To issue an operator Command, connect the [Atlas client](../packages/atlas-client/README.md) to `frame.interfaceUrl` with the printed certificate as `NODE_EXTRA_CA_CERTS`. The [live test](test/live.test.ts) exercises both clients together.
 
-The [action types](model.ts) include `battery`, `tilt`, `observe`, `patrol` and `recall`. The setup key `rovers` includes all Asset types. Omit `type` for a rover, or use `"quadcopter"` or `"sensor"` with one route point including `altitude`. Look for received observations in `frame.core.picture.observations` and Patrol permissions in `frame.patrol`.
+The [action types](../packages/atlas-simulation/model.ts) include `battery`, `tilt`, `observe`, `patrol` and `recall`. The setup key `rovers` includes all Asset types. Omit `type` for a rover, or use `"quadcopter"` or `"sensor"` with one route point including `altitude`. Look for received observations in `frame.core.picture.observations` and Patrol permissions in `frame.patrol`.
 
 ## Check the tool
 

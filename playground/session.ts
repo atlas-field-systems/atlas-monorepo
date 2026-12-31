@@ -12,8 +12,8 @@ import {
   type TraceItem,
 } from "./model.ts";
 import { editedSetup, parseSetup } from "./setup.ts";
-import { launch, type Field, type Update } from "./runtime/field.ts";
-import { bridge, type MapFetch } from "./runtime/bridge.ts";
+import { launch, type Field, type Update } from "@atlas-field-systems/simulation/field";
+import { bridge, type MapFetch } from "@atlas-field-systems/simulation/field";
 
 function initial(rover: Rover): AtRover {
   return { key: rover.key, enabled: !rover.staged, position: rover.route[0], queue: [], latest: [] };

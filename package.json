@@ -8,7 +8,8 @@
   "workspaces": [
     "core",
     "packages/atlas-api",
-    "packages/atlas-client"
+    "packages/atlas-client",
+    "packages/atlas-simulation"
   ],
   "scripts": {
     "playground": "node playground/main.ts",
