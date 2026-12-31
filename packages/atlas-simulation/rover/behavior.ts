@@ -140,12 +140,14 @@ export function createRover(
     state = { ...state, received: work };
     if (rover.explicit) return publish(state);
     const cancelled = cancel(work);
+    // Standalone Scout logs queue confirmation before reporting a changed setting.
+    if (!once) applySetting(work);
     if (mode === "auto") {
       confirm(requested(work));
       if (once && state.queue.length) waypoint = route.length;
+      if (once) applySetting(work);
+      return;
     }
-    applySetting(work);
-    if (mode === "auto") return;
     if (cancelled) reportQueue();
     else publish(state);
   }
@@ -274,7 +276,11 @@ export function createRover(
     if (running) {
       const { id } = running;
       if (taskSteps > 0) {
-        measure(approach(state.position, destination(running), taskSteps));
+        const target = destination(running);
+        measure(once && taskSteps === 2 ? {
+          latitude: (state.position.latitude + target.latitude) / 2,
+          longitude: (state.position.longitude + target.longitude) / 2,
+        } : approach(state.position, target, taskSteps));
         taskSteps--;
         if (once && taskSteps === 1)
           update({ taskId: id, state: "running", reason: "Halfway", eventTime: now() });

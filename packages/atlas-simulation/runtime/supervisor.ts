@@ -142,8 +142,9 @@ function startGateway(key: string) {
   supervise(child, gateway.name);
   createInterface({ input: child.stdout }).on("line", (line) => {
     if (!line.startsWith("{")) return;
-    log(gateway.key, JSON.parse(line));
-    const { event, gatewayId, run, assetId, reportId, receivedAt, forwardedAt, reason } = JSON.parse(line);
+    const entry = JSON.parse(line);
+    log(gateway.key, entry);
+    const { event, gatewayId, run, assetId, reportId, receivedAt, forwardedAt, reason } = entry;
     if (event === "listening" || event === "online") {
       send({ gateway: gateway.key, gatewayId });
     } else if (event === "forwarded" || event === "confirmed") {
