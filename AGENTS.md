@@ -11,3 +11,9 @@ Keep application internals private to their folders. [Protocol](protocol/README.
 Start from the requested outcome and name the observable result that would prove it. Use `poteto-mode` only when explicitly requested.
 
 Run the [checks](README.md#automated-checks) for the systems you changed. For operator workflows, use [verify-atlas](.agents/skills/verify-atlas/SKILL.md) to exercise the built Interface against Core and Gateway. Report the action, observed result and any checks left unrun.
+
+## Checks for recurring mistakes
+
+| Rule | Enforcement |
+| --- | --- |
+| After Return home, use Core's earliest allowed Position for the next route. | [legsOf](interface/src/legs.ts) requires the Asset and checks the measurement time. The [Move test](test/integration/work.test.js) checks the draft before and at arrival. |
