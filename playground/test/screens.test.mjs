@@ -14,7 +14,7 @@ import {
   select,
   visible,
 } from "../../test/integration/parity.js";
-import { move, screens, stationary } from "./screens.mjs";
+import { manualResponses, move, screens, stationary } from "./screens.mjs";
 
 test("Setup: find Scout, save a custom Fieldlink and finish work after reload", async (t) => {
   const { desk, atlas, click, current, wait, capture } = await screens(t);
@@ -36,8 +36,7 @@ test("Setup: find Scout, save a custom Fieldlink and finish work after reload", 
   await search.fill("Scout");
   await search.press("Enter");
   await sidebar.getByRole("heading", { name: "Scout" }).waitFor();
-  await desk.getByLabel("Task responses", { exact: true }).selectOption("manual");
-  await button(desk, "Confirm queue").waitFor();
+  await manualResponses(desk);
   await click("Scout Fieldlink");
   await desk.getByText("Advanced settings").click();
   await desk.getByLabel("Up Delay, ms").fill("35");
@@ -75,7 +74,6 @@ test("Setup: find Scout, save a custom Fieldlink and finish work after reload", 
   await click("Finish");
   await wait(async () => assert.equal((await current()).core.picture.tasks[0].execution.state, "done"));
   await queue(atlas, []);
-  console.log("Manual Finish cleared the Interface queue and Core recorded done");
   await visible(history(atlas), "Finished Return home T1");
   await visible(desk.locator("#events"), "Finished Return home T1");
 });
@@ -144,8 +142,7 @@ test("Operators: concurrent commands, reorder, pause, resume and cancellation", 
   const other = await operator();
   const pages = [atlas, other];
   await Promise.all(pages.map((page) => map(page, "Scout")));
-  await desk.getByLabel("Task responses", { exact: true }).selectOption("manual");
-  await button(desk, "Confirm queue").waitFor();
+  await manualResponses(desk);
   const destination = await draft(atlas, "Scout");
   await Promise.all([button(atlas, "Send").click(), button(other, "Return home").click()]);
   const rover = async () => (await current()).rovers.find((r) => r.key === "scout");
@@ -209,8 +206,7 @@ for (const link of ["Scout Fieldlink", "North uplink"]) {
     const after = { latitude: 35.005, longitude: -81 };
     await map(atlas, "Scout");
     await reading(atlas, "Position", place(start));
-    await desk.getByLabel("Task responses", { exact: true }).selectOption("manual");
-    await button(desk, "Confirm queue").waitFor();
+    await manualResponses(desk);
     await button(atlas, "Return home").click();
     await click("Confirm queue");
     await queue(atlas, ["T1"]);
@@ -270,7 +266,6 @@ for (const link of ["Scout Fieldlink", "North uplink"]) {
     await wait(async () => assert.equal(await comparison.getByText("Wheel stuck").count(), 2));
     await move(desk, after);
     await reading(atlas, "Position", place(after));
-    // The failure happened between the two moves. Pick it to inspect the missing fix.
     await history(atlas).getByText(failure, { exact: true }).click();
     await reading(atlas, "Position", place(offline), true);
     await reading(atlas, "Position", place(after));
@@ -292,9 +287,7 @@ test("Navigation: move in Playground, replace queued work in Atlas and drive hom
   const parked = { latitude: 35.001, longitude: -81.002 };
   await move(desk, parked);
   await reading(atlas, "Position", place(parked));
-  const responses = desk.getByLabel("Task responses", { exact: true });
-  await responses.selectOption("manual");
-  await button(desk, "Confirm queue").waitFor();
+  const responses = await manualResponses(desk);
   await button(atlas, "Return home").click();
   await click("Confirm queue");
   await queue(atlas, ["T1"]);
@@ -416,8 +409,7 @@ test("Profiles: shape Scout in both directions and match a delayed report to Atl
 test("Overlap: clear DataLink loss while Scout stays cut and deliver only uncancelled work", async (t) => {
   const { desk, atlas, click, choose, current, wait } = await screens(t);
   await map(atlas, "Scout");
-  await desk.getByLabel("Task responses", { exact: true }).selectOption("manual");
-  await button(desk, "Confirm queue").waitFor();
+  await manualResponses(desk);
   await click("North uplink");
   await desk.getByText("Advanced settings").click();
   await desk.getByLabel("Up Loss, %").fill("100");
@@ -481,8 +473,7 @@ test("Runs: end running work in Atlas and switch Playground setups without stale
   await atlas.locator(".home-system h2").click();
   const scout = atlas.locator(".diagram .node").filter({ hasText: "Scout" });
   await scout.click();
-  await desk.getByLabel("Task responses", { exact: true }).selectOption("manual");
-  await button(desk, "Confirm queue").waitFor();
+  await manualResponses(desk);
   await button(atlas, "Return home").click();
   await click("Confirm queue");
   await click("Start");
@@ -532,9 +523,7 @@ test("Mule: manual Start drives to the map point and Auto holds the next destina
   const { desk, atlas, click, choose, current, wait, capture } = await screens(t);
   await choose("Mule");
   await map(atlas, "Mule");
-  const responses = desk.getByLabel("Task responses", { exact: true });
-  await responses.selectOption("manual");
-  await button(desk, "Confirm queue").waitFor();
+  const responses = await manualResponses(desk);
   const mule = async () => (await current()).rovers.find((asset) => asset.key === "mule");
   const start = (await mule()).position;
   const first = await draft(atlas, "Mule");

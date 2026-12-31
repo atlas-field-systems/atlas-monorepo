@@ -130,6 +130,28 @@ function addRover(rover: Rover) {
   if (!rover.staged) startRover(rover.key);
 }
 
+async function setPatrol(connected: boolean) {
+  if (!connected) {
+    patrol?.close();
+    patrol = undefined;
+    send({ patrol: null });
+    return;
+  }
+  if (patrol) return;
+  const client = await observe(core.url, { kind: "plugin", name: "Patrol", installationId: "patrol" });
+  patrol = client;
+  client.watchPicture(() => {
+    const id = client.session.id;
+    send({ patrol: { id, allowed: client.mayCommandAssets(id) === true } });
+  });
+  client.watchStatus(status => {
+    if (status === "closed" && client === patrol) {
+      patrol = undefined;
+      send({ patrol: null });
+    }
+  });
+}
+
 async function apply(id: number, action: Command) {
   switch (action.kind) {
     case "addGateway":
@@ -143,27 +165,8 @@ async function apply(id: number, action: Command) {
       people.get(action.name)?.close();
       people.delete(action.name);
       return;
-    case "patrol": {
-      if (!action.connected) {
-        patrol?.close();
-        patrol = undefined;
-        send({ patrol: null });
-      } else if (!patrol) {
-        const client = await observe(core.url, { kind: "plugin", name: "Patrol", installationId: "patrol" });
-        patrol = client;
-        client.watchPicture(() => {
-          const id = client.session.id;
-          send({ patrol: { id, allowed: client.mayCommandAssets(id) === true } });
-        });
-        client.watchStatus(status => {
-          if (status === "closed" && client === patrol) {
-            patrol = undefined;
-            send({ patrol: null });
-          }
-        });
-      }
-      return;
-    }
+    case "patrol":
+      return setPatrol(action.connected);
     case "recall": {
       if (!patrol) throw Error("Connect Patrol first");
       const assetId = joined.get(action.rover);
@@ -188,15 +191,12 @@ async function apply(id: number, action: Command) {
     }
     default: {
       const { child, rover } = rovers.get(action.rover)!;
-      if (!child && action.kind === "mode") {
-        rover.mode = action.mode;
+      if (!child) {
+        if (action.kind === "mode") rover.mode = action.mode;
+        else if (action.kind === "move") rover.route[0] = { ...rover.route[0], ...action.position };
+        else throw Error("Connect this rover first");
         return;
       }
-      if (!child && action.kind === "move") {
-        rover.route[0] = { ...rover.route[0], ...action.position };
-        return;
-      }
-      if (!child) throw Error("Connect this rover first");
       if (!joined.has(action.rover)) throw Error("Wait for the rover to register");
       return new Promise<void>((resolve, reject) => {
         response = (error) => (error ? reject(Error(error)) : resolve());

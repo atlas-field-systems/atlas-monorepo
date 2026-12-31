@@ -10,7 +10,8 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, text = ""
 }
 
 export function assetType(rover: Rover) {
-  return rover.type === "sensor" ? "Sensor" : rover.type === "quadcopter" ? "Quadcopter" : "Rover";
+  if (rover.type === "sensor") return "Sensor";
+  return rover.type === "quadcopter" ? "Quadcopter" : "Rover";
 }
 
 export function coords(position: AtRover["position"]) {
@@ -146,6 +147,8 @@ export function taskName(id: string, command?: string) {
 
 export function compare(frame: Frame, rovers: Rover[]) {
   const grid = element("div", "", "readings");
+  const altitude = (value?: number) => value === undefined ? "Unknown" : Math.round(value) + " m";
+  const tilt = (value?: number) => value === undefined ? "Unknown" : value + "°";
   for (const rover of rovers) {
     const { local, core } = stateAt(frame, rover);
     const fix = core?.reports.find(r => r.report === "position");
@@ -164,7 +167,6 @@ export function compare(frame: Frame, rovers: Rover[]) {
       element("span", local ? coords(local.position) : "Unknown", "numeric"),
       position,
     );
-    const altitude = (value?: number) => value === undefined ? "Unknown" : Math.round(value) + " m";
     if (local?.position.altitude !== undefined || fix?.position.altitude !== undefined)
       grid.append(element("span", "Altitude"), element("span", altitude(local?.position.altitude)),
         element("span", altitude(fix?.position.altitude)));
@@ -174,7 +176,6 @@ export function compare(frame: Frame, rovers: Rover[]) {
         element("span", battery ? battery.percentage + "%" : "Unknown"));
     if (rover.type === "sensor") {
       const camera = core?.reports.find(r => r.report === "camera");
-      const tilt = (value?: number) => value === undefined ? "Unknown" : value + "°";
       grid.append(element("span", "Elevation"), element("span", tilt(local?.elevation)), element("span", tilt(camera?.orientation.elevation)));
       continue;
     }

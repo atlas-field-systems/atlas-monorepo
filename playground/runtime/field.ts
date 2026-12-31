@@ -7,7 +7,11 @@ import type { Action, Measurement, Reply, RoverEvent, Setup, Snapshot, TraceItem
 export type Command = Exclude<Action, { kind: "load" }>;
 export type Request = { id: number; action: Command };
 export type Update =
-  RoverEvent | { patrol: Snapshot["patrol"] | null } | { core: Snapshot["core"]; run: string } | { measurements: Measurement[] } | { trace: TraceItem };
+  | RoverEvent
+  | { patrol: Snapshot["patrol"] | null }
+  | { core: Snapshot["core"]; run: string }
+  | { measurements: Measurement[] }
+  | { trace: TraceItem };
 export type Message = Update | Reply | { ready: true };
 export type Field = Awaited<ReturnType<typeof launch>>;
 
@@ -47,7 +51,7 @@ export async function launch(
     },
   );
   const ready = Promise.withResolvers<void>();
-  let pending: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+  let pending: PromiseWithResolvers<void> | undefined;
   let stopping = false;
   const closed = once(guest, "exit");
   guest.on("message", (message: Message) => {

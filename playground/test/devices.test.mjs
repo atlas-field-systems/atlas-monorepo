@@ -12,7 +12,7 @@ import {
   select,
   visible,
 } from "../../test/integration/parity.js";
-import { screens } from "./screens.mjs";
+import { manualResponses, screens } from "./screens.mjs";
 
 async function addDevice({ desk, click, choose, current, wait }, name, type) {
   await desk.locator("#plus").click();
@@ -131,8 +131,7 @@ test("Sensors: camera footprint, offline battery and repeated radar observations
 test("Plugin: Atlas grants and revokes Patrol control, only allowed work reaches Mule", async (t) => {
   const { desk, atlas, click, choose, current, wait, capture } = await screens(t);
   await choose("Mule");
-  await desk.getByLabel("Task responses", { exact: true }).selectOption("manual");
-  await button(desk, "Confirm queue").waitFor();
+  await manualResponses(desk);
   await click("People");
   await click("Connect Patrol");
   await desk.getByLabel("Patrol Asset").selectOption("mule");

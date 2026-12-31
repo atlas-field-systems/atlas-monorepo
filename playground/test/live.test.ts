@@ -66,7 +66,6 @@ test("an agent compares both cuts against the public Atlas API and replaces the 
   await wait(() => assert.equal(desk.task(auto.taskId)?.execution.state, "running"));
   await wait(() => assert.equal(desk.task(auto.taskId)?.execution.state, "done"));
   await wait(() => assert.deepEqual(desk.asset(mule)?.queue?.taskIds, []));
-  console.log("Mule automatically ran and completed Return home through North", auto.taskId);
 
   const rover = "scout";
   await act({ kind: "mode", rover, mode: "manual" });
@@ -94,7 +93,7 @@ test("an agent compares both cuts against the public Atlas API and replaces the 
   const delayed = await move(-81.003);
   const elapsed = Date.parse(await gatewayReceipt(delayed.reportId)) - delayed.sent;
   assert.ok(elapsed >= delayMs - 1);
-  console.log("Scout move to North with upstream delay", delayMs, "ms, observed", elapsed, "ms");
+  t.diagnostic(`Scout to North took ${elapsed} ms with ${delayMs} ms upstream delay`);
   await wait(() =>
     assert.ok(
       frame.measurements.some((m) => m.link.kind === "field" && m.link.rover === rover && m.up.bytesPerSecond > 0),
@@ -151,15 +150,7 @@ test("an agent compares both cuts against the public Atlas API and replaces the 
     )!;
     assert.equal(movedAt < restored.at, shared);
     assert.equal(failedAt < restored.at, shared);
-    console.log(
-      link.kind,
-      task,
-      "recovered offline Position and failure, Gateway receipt",
-      movedAt,
-      failedAt,
-      "restore",
-      restored.at,
-    );
+    t.diagnostic(`${link.kind} ${task} reached the Gateway at ${movedAt} (position) and ${failedAt} (failure), restored at ${restored.at}`);
   }
   await act({ kind: "cut", link: field });
   await act({ kind: "cut", link: uplink });
@@ -170,7 +161,6 @@ test("an agent compares both cuts against the public Atlas API and replaces the 
   assert.deepEqual(frame!.cuts, [field]);
   await act({ kind: "restore", link: field });
   await wait(() => assert.equal(desk.asset(scout)?.contact.status, "yes"));
-  console.log("Overlapping cuts restored separately");
   const saved = frame!.setup;
   assert.equal(saved.profiles[0].up.delayMs, delayMs);
   await act({ kind: "load", setup: empty });

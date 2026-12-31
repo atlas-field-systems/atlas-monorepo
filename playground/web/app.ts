@@ -1,4 +1,4 @@
-import { empty, twoRovers, type Action, type Frame, type Link, type Playground, type Rover } from "../model.ts";
+import { empty, twoRovers, type Action, type AtRover, type Frame, type Link, type Playground, type Rover } from "../model.ts";
 import { sidebar } from "./sidebar.ts";
 import { assetType, activity, compare, coords, cut, element, network, stateAt, type Selection } from "./network.ts";
 import { linkEditor } from "./links.ts";
@@ -74,7 +74,7 @@ export function mount(client: Playground): void {
   }
 
   function showRover(rover: Rover) {
-    const { key, name, via, mode } = rover;
+    const { key, name, via } = rover;
     const { local } = stateAt(frame, rover);
     const link: Link = { kind: "field", rover: key };
     const lost = cut(frame, link);
@@ -93,11 +93,22 @@ export function mount(client: Playground): void {
       input("#move [name=latitude]").value = String(local.position.latitude);
       input("#move [name=longitude]").value = String(local.position.longitude);
     }
+    showTasks(rover, local);
+    const gateway = frame.setup.gateways.find(g => g.key === via)!;
+    button("field").textContent = gateway.name + (lost ? " · Cut" : "") + " ›";
+    button("field").onclick = () => choose(link);
+    button("quick").textContent = lost ? "Restore" : "Cut";
+    button("quick").className = lost ? "primary" : "danger";
+    button("quick").onclick = () => act({ kind: lost ? "restore" : "cut", link });
+  }
+
+  function showTasks({ key, mode }: Rover, local?: AtRover) {
     const modeSelect = select("#mode");
     if (modeSelect.value !== mode) modeSelect.value = mode;
     modeSelect.disabled = !local;
     modeSelect.onchange = async () => {
-      if (!await act({ kind: "mode", rover: key, mode: modeSelect.value === "auto" ? "auto" : "manual" })) modeSelect.value = mode;
+      const next = modeSelect.value === "auto" ? "auto" : "manual";
+      if (!await act({ kind: "mode", rover: key, mode: next })) modeSelect.value = mode;
     };
 
     const work = local?.received;
@@ -127,12 +138,6 @@ export function mount(client: Playground): void {
       const reason = input("#reason");
       if (await act({ kind: "fail", rover: key, task, reason: reason.value.trim() })) reason.value = "";
     };
-    const gateway = frame.setup.gateways.find(g => g.key === via)!;
-    button("field").textContent = gateway.name + (lost ? " · Cut" : "") + " ›";
-    button("field").onclick = () => choose(link);
-    button("quick").textContent = lost ? "Restore" : "Cut";
-    button("quick").className = lost ? "primary" : "danger";
-    button("quick").onclick = () => act({ kind: lost ? "restore" : "cut", link });
   }
 
   form("battery").onsubmit = event => {
@@ -187,8 +192,11 @@ export function mount(client: Playground): void {
 
   function render() {
     const target = selection;
-    const { rovers, people, gateways } = frame.setup;
-    focused = rovers.filter(r => target.kind === "core" || (target.kind === "uplink" ? r.via === target.gateway : r.key === target.rover));
+    const { rovers, gateways } = frame.setup;
+    focused = rovers.filter(r => {
+      if (target.kind === "core") return true;
+      return target.kind === "uplink" ? r.via === target.gateway : r.key === target.rover;
+    });
     get("#interface").setAttribute("href", frame.interfaceUrl);
     button("setup").textContent = setupName(frame) + " ▾";
     button("asset").disabled = !gateways.length;
@@ -212,32 +220,39 @@ export function mount(client: Playground): void {
     if (follow.hidden) scope.selectedIndex = 0;
     showTrace();
 
-    button("patrol").textContent = frame.patrol ? "Disconnect Patrol" : "Connect Patrol";
-    get("#plugin").hidden = !frame.patrol;
-    if (frame.patrol) {
-      get("#access").textContent = frame.patrol.allowed ? "May command Assets" : "Read only";
-      const picker = select("#recall select");
-      const targets = rovers.filter(r => r.type !== "sensor" && stateAt(frame, r).local?.assignment);
-      const keys = JSON.stringify(targets.map(r => [r.name, r.key]));
-      if (picker.dataset.keys !== keys) {
-        picker.dataset.keys = keys;
-        const selected = picker.value;
-        picker.replaceChildren(...targets.map(r => new Option(r.name, r.key, false, r.key === selected)));
-      }
-      get<HTMLButtonElement>("#recall button").disabled = !targets.length;
-    }
+    showPatrol();
+    showPeople(frame.setup.people);
+  }
 
+  function showPatrol() {
+    const { patrol } = frame;
+    button("patrol").textContent = patrol ? "Disconnect Patrol" : "Connect Patrol";
+    get("#plugin").hidden = !patrol;
+    if (!patrol) return;
+
+    get("#access").textContent = patrol.allowed ? "May command Assets" : "Read only";
+    const picker = select("#recall select");
+    const targets = frame.setup.rovers.filter(r => r.type !== "sensor" && stateAt(frame, r).local?.assignment);
+    const keys = JSON.stringify(targets.map(r => [r.name, r.key]));
+    if (picker.dataset.keys === keys) return;
+    picker.dataset.keys = keys;
+    const selected = picker.value;
+    picker.replaceChildren(...targets.map(r => new Option(r.name, r.key, false, r.key === selected)));
+    get<HTMLButtonElement>("#recall button").disabled = !targets.length;
+  }
+
+  function showPeople(people: string[]) {
     const list = get("#participants");
-    if (list.dataset.names !== JSON.stringify(people)) {
-      list.dataset.names = JSON.stringify(people);
-      list.replaceChildren(...people.map(name => {
-        const row = element("div", "", "row");
-        const leave = element("button", "Leave");
-        leave.onclick = () => act({ kind: "leave", name });
-        row.append(element("b", name), leave);
-        return row;
-      }));
-    }
+    const names = JSON.stringify(people);
+    if (list.dataset.names === names) return;
+    list.dataset.names = names;
+    list.replaceChildren(...people.map(name => {
+      const row = element("div", "", "row");
+      const leave = element("button", "Leave");
+      leave.onclick = () => act({ kind: "leave", name });
+      row.append(element("b", name), leave);
+      return row;
+    }));
   }
 
   button("patrol").onclick = () => act({ kind: "patrol", connected: !frame.patrol });

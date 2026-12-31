@@ -7,7 +7,6 @@ import { serve } from "../control.ts";
 import { attach } from "../client.ts";
 import { twoRovers } from "../model.ts";
 
-// Keep Scout at the last commanded position for exact comparisons with Atlas.
 export const stationary = {
   ...twoRovers,
   rovers: twoRovers.rovers.map((r) => (r.key === "scout" ? { ...r, route: [r.route[0]] } : r)),
@@ -76,6 +75,13 @@ export async function screens(t, setup = twoRovers) {
     return page;
   }
   return { desk, atlas, click, choose, operator, capture, current, wait };
+}
+
+export async function manualResponses(desk) {
+  const responses = desk.getByLabel("Task responses", { exact: true });
+  await responses.selectOption("manual");
+  await button(desk, "Confirm queue").waitFor();
+  return responses;
 }
 
 export async function move(desk, position) {

@@ -5,6 +5,8 @@ import { isTaskUpdate, type Position, type TaskId, type TaskUpdate } from "@atla
 import { sighting } from "./devices.ts";
 import type { AtRover, Rover, RoverAction } from "../model.ts";
 
+type Task = Work["tasks"][number];
+
 const now = () => new Date().toISOString();
 
 function approach(from: Position, target: Position, steps: number): Position {
@@ -26,7 +28,7 @@ export function createRover(
 ) {
   let state: AtRover = { key, assignment: link.assignment, enabled: true, position: route[0], queue: [], latest: [] };
   let paused: boolean | undefined;
-  let running: Work["tasks"][number] | undefined;
+  let running: Task | undefined;
   let waypoint = 1;
   let patrolSteps = 10;
   let taskSteps = 0;
@@ -99,7 +101,7 @@ export function createRover(
     else publish(state);
   }
 
-  function destination({ action }: Work["tasks"][number]): Position {
+  function destination({ action }: Task): Position {
     const here = state.position;
     switch (action.command) {
       case "move-to": return { ...here, ...action.position };
@@ -107,6 +109,15 @@ export function createRover(
       case "takeoff": return { ...here, altitude: route[0].altitude! + 60 };
       case "land": return { ...here, altitude: route[0].altitude };
     }
+  }
+
+  function arrive(task: Task) {
+    if (taskSteps > 0) measure(destination(task));
+    const { command } = task.action;
+    if (command !== "takeoff" && command !== "land") return;
+    const airborne = command === "takeoff";
+    state = { ...state, airborne };
+    link.availability(airborne ? ["move-to", "return-home", "land"] : ["takeoff"]);
   }
 
   function step(action: RoverAction): string | undefined {
@@ -161,15 +172,9 @@ export function createRover(
       case "finish":
       case "fail": {
         if (running?.id !== action.task) return "Task is not running";
-        if (paused && action.kind === "finish") return "Rover is paused";
         if (action.kind === "finish") {
-          if (taskSteps > 0) measure(destination(running));
-          const command = running.action.command;
-          if (command === "takeoff" || command === "land") {
-            const airborne = command === "takeoff";
-            state = { ...state, airborne };
-            link.availability(airborne ? ["move-to", "return-home", "land"] : ["takeoff"]);
-          }
+          if (paused) return "Rover is paused";
+          arrive(running);
         }
         const taskId = action.task;
         const eventTime = now();
@@ -191,7 +196,8 @@ export function createRover(
     if (running) {
       const { id } = running;
       if (taskSteps > 0) {
-        measure(approach(state.position, destination(running), taskSteps--));
+        measure(approach(state.position, destination(running), taskSteps));
+        taskSteps--;
       } else measure();
       if (!taskSteps && mode === "auto") step({ kind: "finish", rover: key, task: id });
       return;
