@@ -68,22 +68,6 @@ jobs:
             project: interface
             namespaces: true
             run: *playground
-          # Each part gets its own machine, because drawing the map takes all of one.
-          - name: Fake Assets through all three programs, 1 of 5
-            project: interface
-            run: PART=1/5 npm run test:integration
-          - name: Fake Assets through all three programs, 2 of 5
-            project: interface
-            run: PART=2/5 npm run test:integration
-          - name: Fake Assets through all three programs, 3 of 5
-            project: interface
-            run: PART=3/5 npm run test:integration
-          - name: Fake Assets through all three programs, 4 of 5
-            project: interface
-            run: PART=4/5 npm run test:integration
-          - name: Fake Assets through all three programs, 5 of 5
-            project: interface
-            run: PART=5/5 npm run test:integration
           - name: Plugins in Docker
             project: core
             docker: true
@@ -136,3 +120,75 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: ${{ matrix.run }}
+
+  simulator:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.kind == 'replay' && 60 || 15 }}
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Keep these five required check names across the migration.
+          - { name: 'Fake Assets through all three programs, 1 of 5', kind: fixed, part: 1 }
+          - { name: 'Fake Assets through all three programs, 2 of 5', kind: fixed, part: 2 }
+          - { name: 'Fake Assets through all three programs, 3 of 5', kind: fixed, part: 3 }
+          - { name: 'Fake Assets through all three programs, 4 of 5', kind: fixed, part: 4 }
+          - { name: 'Fake Assets through all three programs, 5 of 5', kind: fixed, part: 5 }
+          - { name: Simulator randomized, kind: random }
+          - { name: Simulator replays, kind: replay }
+    env:
+      ATLAS_EVIDENCE: evidence
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/simulator
+      - if: matrix.kind == 'fixed'
+        run: PART=${{ matrix.part }}/5 npm run simulator:fixed
+      - if: matrix.kind == 'random'
+        run: npm run simulator -- --seconds 300
+      - if: matrix.kind == 'replay' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node simulator/ci/check.js collect
+      - if: matrix.kind == 'replay' && github.event_name == 'pull_request'
+        run: node simulator/ci/check.js replay
+      - if: always() && github.event_name == 'pull_request'
+        env:
+          REPLAY: ${{ matrix.kind == 'replay' }}
+        run: node simulator/ci/check.js index
+      - if: always() && hashFiles('dist/index.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simulator-plans-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: dist/index.json
+          if-no-files-found: error
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simulator-evidence-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: evidence
+
+  revision:
+    name: Simulator revision
+    if: always() && github.event_name == 'pull_request'
+    needs: simulator
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Require all seven results across every attempt on this revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node simulator/ci/check.js gate
