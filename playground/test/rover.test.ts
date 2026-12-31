@@ -413,3 +413,19 @@ test("forked rovers patrol over IP, then deliver a manual failure after reconnec
     }
   });
 });
+
+test("explicit readings hold Task, cancellation and setting reports until requested", () => {
+  const reports: Report[] = [];
+  const driver = createRover({ ...scout, mode: "manual", explicit: true }, {
+    assignment, nextThread: () => 1, availability() {},
+  }, (_, report) => { if (report) reports.push(report); });
+  driver.receive(work);
+  driver.step({ kind: "confirm", rover, order: ["T1", "T2"] });
+  driver.step({ kind: "start", rover, task: "T1" });
+  driver.receive({ ...work, cancellations: ["T1"], requestedSettings: { pause: true } });
+  assert.equal(reports.length, 2);
+  driver.step({ kind: "apply", rover });
+  driver.step({ kind: "cancel", rover });
+  assert.deepEqual(reports.map(r => "queue" in r ? r.queue.taskIds : "update" in r ? r.update.state :
+    "measurement" in r ? r.measurement.report : null), [["T1", "T2"], "running", "setting", "cancelled", ["T2"]]);
+});

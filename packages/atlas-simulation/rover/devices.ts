@@ -13,6 +13,10 @@ export function flightState(rover: RoverStart, position = rover.position ?? rove
 
 export function declaration(rover: RoverStart): Declaration {
   const { type = "rover", route, name } = rover;
+  if (rover.description) return {
+    name, description: rover.description,
+    availableCommands: flightState(rover)?.availableCommands ?? rover.description.commands,
+  };
   if (type === "sensor")
     return {
       name,

@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { AssetEnd, Assignment, Report, Work } from "@atlas-field-systems/gateway/sdk";
 import { isTaskUpdate, type Position, type TaskId, type TaskUpdate } from "@atlas-field-systems/protocol";
 import { flightState, sighting, type RoverStart } from "./devices.ts";
-import { resetWork, type AtRover, type RoverAction } from "../model.ts";
+import { resetWork, type AtRover, type DeviceAction } from "../model.ts";
 
 type Task = Work["tasks"][number];
 
@@ -64,7 +64,7 @@ export function createRover(
     publish(state);
   }
 
-  function measure(position = state.position) {
+  function measure(position = state.position, measuredAt = now()) {
     if (position.latitude === route[0].latitude && position.longitude === route[0].longitude)
       ground = route[0].altitude;
     const flight = flightState(rover, position, ground);
@@ -72,7 +72,7 @@ export function createRover(
     state = { ...state, position, airborne: flight?.airborne };
     publish(state, {
       reportId: randomUUID(),
-      measurement: { report: "position", measuredAt: now(), position },
+      measurement: { report: "position", measuredAt, position },
     });
   }
 
@@ -114,19 +114,17 @@ export function createRover(
     reportQueue();
   }
 
-  function receive(work: Work) {
-    if (!state.assignment) return;
-    state = { ...state, received: work };
+  function cancel(work: Work) {
     let cancelled = false;
     for (const taskId of work.cancellations) {
       if (finished(taskId)) continue;
       update({ taskId, state: "cancelled", eventTime: now() });
       cancelled = true;
     }
-    if (mode === "auto") {
-      confirm(requested(work));
-      if (once && state.queue.length) waypoint = route.length;
-    }
+    return cancelled;
+  }
+
+  function applySetting(work: Work) {
     const value = work.requestedSettings.pause;
     if (value !== undefined && value !== paused) {
       paused = value;
@@ -135,6 +133,18 @@ export function createRover(
         measurement: { report: "setting", setting: "pause", value, measuredAt: now() },
       });
     }
+  }
+
+  function receive(work: Work) {
+    if (!state.assignment) return;
+    state = { ...state, received: work };
+    if (rover.explicit) return publish(state);
+    const cancelled = cancel(work);
+    if (mode === "auto") {
+      confirm(requested(work));
+      if (once && state.queue.length) waypoint = route.length;
+    }
+    applySetting(work);
     if (mode === "auto") return;
     if (cancelled) reportQueue();
     else publish(state);
@@ -150,9 +160,21 @@ export function createRover(
     }
   }
 
-  function step(action: RoverAction): string | undefined {
+  function step(action: DeviceAction): string | undefined {
     if (action.rover !== key) return "Action belongs to a different rover";
     switch (action.kind) {
+      case "fix":
+        return void measure(action.position, action.measuredAt);
+      case "availability":
+        return void link.availability(action.commands);
+      case "report":
+        return void publish(state, action.packet);
+      case "apply":
+      case "cancel":
+        if (!state.received) return "No work received";
+        if (action.kind === "apply") return void applySetting(state.received);
+        cancel(state.received);
+        return void confirm(requested(state.received));
       case "battery":
         state = { ...state, battery: action.percentage };
         publish(state, { reportId: randomUUID(), measurement: {
@@ -216,6 +238,11 @@ export function createRover(
       }
       case "finish":
       case "fail": {
+        // An explicit completion may arrive without a preceding start report.
+        if (!running && rover.explicit && action.kind === "finish" && state.queue[0] === action.task) {
+          running = state.received?.tasks.find(task => task.id === action.task);
+          taskSteps = 1;
+        }
         if (running?.id !== action.task) return "Task is not running";
         if (action.kind === "finish") {
           if (paused) return "Rover is paused";
@@ -267,5 +294,5 @@ export function createRover(
     }
   }
 
-  return { reassign, receive, step, tick, measure, terrain };
+  return { state: () => state, reassign, receive, step, tick, measure, terrain };
 }

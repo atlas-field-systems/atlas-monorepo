@@ -12,9 +12,9 @@ const link = await join(file, declaration(rover), assignment => driver.reassign(
 
 const driver = createRover(rover, link, (state, report) => {
   if (!report) return send({ state });
-  link.report(report);
+
   send({
-    state,
+    state, packet: report,
     report: {
       source: "rover",
       key: rover.key,
@@ -23,6 +23,7 @@ const driver = createRover(rover, link, (state, report) => {
       update: "update" in report ? report.update : undefined,
     },
   });
+  link.report(report);
 });
 process.on("message", (message: RoverInput) => {
   if ("run" in message) {
@@ -34,6 +35,12 @@ process.on("message", (message: RoverInput) => {
   const error = driver.step(action);
   send({ id, error });
 });
-driver.measure();
-setInterval(driver.tick, 1000);
-for await (const work of link.work) driver.receive(work);
+if (rover.explicit) driver.reassign(link.assignment);
+else {
+  driver.measure();
+  setInterval(driver.tick, 1000);
+}
+for await (const work of link.work) {
+  driver.receive(work);
+  send({ state: driver.state(), work });
+}

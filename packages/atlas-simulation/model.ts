@@ -1,5 +1,5 @@
 import type { Position, TaskId, TaskUpdate, Execution, Contact } from "@atlas-field-systems/protocol";
-import type { Assignment, Work } from "@atlas-field-systems/gateway/sdk";
+import type { Assignment, Work, Report, Declaration } from "@atlas-field-systems/gateway/sdk";
 import type { connect } from "@atlas-field-systems/client";
 
 export type Key = string;
@@ -13,6 +13,8 @@ export type Rover = {
   route: [Position, ...Position[]];
   mode: Mode;
   staged: boolean;
+  explicit?: boolean;
+  description?: Declaration["description"];
 };
 export type Gateway = { key: Key; name: string };
 export type Setup = { gateways: Gateway[]; rovers: Rover[]; profiles: Profile[]; people: string[] };
@@ -109,9 +111,15 @@ export type Conditions = { delayMs: number; jitterMs: number; lossPercent: numbe
 export type Profile = { link: Link; up: Conditions; down: Conditions };
 export type Traffic = { bytesPerSecond: number; dropped: number };
 export type Measurement = { link: Link; up: Traffic; down: Traffic; intervalMs: number };
-export type RoverEvent = { state: AtRover; report?: Extract<TraceItem, { source: "rover" }> };
+export type RoverEvent = { state: AtRover; packet?: Report; work?: Work; report?: Extract<TraceItem, { source: "rover" }> };
 export type Reply = { id: number; error?: string };
-export type RoverRequest = { id: number; action: RoverAction };
+export type DeviceAction = RoverAction | ({ rover: Key } & (
+  | { kind: "apply" | "cancel" }
+  | { kind: "fix"; position?: Position; measuredAt?: string }
+  | { kind: "availability"; commands: Declaration["availableCommands"] }
+  | { kind: "report"; packet: Report }
+));
+export type RoverRequest = { id: number; action: DeviceAction };
 export type RoverInput = RoverRequest | { run: string } | { point: Position; height: number };
 export type RoverMessage = RoverEvent | Reply;
 
