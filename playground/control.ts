@@ -7,7 +7,7 @@ import { ZodError } from "zod";
 import { host, type MapFetch } from "./runtime/bridge.ts";
 import { open } from "./session.ts";
 import { request } from "./setup.ts";
-import { twoRovers } from "./model.ts";
+import { twoRovers, type Frame } from "./model.ts";
 
 function bundle() {
   const web = join(import.meta.dirname, "web");
@@ -45,7 +45,17 @@ export async function serve({
     res.setHeader("Cache-Control", "no-store");
     if (req.method === "GET" && req.url === "/events") {
       res.writeHead(200, { "content-type": "text/event-stream" });
-      const unsubscribe = session.subscribe((frame) => res.write("data: " + JSON.stringify(frame) + "\n\n"));
+      // Each frame is a full snapshot. Keep only the latest while this viewer catches up.
+      let pending: Frame | undefined;
+      function write(frame: Frame) {
+        if (res.writableNeedDrain) pending = frame;
+        else res.write("data: " + JSON.stringify(frame) + "\n\n");
+      }
+      res.on("drain", () => {
+        if (pending) write(pending);
+        pending = undefined;
+      });
+      const unsubscribe = session.subscribe(write);
       res.on("close", unsubscribe);
       return;
     }

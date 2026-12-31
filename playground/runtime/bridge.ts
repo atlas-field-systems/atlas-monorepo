@@ -21,7 +21,7 @@ const content = new Map(
 );
 export type MapFetch = (url: string) => Promise<Response>;
 
-export async function bridge(mapFetch: MapFetch) {
+export async function bridge(mapFetch: MapFetch, dist = join(import.meta.dirname, "../../interface/dist")) {
   const home = mkdtempSync(join(tmpdir(), "atlas-play-"));
   const keyFile = join(home, "key");
   const ca = join(home, "cert");
@@ -62,18 +62,16 @@ export async function bridge(mapFetch: MapFetch) {
   maps.listen(join(home, "maps"));
   await once(maps, "listening");
 
-  const dist = join(import.meta.dirname, "../../interface/dist");
-  const page = readFileSync(join(dist, "index.html"));
   const clients = new Set<Duplex>();
   let socketPath: string;
   const server = secureServer({ cert, key: readFileSync(keyFile) }, (req, res) => {
     const path = new URL(req.url!, origin).pathname;
-    if (path === "/") return res.writeHead(200, { "content-type": "text/html" }).end(page);
-    if (path.startsWith("/assets/")) {
+    if (path === "/" || path.startsWith("/assets/")) {
       try {
-        const asset = readFileSync(join(dist, path));
+        const file = path === "/" ? "index.html" : path;
+        const asset = readFileSync(join(dist, file));
         return res
-          .writeHead(200, { "content-type": content.get(extname(path)) ?? "application/octet-stream" })
+          .writeHead(200, { "content-type": content.get(extname(file)) ?? "application/octet-stream" })
           .end(asset);
       } catch {
         return res.writeHead(404).end();
