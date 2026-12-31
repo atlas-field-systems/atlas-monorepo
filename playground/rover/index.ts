@@ -1,5 +1,5 @@
 import { join } from "@atlas-field-systems/gateway/ip/asset";
-import type { RoverMessage, RoverRequest } from "../model.ts";
+import type { RoverMessage, RoverInput } from "../model.ts";
 import { declaration, type RoverStart } from "./devices.ts";
 import { createRover } from "./behavior.ts";
 
@@ -24,7 +24,13 @@ const driver = createRover(rover, link, (state, report) => {
     },
   });
 });
-process.on("message", ({ id, action }: RoverRequest) => {
+process.on("message", (message: RoverInput) => {
+  if ("run" in message) {
+    if (message.run !== link.assignment.run) driver.reassign(undefined);
+    return;
+  }
+  if ("height" in message) return driver.terrain(message.point, message.height);
+  const { id, action } = message;
   const error = driver.step(action);
   send({ id, error });
 });

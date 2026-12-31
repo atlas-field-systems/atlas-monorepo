@@ -202,7 +202,7 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
 
   client.watchStatus(status => {
     live = status === "live";
-    console.log(JSON.stringify({ event: live ? "online" : "offline", at: new Date().toISOString() }));
+    console.log(JSON.stringify({ event: live ? "online" : "offline", gatewayId: client.session.id, at: new Date().toISOString() }));
     if (!live) return;
     admin.online(run !== client.run);
     if (run !== client.run) {
@@ -247,7 +247,7 @@ export async function start(config: Configuration, link: Fieldlink, dir: string,
   const gateway: Gateway = {
     async health(ready, reason) {
       await admin.health(ready);
-      if (ready) console.log(JSON.stringify({ event: "listening", at: new Date().toISOString() }));
+      if (ready) console.log(JSON.stringify({ event: "listening", gatewayId: client.session.id, at: new Date().toISOString() }));
       await startup(reason);
     },
     async register(localId, asset, last) {

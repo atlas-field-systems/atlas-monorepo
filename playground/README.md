@@ -37,7 +37,7 @@ Scout resumes its patrol after a Task ends. Mule stays where you sent it. A save
 
 ## Flight, sensors and plugins
 
-- **Add → Asset → Quadcopter**. Set the starting altitude to the local ground height above sea level. Use **Take off** in Atlas, choose a destination with **Above ground**, then return and land. Takeoff climbs 60 m by default. A script can specify a target altitude above sea level. Takeoff fails if the target is at or below ground. The ceiling is 150 m above the starting ground height. The aircraft holds its altitude on return and lands at the starting ground height.
+- **Add → Asset → Quadcopter**. Set the starting altitude to the local ground height above sea level. Use **Take off** in Atlas, choose a destination with **Above ground**, then return and land. Takeoff climbs 60 m by default. A script can specify a target altitude above sea level. Takeoff fails if the target is at or below ground. The ceiling is 150 m above the starting ground height. Return home holds altitude unless the aircraft is at or below the launch ground height. In that case it returns with the same clearance above home as it had when it started back. Land uses local terrain. If terrain is unavailable, Playground keeps the last known ground height.
 - **Add → Asset → Sensor**. Set the altitude of the camera above sea level. Report battery, set camera elevation and select **Spot beacon** to send a camera bearing. **Track aircraft** updates the same radar track with the selected confidence. Inspect both in Atlas **Observations**.
 - **People → Connect Patrol**. Select an Asset and request **Return home**. In Atlas **System**, select Patrol and toggle **May command Assets**. Core decides whether each request goes through. **Disconnect Patrol** leaves the Plugin visible as Lost in Atlas.
 
@@ -75,7 +75,7 @@ for await (const frame of api.watch()) {
 }
 ```
 
-[Action and Frame](model.ts) define the controls and observations. An applied receipt means the simulation acted. Read the Core picture to confirm delivery. To issue an operator Command, connect the [Atlas client](../packages/atlas-client/README.md) to `frame.interfaceUrl` with the printed certificate as `NODE_EXTRA_CA_CERTS`. The [live test](test/live.test.ts) exercises both clients together.
+[Action and Frame](model.ts) define the controls and observations. Each frame is a complete snapshot. Slow readers skip intermediate frames and catch up to the latest state. An applied receipt means the simulation acted. Read the Core picture to confirm delivery. To issue an operator Command, connect the [Atlas client](../packages/atlas-client/README.md) to `frame.interfaceUrl` with the printed certificate as `NODE_EXTRA_CA_CERTS`. The [live test](test/live.test.ts) exercises both clients together.
 
 The [action types](model.ts) include `battery`, `tilt`, `observe`, `patrol` and `recall`. The setup key `rovers` includes all Asset types. Omit `type` for a rover, or use `"quadcopter"` or `"sensor"` with one route point including `altitude`. Look for received observations in `frame.core.picture.observations` and Patrol permissions in `frame.patrol`.
 

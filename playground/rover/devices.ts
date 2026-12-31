@@ -4,9 +4,9 @@ import type { AtRover, Rover } from "../model.ts";
 
 export type RoverStart = Rover & { position?: Position };
 
-export function flightState(rover: RoverStart, position = rover.position ?? rover.route[0]) {
+export function flightState(rover: RoverStart, position = rover.position ?? rover.route[0], ground = rover.route[0].altitude) {
   if (rover.type !== "quadcopter") return;
-  const airborne = position.altitude! > rover.route[0].altitude!;
+  const airborne = position.altitude! > ground!;
   const availableCommands: Availability = airborne ? ["move-to", "return-home", "land"] : ["takeoff"];
   return { airborne, availableCommands };
 }

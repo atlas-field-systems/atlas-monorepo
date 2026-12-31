@@ -69,6 +69,7 @@ export type GatewayReceipt = {
 export type Snapshot = {
   run: string;
   interfaceUrl: string;
+  gatewayIds: Record<Key, string>;
   measurements: Measurement[];
   handoffs: { link: Link; receipt: GatewayReceipt }[];
   setup: Setup;
@@ -97,6 +98,7 @@ export type Measurement = { link: Link; up: Traffic; down: Traffic; intervalMs: 
 export type RoverEvent = { state: AtRover; report?: Extract<TraceItem, { source: "rover" }> };
 export type Reply = { id: number; error?: string };
 export type RoverRequest = { id: number; action: RoverAction };
+export type RoverInput = RoverRequest | { run: string } | { point: Position; height: number };
 export type RoverMessage = RoverEvent | Reply;
 
 export function sameLink(a: Link, b: Link) {

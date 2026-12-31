@@ -8,7 +8,7 @@ export function trace(frame: Frame, focus: Focus | undefined, reports: boolean) 
   const rover = (key: string) => frame.setup.rovers.find(r => r.key === key)?.name ?? key;
   const gateway = (key: string) => frame.setup.gateways.find(g => g.key === key)?.name ?? key;
   const link = (l: Link) => l.kind === "field" ? rover(l.rover) + " Fieldlink" : gateway(l.gateway) + " DataLink";
-  const selected = (key: string) => !focus || focus.gateway === key || focus.rovers.some(r => r.key === key);
+  const selected = (key: string) => !focus || focus.rovers.some(r => r.key === key);
   const assignments = frame.rovers.filter(r => selected(r.key)).map(r => r.assignment?.assetId);
 
   const tasks = frame.core.picture.tasks ?? [];
@@ -42,9 +42,9 @@ export function trace(frame: Frame, focus: Focus | undefined, reports: boolean) 
   function include(action: Action) {
     if (!focus) return true;
     if ("rover" in action) return selected(typeof action.rover === "string" ? action.rover : action.rover.key);
-    if (action.kind === "addGateway") return selected(action.gateway.key);
+    if (action.kind === "addGateway") return focus.gateway === action.gateway.key;
     const target = "link" in action ? action.link : "profile" in action ? action.profile.link : undefined;
-    return target && selected(target.kind === "field" ? target.rover : target.gateway);
+    return target && (target.kind === "field" ? selected(target.rover) : focus.gateway === target.gateway);
   }
 
   for (const { at, seq, item } of frame.recent.toReversed()) {

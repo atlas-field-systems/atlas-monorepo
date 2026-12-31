@@ -77,7 +77,7 @@ export function network(root: HTMLElement, select: (target: Selection) => void) 
       } else if (target.kind === "uplink") {
         const assigned = frame.setup.rovers.filter(r => r.via === target.gateway)
           .map(r => stateAt(frame, r).local?.assignment?.assetId).filter(Boolean);
-        const gateway = frame.core.picture.gateways.find(g => g.assetIds.some(id => assigned.includes(id)));
+        const gateway = frame.core.picture.gateways.find(g => g.id === frame.gatewayIds[target.gateway]);
         const lost = gateway?.contact.status === "no";
         status.textContent = lost ? "No contact" : "Gateway";
         detail.textContent = assigned.length + (assigned.length === 1 ? " Asset" : " Assets");

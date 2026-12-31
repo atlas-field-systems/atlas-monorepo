@@ -136,6 +136,21 @@ test("moving Pilot directly in Playground updates the available commands", () =>
   assert.deepEqual(available(), ["takeoff"]);
 });
 
+test("Pilot flies over lower terrain and returns above the launch point", () => {
+  const { state, receive, step, tick, available, terrain } = manual(pilot);
+  step({ kind: "mode", rover: pilot.key, mode: "auto" });
+  const position = { ...destination, altitude: 80 };
+  receive({ ...work, tasks: [takeoff, { id: "T2", action: { command: "move-to", position } },
+    { id: "T3", action: home.action }] });
+  for (let i = 0; i < 6; i++) tick();
+  terrain(position, 50);
+  assert.equal(state().airborne, true);
+  assert.deepEqual(available(), flying);
+  for (let i = 0; i < 3; i++) tick();
+  assert.deepEqual(state().position, { ...pilot.route[0], altitude: 130 });
+  assert.equal(state().airborne, true);
+});
+
 for (const longitude of [179.999, -179.999]) {
   test("Move crosses the date line directly from " + longitude, () => {
     const { state, step, receive, tick } = manual({ ...mule, route: [{ latitude: 0, longitude }] });

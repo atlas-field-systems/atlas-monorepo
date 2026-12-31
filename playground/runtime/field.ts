@@ -5,14 +5,15 @@ import { join } from "node:path";
 import type { Action, Measurement, Reply, RoverEvent, Setup, Snapshot, TraceItem } from "../model.ts";
 
 export type Command = Exclude<Action, { kind: "load" }>;
-export type Request = { id: number; action: Command };
+export type Request = { run: string; id: number; action: Command };
 export type Update =
   | RoverEvent
   | { people: string[] }
   | { patrol: Snapshot["patrol"] | null }
   | { core: Snapshot["core"]; run: string }
   | { measurements: Measurement[] }
-  | { trace: TraceItem };
+  | { gateway: string; gatewayId: string }
+  | { run: string; trace: TraceItem };
 export type Message = Update | Reply | { ready: true };
 export type Field = Awaited<ReturnType<typeof launch>>;
 

@@ -38,11 +38,12 @@ Set `ATLAS_EVIDENCE` to a directory to keep screenshots. The [Playground CI jobs
 
 ## Other checks
 
-- The [browser tests](controls.test.mjs) check script updates while a developer edits a link, fractional delays, lost connections, and Activity for a Gateway with no Assets.
-- The [session tests](lifecycle.test.ts) cover Gateway names that start with a hyphen, operator rejoining after an Atlas disconnect, and cleanup when the control port is invalid.
+- The [browser tests](controls.test.mjs) check script updates while a developer edits a link, fractional delays, lost connections, and contact and Activity for an empty Gateway whose key matches an unrelated Asset.
+- The [session tests](lifecycle.test.ts) cover operator and Gateway registration, old work and delayed receipts after a Run change, offline sensor settings, setup replacement during packet loss and startup cleanup.
+- The [server tests](server.test.ts) cover an Interface rebuild during a session and a slow reader catching up to the latest frame.
 - [Live API](live.test.ts) checks offline fixes, Gateway receipt timing, stale actions, and registration order. It also checks that a delayed discovery reply cannot reconnect Mule after Disconnect.
 - [Network](network.test.ts) checks bandwidth limits and compares packet loss and jitter with configured values on private loopback. For each Fieldlink direction, 1,200 UDP packets test loss against a five-standard-deviation binomial bound, exact drop counters, median delay and the middle 80% of delays. For the shared DataLink, two TCP streams test the aggregate rate and 100 messages each way check delay and jitter. Chrome checks visible settings, traffic, complete loss and recovery.
-- [Rover](rover.test.ts) checks flight status after failure and cancellation, takeoff altitude, and Moves across the date line. [Staged movement](staged.test.ts) checks that Mule returns to its saved home after a move before registration.
+- [Rover](rover.test.ts) checks flight status after failure and cancellation, takeoff and return altitude over different terrain, and Moves across the date line. [Staged movement](staged.test.ts) checks that Mule returns to its saved home after a move before registration.
 - [Setup](setup.test.ts) checks validation. The [Atlas integration suite](../../test/integration/README.md) independently exercises the Interface with its own fixtures, including missing terrain and Core restarts.
 
 When adding a Playground control, add a row and a browser assertion for what the operator sees on the other screen. For work sent from Atlas, check what the rover actually received.

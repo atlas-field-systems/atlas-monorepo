@@ -44,27 +44,43 @@ export function createRover(
     queue: [],
     latest: [],
   };
+  let ground = route[0].altitude;
+  let reportReadings = false;
+  let returnAltitude: number | undefined;
   let paused: boolean | undefined;
   let running: Task | undefined;
   let waypoint = 1;
   let patrolSteps = 10;
   let taskSteps = 0;
 
-  function reassign(assignment: Assignment) {
+  function reassign(assignment: Assignment | undefined) {
     running = undefined;
     paused = undefined;
-    state = { key, assignment, enabled: true, position: state.position, airborne: state.airborne, queue: [], latest: [] };
+    reportReadings = !!assignment;
+    const { position, airborne, battery, elevation } = state;
+    state = {
+      key, assignment, awaitingReassignment: !assignment, enabled: true,
+      position, airborne, battery, elevation, queue: [], latest: [],
+    };
     publish(state);
   }
 
   function measure(position = state.position) {
-    const flight = flightState(rover, position);
+    if (position.latitude === route[0].latitude && position.longitude === route[0].longitude)
+      ground = route[0].altitude;
+    const flight = flightState(rover, position, ground);
     if (flight && flight.airborne !== state.airborne) link.availability(flight.availableCommands);
     state = { ...state, position, airborne: flight?.airborne };
     publish(state, {
       reportId: randomUUID(),
       measurement: { report: "position", measuredAt: now(), position },
     });
+  }
+
+  function terrain(point: Position, height: number) {
+    if (point.latitude !== state.position.latitude || point.longitude !== state.position.longitude) return;
+    ground = height;
+    measure();
   }
 
   function reportQueue() {
@@ -100,6 +116,7 @@ export function createRover(
   }
 
   function receive(work: Work) {
+    if (!state.assignment) return;
     state = { ...state, received: work };
     let cancelled = false;
     for (const taskId of work.cancellations) {
@@ -124,9 +141,9 @@ export function createRover(
     const here = state.position;
     switch (action.command) {
       case "move-to": return { ...here, ...action.position };
-      case "return-home": return type === "quadcopter" ? { ...route[0], altitude: here.altitude } : route[0];
-      case "takeoff": return { ...here, altitude: action.altitude ?? route[0].altitude! + 60 };
-      case "land": return { ...here, altitude: route[0].altitude };
+      case "return-home": return type === "quadcopter" ? { ...route[0], altitude: returnAltitude } : route[0];
+      case "takeoff": return { ...here, altitude: action.altitude ?? ground! + 60 };
+      case "land": return { ...here, altitude: ground };
     }
   }
 
@@ -174,10 +191,15 @@ export function createRover(
         if (running) return "A Task is already running";
         const task = state.received?.tasks.find(task => task.id === action.task);
         if (!task || state.queue[0] !== task.id) return "Start the first Task in the confirmed queue";
-        if (task.action.command === "takeoff" && task.action.altitude !== undefined && task.action.altitude <= route[0].altitude!) {
+        if (task.action.command === "takeoff" && task.action.altitude !== undefined && task.action.altitude <= ground!) {
           update({ taskId: task.id, state: "failed", eventTime: now(), reason: "Takeoff altitude must be above ground" });
           reportQueue();
           return;
+        }
+        if (type === "quadcopter" && task.action.command === "return-home") {
+          const altitude = state.position.altitude!;
+          const home = route[0].altitude!;
+          returnAltitude = altitude > home ? altitude : home + Math.max(0, altitude - ground!);
         }
         running = task;
         taskSteps = 3;
@@ -205,6 +227,12 @@ export function createRover(
   }
 
   function tick() {
+    // The new IP assignment discards reports queued under the previous registration.
+    if (reportReadings) {
+      reportReadings = false;
+      if (state.battery !== undefined) step({ kind: "battery", rover: key, percentage: state.battery });
+      if (state.elevation !== undefined) step({ kind: "tilt", rover: key, elevation: state.elevation });
+    }
     if (paused) return measure();
     if (mode === "auto" && !running && state.queue.length)
       step({ kind: "start", rover: key, task: state.queue[0] });
@@ -225,5 +253,5 @@ export function createRover(
     }
   }
 
-  return { reassign, receive, step, tick, measure };
+  return { reassign, receive, step, tick, measure, terrain };
 }

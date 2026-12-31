@@ -10,7 +10,7 @@ import { setDefaultCACertificates } from "node:tls";
 import { startCore } from "@atlas-field-systems/core";
 import { connect as observe } from "@atlas-field-systems/client";
 import { Network } from "../network.ts";
-import type { Desk, Gateway, Rover, RoverMessage, RoverRequest, Setup } from "../model.ts";
+import type { Desk, Gateway, Rover, RoverMessage, RoverInput, Setup } from "../model.ts";
 import type { RoverStart } from "../rover/devices.ts";
 import type { Command, Message, Request } from "./field.ts";
 
@@ -37,9 +37,12 @@ async function mapFetch(url: string) {
 }
 
 const core = await startCore({ data, cert, key: readFileSync(join(home, "key")), interfaces: [origin], mapFetch });
+const relays = new Set<Socket>();
 function forward(socket: Socket) {
   const target = connect({ host, port: Number(new URL(core.url).port) });
+  relays.add(target);
   const close = () => {
+    relays.delete(target);
     socket.destroy();
     target.destroy();
   };
@@ -51,7 +54,13 @@ await once(bridge, "listening");
 
 const operator = (name: string) => observe(core.url, { kind: "interface", name, deviceId: crypto.randomUUID() });
 const observer = await operator("Playground");
+const rovers = new Map<string, { ip: string; rover: RoverStart; child?: ChildProcess }>();
+let currentRun = observer.run;
 function publish() {
+  if (currentRun !== observer.run) {
+    currentRun = observer.run;
+    for (const { child } of rovers.values()) child?.send({ run: currentRun } satisfies RoverInput);
+  }
   const { assets, gateways, tasks, observations } = observer.picture();
   send({ run: observer.run, core: { status: observer.status(), picture: { assets, gateways, tasks, observations } } });
 }
@@ -61,7 +70,6 @@ const people = new Map<string, Desk>();
 const children = new Set<ChildProcess>();
 let patrol: Desk | undefined;
 const joined = new Map<string, string>();
-const rovers = new Map<string, { ip: string; rover: RoverStart; child?: ChildProcess }>();
 function supervise(child: ChildProcess, label: string) {
   children.add(child);
   child.once("exit", (code, signal) => {
@@ -100,9 +108,11 @@ async function addGateway(gateway: Gateway) {
   supervise(child, gateway.name);
   createInterface({ input: child.stdout }).on("line", (line) => {
     if (!line.startsWith("{")) return;
-    const { event, assetId, reportId, receivedAt, forwardedAt, reason } = JSON.parse(line);
-    if (event === "forwarded" || event === "confirmed") {
-      send({ trace: { source: "gateway", gateway: gateway.key, assetId, reportId, receivedAt, forwardedAt } });
+    const { event, gatewayId, run, assetId, reportId, receivedAt, forwardedAt, reason } = JSON.parse(line);
+    if (event === "listening" || event === "online") {
+      send({ gateway: gateway.key, gatewayId });
+    } else if (event === "forwarded" || event === "confirmed") {
+      send({ run, trace: { source: "gateway", gateway: gateway.key, assetId, reportId, receivedAt, forwardedAt } });
     } else if (reason) console.error(gateway.name, reason);
   });
 }
@@ -118,10 +128,21 @@ function startRover(key: string) {
   });
   record.child = child;
   supervise(child, rover.name);
+  let last = rover.route[0];
   child.on("message", (message: RoverMessage) => {
     if ("state" in message) {
       if (message.state.assignment) joined.set(key, message.state.assignment.assetId);
       send(message);
+      const point = message.report?.position;
+      if (rover.type === "quadcopter" && point &&
+          (point.latitude !== last.latitude || point.longitude !== last.longitude)) {
+        last = point;
+        // The launch height is supplied by the setup. Elsewhere use the same terrain as Atlas.
+        if (point.latitude === rover.route[0].latitude && point.longitude === rover.route[0].longitude) return;
+        void observer.heightAt(point).then(height => {
+          if (last === point && child.connected) child.send({ point, height } satisfies RoverInput);
+        }, () => {}); // Offline maps leave the last ground reading in effect.
+      }
     } else response!(message.error);
   });
 }
@@ -173,7 +194,8 @@ async function apply(id: number, action: Command) {
     case "join":
       return joinOperator(action.name);
     case "leave":
-      people.get(action.name)?.close();
+      if (!people.has(action.name)) throw Error("Unknown operator");
+      people.get(action.name)!.close();
       return;
     case "patrol":
       return setPatrol(action.connected);
@@ -210,7 +232,7 @@ async function apply(id: number, action: Command) {
       if (!joined.has(action.rover)) throw Error("Wait for the rover to register");
       return new Promise<void>((resolve, reject) => {
         response = (error) => (error ? reject(Error(error)) : resolve());
-        child.send({ id, action } satisfies RoverRequest);
+        child.send({ id, action } satisfies RoverInput);
       });
     }
   }
@@ -224,6 +246,8 @@ async function stop() {
   for (const child of children) child.kill();
   children.clear();
   await Promise.all(exited);
+  // Under total packet loss even a TLS handshake can outlive the Gateway.
+  for (const relay of relays) relay.destroy();
   await core.close();
   process.exit();
 }
@@ -237,6 +261,8 @@ process.on("message", async (message: Request | "stop") => {
   if (message === "stop") return stop();
   const { id, action } = message;
   try {
+    if (observer.status() !== "live") throw Error("Playground lost Core. Load a setup to reconnect.");
+    if (message.run !== observer.run) throw Error("Run changed. Read the current frame first.");
     await apply(id, action);
     send({ id });
   } catch (error) {

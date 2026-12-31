@@ -35,6 +35,7 @@ function world(setup: Setup, interfaceUrl: string) {
     setup,
     rovers: setup.rovers.map(initial),
     cuts: [],
+    gatewayIds: {},
     measurements: [],
     handoffs: [],
     cursor: 0,
@@ -93,7 +94,8 @@ function world(setup: Setup, interfaceUrl: string) {
         if (asset) trace({ source: "core", key, contact: asset.contact.status });
       }
       if (message.report) trace(message.report);
-    } else trace(message.trace);
+    } else if ("gatewayId" in message) frame.gatewayIds[message.gateway] = message.gatewayId;
+    else if (message.run === frame.run) trace(message.trace);
   }
   return { frame, trace, update };
 }
@@ -157,7 +159,7 @@ export async function open(setup: Setup, mapFetch: MapFetch = fetch) {
       )
         throw Error("Unknown link");
     }
-    await field.act({ id, action });
+    await field.act({ id, run: frame.run, action });
     const connectedOperators = frame.setup.people;
     frame.setup = { ...next, people: connectedOperators };
     if (action.kind === "cut" || action.kind === "restore") {

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { button, visible } from "../../test/integration/parity.js";
 import { attach } from "../client.ts";
-import { clear } from "../model.ts";
+import { clear, twoRovers } from "../model.ts";
 import { screens } from "./screens.mjs";
 
 const scout = { kind: "field", rover: "scout" };
@@ -101,6 +101,13 @@ test("Losing the Playground feed clears live indicators and disables controls", 
 test("Follow shows a Gateway's own events before it has Assets", async (t) => {
   const { desk, click, choose, current } = await screens(t);
   await script(desk, current, { kind: "addGateway", gateway: { key: "ridge", name: "Ridge" } });
+  const ridge = desk.locator("#tree .node").filter({ hasText: "Ridge" });
+  await script(desk, current, { kind: "addRover", rover: {
+    ...twoRovers.rovers[1], key: "ridge", name: "Surveyor", staged: true,
+  } });
+  await visible(desk.locator("#events"), "Stage Surveyor");
+  await desk.getByRole("button", { name: "Atlas Core" }).click();
+  await desk.locator("#gateways .row").filter({ hasText: "Ridge" }).getByText(/In contact/).waitFor();
   await choose("Ridge");
   await click("Cut");
   const events = desk.locator("#events");
@@ -109,5 +116,6 @@ test("Follow shows a Gateway's own events before it has Assets", async (t) => {
   const activity = await events.innerText();
   assert.match(activity, /Add Ridge/);
   assert.match(activity, /Cut Ridge DataLink/);
-  assert.doesNotMatch(activity, /Scout|Mule/);
+  assert.doesNotMatch(activity, /Scout|Mule|Surveyor/);
+  await visible(ridge, "No contact");
 });
