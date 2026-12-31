@@ -200,7 +200,9 @@ function track(assets: Asset[]) {
     const current = sample(position);
     // A repeated running report can be newer than a correction to a Position already measured during this Task.
     const { running } = asset;
-    if (running && (last?.duringTask === running.taskId || Date.parse(running.eventTime) <= time)) current.duringTask = running.taskId;
+    if (running && (Date.parse(running.eventTime) <= time || (correction && last.duringTask === running.taskId))) {
+      current.duringTask = running.taskId;
+    }
     useMotion.setState({ [asset.id]: { last: current, previous } });
     extend(asset.id, position);
   }
