@@ -91,7 +91,7 @@ If the artifact exists, lead with the failure, its impact and a link to the run.
 
 ## Migration and proof
 
-1. Extract the package and run the [Playground tests](../../packages/atlas-simulation/test/README.md). Include the new folders in the repository's import checks. Verify the standalone bundle with the [Gateway exercise and routed check](../../gateway/README.md#repeat-the-route-and-send-work).
+1. Extract the package and run the [Playground tests](../../playground/test/README.md). Include the new folders in the repository's import checks. Verify the standalone bundle with the [Gateway exercise and routed check](../../gateway/README.md#repeat-the-route-and-send-work).
 2. Run the first scenario. In separate test runs, omit a Position, deliver work to the wrong Asset and hide the failure reason. Each must fail the corresponding check and show where the discrepancy arose.
 3. Move the lab onto the shared launcher. Preserve sign-in, restarts, browser controls, scripted late reports and [wire and history comparisons](../../test/integration/parity.js). Map every [existing assertion](../../test/integration/README.md) on the target branch to its replacement. Run both suites together before removing the old lab and fake Assets.
 4. Keep the [five existing CI check names](../../.github/workflows/checks.yml) during migration. Enable network namespaces for the new jobs. Coordinate required checks before retiring any name. Keep component tests independent.

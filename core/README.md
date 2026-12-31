@@ -15,7 +15,7 @@ Start with the [principles](docs/principles.md) and [build plan](docs/build.md).
 | Sessions, operator actions and hosting | [Interface and Core](docs/interface.md) |
 | Background work and Plugin Jobs | [Plugins](docs/plugins.md) |
 
-The [Gateway](../gateway/README.md) and [Interface](../interface/README.md) each have their own blueprint. The [Simulator requirements](../simulator/docs/simulator.md) describe the planned integration suite.
+The [Gateway](../gateway/README.md) and [Interface](../interface/README.md) each have their own blueprint. [Simulator](../simulator/README.md) tests those systems together.
 
 ## Install and recover Core
 

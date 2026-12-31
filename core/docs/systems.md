@@ -51,7 +51,7 @@ Device-specific adapters belong in Asset software and are outside this build. Pe
 
 [Plugins](plugins.md) can supply Observations and accept Plugin Jobs. A replaceable fusion module inside Core will turn Observations into [Tracks](core.md#tracks).
 
-[Simulator and Playground](../../simulator/docs/simulator.md#shared-simulation) will share simulated Assets and network conditions. Simulated Assets use the same Fieldlinks and Gateways as physical Assets. Simulator will drive the Interface or use the Atlas client library directly.
+[Simulator and Playground](../../simulator/docs/simulator.md#shared-simulation) share simulated Assets, network conditions and field launch. Simulated Assets use the same Fieldlinks and Gateways as physical Assets. Simulator drives the built Interface or uses the Atlas client library directly.
 
 ## Command-line tools
 

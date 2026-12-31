@@ -1,5 +1,46 @@
 # Atlas Simulator
 
-Simulator is the planned integration test suite for Atlas. It will run fixed and randomized scenarios in real time to catch correctness and reliability failures. Use [Playground](../playground/README.md) for interactive exploration.
+Run Atlas against the built Interface, Core, Gateway and the IP Fieldlink in real time. Simulator and [Playground](../playground/README.md) share the [device driver](../packages/atlas-simulation/asset.ts), [launcher and network controls](../packages/atlas-simulation/field.ts). Standalone [Scout](../gateway/README.md#prepare-a-rover) ships in the Gateway build.
 
-[Simulator requirements](docs/simulator.md) · [Architecture proposal](docs/architecture.md) · [Current integration tests](../test/integration/README.md) · [Atlas repository layout](../core/docs/systems.md#repository-layout)
+## Run locally
+
+Use Linux with Node 26, Chrome, OpenSSL and iproute2. The runner uses unprivileged user and network namespaces. From the repository root, install and build once per checkout.
+
+```sh
+npm ci --prefix protocol && npm ci && npm ci --prefix interface
+npm run build:integration
+npm run simulator:fixed
+npm run simulator -- --seconds 300
+npm run simulator -- --endurance --seconds 3600
+```
+
+Run one [fixed scenario](../test/integration/README.md#scenarios) or reproduce the choices for one random case.
+
+```sh
+bash .agents/skills/verify-atlas/run.sh test/integration/recovery.test.js '^Scout moves'
+npm run simulator -- --seed 2
+```
+
+Each fixed case starts a fresh field. Each random case varies the target Asset, operator, command, outcome, reports and link conditions. Endurance keeps one Run active and repeats outages. The budget starts after the build and reserves time to recover, collect evidence and stop the field.
+
+## Investigate a failure
+
+Each attempt prints its own directory under `simulator/dist` or `ATLAS_EVIDENCE`. For CI, unpack the evidence artifact into `evidence/` at the repository root. Read `result.json` for the revision, expected and actual result and replay command. Build that revision and run the printed command.
+
+```sh
+npm run simulator -- --replay evidence/attempt-EXAMPLE/plan.json
+```
+
+A fixed plan selects the same test by name. Random and endurance plans save each choice before dispatch and resolve the operator, Asset and Task IDs again on the new Run. Timing can differ. Replays always write a new attempt.
+
+- `timeline.jsonl` keeps capture order and source timestamps for controls, operator messages, Asset state, wire traffic, Gateway logs, Core diagnostics, observations and checks. Match work by Run, Asset and Task. Use report IDs to follow delivery.
+- `core.json` contains Core's diagnostics. Browser runs include a screenshot of each open page. The Scout recovery case also saves the lost-contact view.
+- Healthy delivery times are measurements. No performance threshold has been set.
+
+## Automation
+
+[PR checks](../.github/workflows/checks.yml) keep the five fixed job names. Randomized testing and outstanding plan replay run in parallel with them. Make **Simulator revision** required in the repository rules. It reads all job attempts for the revision independently of artifact uploads. A retry cannot clear a failure. New commits collect distinct failed plans from previous revisions of the PR and successful replays clear them.
+
+[Overnight](../.github/workflows/overnight.yml) schedules two one-hour jobs at 5 a.m. America/New_York on main. With `unzip` and read access to Actions through the GitHub CLI, run `node simulator/ci/handoff.js --request` for the latest completed night's report. Automatic lookup follows [the agent instructions](../AGENTS.md#overnight-simulator).
+
+[Requirements](docs/simulator.md) · [Architecture](docs/architecture.md)
