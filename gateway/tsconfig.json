@@ -9,5 +9,5 @@
     "declaration": true,
     "noEmitOnError": true
   },
-  "include": ["cli", "src", "sdk", "fieldlinks", "rover"]
+  "include": ["cli", "src", "sdk", "fieldlinks"]
 }

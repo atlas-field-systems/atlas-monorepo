@@ -6,7 +6,7 @@ import { field, issue, launch } from "./fixture.js";
 
 test("A rover started first keeps looking until its Gateway starts", async t => {
   const { file, startGateway } = await field(t, { start: false });
-  const rover = launch(t, "--import", "./test/drive.js", "dist/rover/index.js", "--file", file);
+  const rover = launch(t, "--import", "./test/drive.js", "dist/atlas-rover.mjs", "--file", file);
   await rover.wait("looking");
   await startGateway();
   rover.child.stdin.write("step");
@@ -19,7 +19,7 @@ test("A rover skips South and joins North when both answer", async t => {
   issue(south, join(dir, "south-rover"), "rover-1");
   await startGateway("South", south);
   const east = await desk("east");
-  const rover = launch(t, "--import", "./test/drive.js", "dist/rover/index.js", "--file", file);
+  const rover = launch(t, "--import", "./test/drive.js", "dist/atlas-rover.mjs", "--file", file);
   assert.match((await rover.wait("refused")).reason, /verify Gateway/);
   assert.deepEqual(east.picture().assets, []);
   await startGateway();
@@ -33,12 +33,12 @@ test("A Gateway can start before its first rover file is made", async t => {
   const { dir, file, startGateway } = await field(t, { start: false });
   const trust = join(dir, "empty");
   const gateway = await startGateway("Empty", trust);
-  const stranger = launch(t, "dist/rover/index.js", "--file", file);
+  const stranger = launch(t, "dist/atlas-rover.mjs", "--file", file);
   await stranger.wait("refused");
   await gateway.wait("refused");
   const first = join(dir, "first");
   issue(trust, first, "first");
-  const rover = launch(t, "dist/rover/index.js", "--file", first);
+  const rover = launch(t, "dist/atlas-rover.mjs", "--file", first);
   assert.equal((await rover.wait("assigned")).assetId, "A1");
 });
 

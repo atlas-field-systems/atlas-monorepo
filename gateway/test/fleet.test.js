@@ -57,7 +57,7 @@ test("Twenty independent trails survive a drop, a refused declaration and a kill
   });
   const rovers = await Promise.all(files.map(async (file, i) => {
     const name = "Scout " + i;
-    const rover = launch(t, "--import", "./test/wire.js", "--import", "./test/drive.js", "dist/rover/index.js", "--file", file, "--name", name);
+    const rover = launch(t, "--import", "./test/wire.js", "--import", "./test/drive.js", "dist/atlas-rover.mjs", "--file", file, "--name", name);
     const { assetId } = await rover.wait("assigned");
     const asset = await untilAsset(east, assetId, a => a.reports.length);
     assert.equal(asset.name, name);

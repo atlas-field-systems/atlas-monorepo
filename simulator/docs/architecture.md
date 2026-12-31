@@ -2,7 +2,7 @@
 
 **Share the simulated Assets, network controls and process launcher.** Playground keeps its interactive session. Simulator runs tests and explains failures. Scout can run alone. The [requirements](simulator.md) define what each must support.
 
-Driving Playground through its existing client would save startup work. But a slow reader can skip frames, and the [session](../../packages/atlas-simulation/session.ts) keeps only the last 100 events. An intermediate error could disappear before a check sees it. Both tools should consume events directly from the same field processes.
+Driving Playground through its existing client would save startup work. But a slow reader can skip frames, and the [session](../../playground/session.ts) keeps only the last 100 events. An intermediate error could disappear before a check sees it. Both tools should consume events directly from the same field processes.
 
 ## Who owns what
 

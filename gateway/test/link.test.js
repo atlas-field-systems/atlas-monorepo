@@ -12,11 +12,11 @@ for (const direction of process.env.ATLAS_EVIDENCE ? ["up"] : ["up", "down"]) {
     const second = join(dir, "second");
     issue(trust, second, "rover-2");
     const scout = launch(t, "--import", "./test/drive.js", "--import", "./test/relay.js",
-      "--import", "./test/wire.js", "dist/rover/index.js", "--file", file);
+      "--import", "./test/wire.js", "dist/atlas-rover.mjs", "--file", file);
     await scout.wait("assigned");
     const asset = matches => untilAsset(east, "A1", matches);
     await asset(a => a.reports.length);
-    const robin = launch(t, "--import", "./test/drive.js", "dist/rover/index.js", "--file", second);
+    const robin = launch(t, "--import", "./test/drive.js", "dist/atlas-rover.mjs", "--file", second);
     await untilAsset(east, "A2", a => a.reports.length);
     const peer = [];
     east.watchAsset("A2", a => peer.push(a));
@@ -76,7 +76,7 @@ test("A TCP reset leaves Scout driving and reconnecting with its original ID", a
   const { desk, file } = await field(t);
   const east = await desk("east");
   const rover = launch(t, "--import", "./test/drive.js", "--import", "./test/relay.js",
-    "--import", "./test/wire.js", "dist/rover/index.js", "--file", file);
+    "--import", "./test/wire.js", "dist/atlas-rover.mjs", "--file", file);
   const { assetId } = await rover.wait("assigned");
   await rover.wait(r => r.frame?.received === 2);
   rover.child.stdin.write("reset");

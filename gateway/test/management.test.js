@@ -109,7 +109,7 @@ test("IP uses the new file chunk size only after restarting, with both Assets ba
   issue(f.trust, second, "second");
   const sensor = launch(t, "--import", "./test/wire.js", "test/sensor.js", second, data);
   await sensor.wait("work");
-  const rover = launch(t, "dist/rover/index.js", "--file", f.file);
+  const rover = launch(t, "dist/atlas-rover.mjs", "--file", f.file);
   await rover.wait("queue");
   const send = async name => {
     sensor.child.stdin.write(JSON.stringify({ reportId: name, upload: { name } }) + "\n");

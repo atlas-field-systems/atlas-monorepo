@@ -12,7 +12,7 @@ export async function work(t) {
   const rovers = [];
   async function start() {
     const rover = launch(t, "--import", "./test/wire.js", "--import", "./test/drive.js",
-      "dist/rover/index.js", "--file", file);
+      "dist/atlas-rover.mjs", "--file", file);
     rovers.push(rover);
     assert.equal((await rover.wait("assigned")).assetId, "A1");
     await untilAsset(east, "A1", a => a.reports.some(r => r.report === "position"));

@@ -2,7 +2,7 @@ import type { Declaration, AssetEnd } from "@atlas-field-systems/gateway/sdk";
 import { isReport, type Availability, type Observation, type Position } from "@atlas-field-systems/protocol";
 import type { AtRover, Rover } from "../model.ts";
 
-export type RoverStart = Rover & { position?: Position };
+export type RoverStart = Rover & { position?: Position; patrol?: "once" };
 
 export function flightState(rover: RoverStart, position = rover.position ?? rover.route[0], ground = rover.route[0].altitude) {
   if (rover.type !== "quadcopter") return;
@@ -30,7 +30,7 @@ export function declaration(rover: RoverStart): Declaration {
     name,
     description: {
       type,
-      reports: ["position", "setting", "battery"],
+      reports: rover.patrol === "once" ? ["position", "setting"] : ["position", "setting", "battery"],
       commands: aircraft ? ["move-to", "return-home", "takeoff", "land"] : ["move-to", "return-home"],
       settings: ["pause"],
       limits: aircraft ? { maxAltitude: route[0].altitude! + 150 } : {},
