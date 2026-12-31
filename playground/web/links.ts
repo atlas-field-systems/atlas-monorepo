@@ -32,54 +32,51 @@ export function linkEditor(act: (action: Action) => Promise<boolean>) {
   const preset = form.querySelector<HTMLSelectElement>("#preset")!;
   const advanced = form.querySelector<HTMLDetailsElement>("#advanced")!;
   const conditions = form.querySelector("#conditions")!;
-  const inputs = { up: new Map<keyof Conditions, HTMLInputElement>(), down: new Map<keyof Conditions, HTMLInputElement>() };
+  const inputs: { direction: "up" | "down"; key: keyof Conditions; input: HTMLInputElement }[] = [];
+  const dirty = new Set<HTMLInputElement | HTMLSelectElement>();
   let link: Link;
-  let dirty = false;
   let run: string;
 
   for (const [key, label] of fields) {
     conditions.append(element("span", label));
-    for (const d of directions) {
+    for (const direction of directions) {
       const input = element("input");
       input.type = "number";
       input.min = "0";
-      if (key === "lossPercent") {
-        input.step = "any";
-        input.max = "100";
-      }
+      input.step = "any";
+      if (key === "lossPercent") input.max = "100";
       input.required = true;
-      input.setAttribute("aria-label", (d === "up" ? "Up " : "Down ") + label);
+      input.setAttribute("aria-label", (direction === "up" ? "Up " : "Down ") + label);
       input.oninput = () => {
-        dirty = true;
+        dirty.add(input);
         preset.value = "Custom";
       };
-      inputs[d].set(key, input);
+      inputs.push({ direction, key, input });
       conditions.append(input);
     }
   }
 
-  function fill(values: Pick<Profile, "up" | "down">) {
-    for (const d of directions) {
-      for (const [key, input] of inputs[d]) input.value = String(values[d][key]);
-    }
-  }
-
   preset.onchange = () => {
-    dirty = true;
+    dirty.add(preset);
     if (preset.value === "Custom") advanced.open = true;
     else {
       const values = preset.value === "Slow" ? slow : clear;
-      fill({ up: values, down: values });
+      for (const { key, input } of inputs) {
+        input.value = String(values[key]);
+        dirty.add(input);
+      }
     }
   };
 
   form.onsubmit = async event => {
     event.preventDefault();
     const profile = { link, up: { ...clear }, down: { ...clear } };
-    for (const d of directions) {
-      for (const [key, input] of inputs[d]) profile[d][key] = input.valueAsNumber;
+    for (const { direction, key, input } of inputs) profile[direction][key] = input.valueAsNumber;
+    const submitted = Array.from(dirty, control => ({ control, value: control.value }));
+    if (!await act({ kind: "profile", profile }) || link !== profile.link) return;
+    for (const { control, value } of submitted) {
+      if (control.value === value) dirty.delete(control);
     }
-    if (await act({ kind: "profile", profile })) dirty = false;
   };
 
   return (frame: Frame, target: Link, up: string, down: string) => {
@@ -88,12 +85,12 @@ export function linkEditor(act: (action: Action) => Promise<boolean>) {
     if (run !== frame.run || !sameLink(link, target)) {
       run = frame.run;
       link = target;
-      dirty = false;
+      dirty.clear();
       advanced.open = false;
     }
-    if (!dirty && !form.contains(document.activeElement)) {
-      preset.value = presetLabel;
-      fill(profile);
+    if (!dirty.size) preset.value = presetLabel;
+    for (const { direction, key, input } of inputs) {
+      if (!dirty.has(input)) input.value = String(profile[direction][key]);
     }
     const lost = cut(frame, link);
     const toggle = document.querySelector<HTMLButtonElement>("#cut")!;
