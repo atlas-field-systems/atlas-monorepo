@@ -1,11 +1,45 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { setDefaultCACertificates } from "node:tls";
 import { connect } from "@atlas-field-systems/client";
 import { attach } from "../client.ts";
 import { serve } from "../control.ts";
 import { clear, empty, twoRovers, type Action, type Frame, type Link } from "../model.ts";
+import { open } from "../session.ts";
+
+test("Disconnect keeps a delayed discovery reply from registering Mule until Connect", async t => {
+  const rover = "mule";
+  const link: Link = { kind: "field", rover };
+  const delayMs = 1500;
+  const session = await open({
+    ...twoRovers,
+    rovers: [{ ...twoRovers.rovers[1], staged: true }],
+    profiles: [{ link, up: clear, down: { ...clear, delayMs } }],
+  });
+  t.after(() => session.close());
+  let frame!: Frame;
+  session.subscribe(next => { frame = next; });
+  const wait = (check: () => void) => t.waitFor(check, { timeout: 5000 });
+  const act = async (action: Action) => {
+    const receipt = await session.act("Test", frame.run, action);
+    assert.ok(receipt.applied, JSON.stringify(receipt));
+  };
+  await wait(() => assert.equal(frame.core.picture.gateways.length, 1));
+  await act({ kind: "connect", rover });
+  await wait(() => assert.ok(frame.measurements.some(
+    m => m.link.kind === "field" && m.up.bytesPerSecond > 0 && m.down.bytesPerSecond === 0,
+  )));
+  assert.equal(frame.rovers[0].assignment, undefined);
+  await act({ kind: "disconnect", rover });
+  await act({ kind: "profile", profile: { link, up: clear, down: clear } });
+  await sleep(delayMs + 1000);
+  assert.equal(frame.rovers[0].enabled, false);
+  assert.equal(frame.core.picture.assets.length, 0);
+  await act({ kind: "connect", rover });
+  await wait(() => assert.equal(frame.core.picture.assets[0]?.contact.status, "yes"));
+});
 
 test("an agent compares both cuts against the public Atlas API and replaces the Run", async (t) => {
   const app = await serve();
@@ -180,6 +214,8 @@ test("an agent compares both cuts against the public Atlas API and replaces the 
   await wait(() => assert.equal(atCore(rover).id, "A2"));
   await act({ kind: "disconnect", rover });
   await wait(() => assert.equal(atCore(rover).contact.status, "no"));
+  const buffered = await move(-81.3);
   await act({ kind: "connect", rover });
   await wait(() => assert.equal(atCore(rover).contact.status, "yes"));
+  await gatewayReceipt(buffered.reportId);
 });

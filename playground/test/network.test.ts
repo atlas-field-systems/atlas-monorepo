@@ -83,6 +83,24 @@ if (!parent) {
     assert.ok(await duration(0) < 200);
   });
 
+  test("A sample counts bytes sent before a cut and packets dropped during it", async t => {
+    const link: Link = { kind: "field", rover: "meter" };
+    const asset = await udp(t, network.rover(link.rover));
+    const gateway = await udp(t, local);
+    const payload = Buffer.alloc(1000);
+    asset.send(payload, gateway.address().port, local);
+    await once(gateway, "message");
+    network.cut(link, true);
+    await new Promise<void>(resolve => asset.send(payload, gateway.address().port, local, () => resolve()));
+
+    const { up, down, intervalMs } = network.sample().at(-1)!;
+    // Loopback adds 14 bytes of framing, 20 for IPv4 and 8 for UDP.
+    assert.equal(up.bytesPerSecond, Math.round((payload.length + 42) * 1000 / intervalMs));
+    assert.equal(up.dropped, 1);
+    assert.deepEqual(down, { bytesPerSecond: 0, dropped: 0 });
+    assert.deepEqual(network.sample().at(-1)!.up, { bytesPerSecond: 0, dropped: 0 });
+  });
+
   test("Bidirectional loss and jitter match independent packet samples", async t => {
     const link: Link = { kind: "field", rover: "probe" };
     const address = network.rover(link.rover);
