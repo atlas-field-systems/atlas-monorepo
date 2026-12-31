@@ -47,6 +47,16 @@ jobs:
               npm run build
               npm --prefix interface run build
               npm --prefix interface test
+          - name: Playground controls and recovery in Chrome
+            project: interface
+            namespaces: true
+            run: |
+              npm ci --prefix playground
+              npm run build
+              npm --prefix gateway run build
+              npm --prefix interface run build
+              npm --prefix playground run check
+              npm --prefix playground test
           # Each part gets its own machine, because drawing the map takes all of one.
           - name: Fake Assets through all three programs, 1 of 5
             project: interface
@@ -106,7 +116,7 @@ jobs:
         run: npm ci
       - if: matrix.project == 'interface'
         run: npm ci --prefix interface
-      - name: Allow the Gateway tests to create isolated networks
+      - name: Allow tests to create isolated networks
         if: matrix.namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - if: matrix.docker
