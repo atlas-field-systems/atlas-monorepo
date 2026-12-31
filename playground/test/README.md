@@ -38,6 +38,7 @@ Set `ATLAS_EVIDENCE` to a directory to keep screenshots. The [Playground CI job]
 
 - [Live API](live.test.ts) checks the exact offline fixes, Gateway receipt timing, stale actions and registration order.
 - [Network](network.test.ts) checks bandwidth limits and compares packet loss and jitter with configured values on private loopback. For each Fieldlink direction, 1,200 UDP packets test loss against a five-standard-deviation binomial bound, exact drop counters, median delay and the middle 80% of delays. For the shared DataLink, two TCP streams test the aggregate rate and 100 messages each way check delay and jitter. Chrome checks visible settings, traffic, complete loss and recovery.
-- [Rover](rover.test.ts) and [setup](setup.test.ts) cover movement, transitions and validation. The [Atlas integration suite](../../test/integration/README.md) independently exercises the Interface with its own fixtures, including missing terrain and Core restarts.
+- [Rover](rover.test.ts) checks flight status after failure and cancellation, takeoff altitude, and Moves across the date line. [Staged movement](staged.test.ts) checks that Mule returns to its saved home after a move before registration.
+- [Setup](setup.test.ts) checks validation. The [Atlas integration suite](../../test/integration/README.md) independently exercises the Interface with its own fixtures, including missing terrain and Core restarts.
 
 When adding a Playground control, add a row and a browser assertion for what the operator sees on the other screen. For work sent from Atlas, check what the rover actually received.

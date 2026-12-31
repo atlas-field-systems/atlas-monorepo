@@ -37,7 +37,7 @@ Scout resumes its patrol after a Task ends. Mule stays where you sent it. A save
 
 ## Flight, sensors and plugins
 
-- **Add → Asset → Quadcopter**. Set the starting altitude to the local ground height above sea level. Use **Take off** in Atlas, choose a destination with **Above ground**, then return and land. The simulator climbs 60 m on takeoff, caps flight at 150 m above the starting altitude and keeps its current altitude on return. Landing uses the starting ground height.
+- **Add → Asset → Quadcopter**. Set the starting altitude to the local ground height above sea level. Use **Take off** in Atlas, choose a destination with **Above ground**, then return and land. Takeoff climbs 60 m by default. A script can specify a target altitude above sea level. The ceiling is 150 m above the starting ground height. The aircraft holds its altitude on return and lands at the starting ground height.
 - **Add → Asset → Sensor**. Set the altitude of the camera above sea level. Report battery, set camera elevation and select **Spot beacon** to send a camera bearing. **Track aircraft** updates the same radar track with the selected confidence. Inspect both in Atlas **Observations**.
 - **People → Connect Patrol**. Select an Asset and request **Return home**. In Atlas **System**, select Patrol and toggle **May command Assets**. Core decides whether each request goes through. **Disconnect Patrol** leaves the Plugin visible as Lost in Atlas.
 
