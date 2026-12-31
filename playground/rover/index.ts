@@ -1,10 +1,10 @@
 import { join } from "@atlas-field-systems/gateway/ip/asset";
-import type { Rover, RoverMessage, RoverRequest } from "../model.ts";
-import { declaration } from "./devices.ts";
+import type { RoverMessage, RoverRequest } from "../model.ts";
+import { declaration, type RoverStart } from "./devices.ts";
 import { createRover } from "./behavior.ts";
 
 const [file, config] = process.argv.slice(2);
-const rover: Rover = JSON.parse(config);
+const rover: RoverStart = JSON.parse(config);
 const send = (message: RoverMessage) => process.send!(message);
 
 process.on("disconnect", () => process.exit());

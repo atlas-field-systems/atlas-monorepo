@@ -11,6 +11,7 @@ import { startCore } from "@atlas-field-systems/core";
 import { connect as observe } from "@atlas-field-systems/client";
 import { Network } from "../network.ts";
 import type { Desk, Gateway, Rover, RoverMessage, RoverRequest, Setup } from "../model.ts";
+import type { RoverStart } from "../rover/devices.ts";
 import type { Command, Message, Request } from "./field.ts";
 
 const [home, data, origin, parentNet] = process.argv.slice(2);
@@ -60,7 +61,7 @@ const people = new Map<string, Desk>();
 const children = new Set<ChildProcess>();
 let patrol: Desk | undefined;
 const joined = new Map<string, string>();
-const rovers = new Map<string, { ip: string; rover: Rover; child?: ChildProcess }>();
+const rovers = new Map<string, { ip: string; rover: RoverStart; child?: ChildProcess }>();
 function supervise(child: ChildProcess, label: string) {
   children.add(child);
   child.once("exit", (code, signal) => {
@@ -193,7 +194,7 @@ async function apply(id: number, action: Command) {
       const { child, rover } = rovers.get(action.rover)!;
       if (!child) {
         if (action.kind === "mode") rover.mode = action.mode;
-        else if (action.kind === "move") rover.route[0] = { ...rover.route[0], ...action.position };
+        else if (action.kind === "move") rover.position = { ...(rover.position ?? rover.route[0]), ...action.position };
         else throw Error("Connect this rover first");
         return;
       }

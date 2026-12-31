@@ -1,8 +1,18 @@
 import type { Declaration, AssetEnd } from "@atlas-field-systems/gateway/sdk";
-import { isReport, type Observation } from "@atlas-field-systems/protocol";
+import { isReport, type Availability, type Observation, type Position } from "@atlas-field-systems/protocol";
 import type { AtRover, Rover } from "../model.ts";
 
-export function declaration({ type = "rover", route, name }: Rover): Declaration {
+export type RoverStart = Rover & { position?: Position };
+
+export function flightState(rover: RoverStart, position = rover.position ?? rover.route[0]) {
+  if (rover.type !== "quadcopter") return;
+  const airborne = position.altitude! > rover.route[0].altitude!;
+  const availableCommands: Availability = airborne ? ["move-to", "return-home", "land"] : ["takeoff"];
+  return { airborne, availableCommands };
+}
+
+export function declaration(rover: RoverStart): Declaration {
+  const { type = "rover", route, name } = rover;
   if (type === "sensor")
     return {
       name,
@@ -15,7 +25,7 @@ export function declaration({ type = "rover", route, name }: Rover): Declaration
       },
       availableCommands: [],
     };
-  const aircraft = type === "quadcopter";
+  const aircraft = flightState(rover);
   return {
     name,
     description: {
@@ -25,7 +35,7 @@ export function declaration({ type = "rover", route, name }: Rover): Declaration
       settings: ["pause"],
       limits: aircraft ? { maxAltitude: route[0].altitude! + 150 } : {},
     },
-    availableCommands: aircraft ? ["takeoff"] : ["move-to", "return-home"],
+    availableCommands: aircraft?.availableCommands ?? ["move-to", "return-home"],
   };
 }
 
