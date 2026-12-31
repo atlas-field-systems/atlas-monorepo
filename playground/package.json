@@ -8,6 +8,7 @@
     "test": "node --test --test-timeout=90000 test/*.test.ts"
   },
   "dependencies": {
-    "@atlas-field-systems/gateway": "file:../gateway"
+    "@atlas-field-systems/gateway": "file:../gateway",
+    "zod": "^4.6.7"
   }
 }
