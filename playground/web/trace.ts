@@ -1,11 +1,11 @@
 import type { Action, Frame, Link, Rover } from "../model.ts";
-import { coords, element, time } from "./network.ts";
+import { coords, element, taskName, time } from "./network.ts";
 
 export function trace(frame: Frame, focus: Rover[] | undefined, reports: boolean) {
   const rows = document.createDocumentFragment();
   const rover = (key: string) => frame.setup.rovers.find(r => r.key === key)?.name ?? key;
   const gateway = (key: string) => frame.setup.gateways.find(g => g.key === key)?.name ?? key;
-  const link = (l: Link) => l.kind === "field" ? rover(l.rover) + " Fieldlink" : gateway(l.gateway) + " uplink";
+  const link = (l: Link) => l.kind === "field" ? rover(l.rover) + " Fieldlink" : gateway(l.gateway) + " DataLink";
   const selected = (key: string) => !focus || focus.some(r => r.key === key || r.via === key);
   const assignments = frame.rovers.filter(r => selected(r.key)).map(r => r.assignment?.assetId);
   const senders = new Map<string, string>();
@@ -13,21 +13,31 @@ export function trace(frame: Frame, focus: Rover[] | undefined, reports: boolean
     if (item.source === "rover") senders.set(item.reportId, item.key);
   }
 
+  const tasks = frame.core.picture.tasks ?? [];
+  function task(id: string) {
+    return taskName(id, tasks.find(t => t.id === id)?.action.command);
+  }
+
   function describe(a: Action) {
     switch (a.kind) {
+      case "patrol": return a.connected ? "Connect Patrol" : "Disconnect Patrol";
+      case "recall": return "Patrol requested Return home for " + rover(a.rover);
+      case "battery": return rover(a.rover) + " battery " + a.percentage + "%";
+      case "tilt": return rover(a.rover) + " camera elevation " + a.elevation + "°";
+      case "observe": return rover(a.rover) + " " + a.sensor + " sighting · " + Math.round(a.confidence * 100) + "%";
       case "load": return "Load setup";
-      case "join": return "Join · " + a.name;
-      case "leave": return "Leave · " + a.name;
+      case "join": return "Connect " + a.name;
+      case "leave": return "Disconnect " + a.name;
       case "addRover": return (a.rover.staged ? "Stage " : "Add ") + a.rover.name;
       case "addGateway": return "Add " + a.gateway.name;
-      case "profile": return link(a.profile.link) + " · Apply profile";
-      case "cut": case "restore": return link(a.link) + " · " + (a.kind === "cut" ? "Cut" : "Restore");
-      case "move": return rover(a.rover) + " · Move to " + coords(a.position);
-      case "mode": return rover(a.rover) + " · Task responses " + a.mode;
-      case "confirm": return rover(a.rover) + " · Confirm queue " + a.order.join(", ");
-      case "connect": case "disconnect": return rover(a.rover) + " · " + (a.kind === "connect" ? "Connect" : "Disconnect");
-      case "start": case "finish": return rover(a.rover) + (a.kind === "start" ? " · Start " : " · Finish ") + a.task;
-      case "fail": return rover(a.rover) + " · Fail " + a.task + " · " + a.reason;
+      case "profile": return "Apply profile to " + link(a.profile.link);
+      case "cut": case "restore": return (a.kind === "cut" ? "Cut " : "Restore ") + link(a.link);
+      case "move": return "Move " + rover(a.rover) + " to " + coords(a.position);
+      case "mode": return "Set " + rover(a.rover) + " task responses to " + a.mode;
+      case "confirm": return "Confirm " + rover(a.rover) + " queue · " + a.order.join(", ");
+      case "connect": case "disconnect": return (a.kind === "connect" ? "Connect " : "Disconnect ") + rover(a.rover);
+      case "start": case "finish": return (a.kind === "start" ? "Start " : "Finish ") + task(a.task) + " on " + rover(a.rover);
+      case "fail": return "Fail " + task(a.task) + " on " + rover(a.rover) + ". " + a.reason;
     }
   }
 
@@ -55,16 +65,24 @@ export function trace(frame: Frame, focus: Rover[] | undefined, reports: boolean
       }
       case "core": {
         if ("task" in item) {
-          const task = frame.core.picture.tasks?.find(t => t.id === item.task);
-          if (!focus || (task && assignments.includes(task.assetId))) row("Core", item.task + " · " + item.state, item.state === "failed");
-        } else if (selected(item.key)) row("Core", rover(item.key) + " · " + ({ yes:"In contact", no:"Lost contact", unknown:"Contact unknown" })[item.contact], item.contact === "no");
+          const work = tasks.find(t => t.id === item.task);
+          if (!focus || (work && assignments.includes(work.assetId))) {
+            row("Core", task(item.task) + " " + item.state, item.state === "failed");
+          }
+        } else if (selected(item.key)) {
+          const contact = { yes: "in contact", no: "lost contact", unknown: "contact unknown" };
+          row("Core", rover(item.key) + " " + contact[item.contact], item.contact === "no");
+        }
         break;
       }
       case "rover": {
         if (!selected(item.key)) break;
         const update = item.update;
-        if (update) row(rover(item.key), [update.taskId, update.state, update.reason, reports && item.reportId].filter(Boolean).join(" · "), update.state === "failed");
-        else if (reports) row(rover(item.key), (item.position ? coords(item.position) : "Reported") + " · " + item.reportId);
+        if (update) {
+          const verb = { running: "Started", done: "Finished", failed: "Failed", cancelled: "Cancelled" };
+          const message = verb[update.state] + " " + task(update.taskId) + (update.reason ? ". " + update.reason : "");
+          row(rover(item.key), message + (reports ? " · " + item.reportId : ""), update.state === "failed");
+        } else if (reports) row(rover(item.key), (item.position ? coords(item.position) : "Reported") + " · " + item.reportId);
         break;
       }
       case "gateway": {

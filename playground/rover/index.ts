@@ -1,5 +1,6 @@
 import { join } from "@atlas-field-systems/gateway/ip/asset";
 import type { Rover, RoverMessage, RoverRequest } from "../model.ts";
+import { declaration } from "./devices.ts";
 import { createRover } from "./behavior.ts";
 
 const [file, config] = process.argv.slice(2);
@@ -7,19 +8,9 @@ const rover: Rover = JSON.parse(config);
 const send = (message: RoverMessage) => process.send!(message);
 
 process.on("disconnect", () => process.exit());
-const link = await join(file, {
-  name: rover.name,
-  description: {
-    type: "rover",
-    reports: ["position", "setting"],
-    commands: ["move-to", "return-home"],
-    settings: ["pause"],
-    limits: {},
-  },
-  availableCommands: ["move-to", "return-home"],
-}, assignment => driver.reassign(assignment));
+const link = await join(file, declaration(rover), assignment => driver.reassign(assignment));
 
-const driver = createRover(rover, link.assignment, (state, report) => {
+const driver = createRover(rover, link, (state, report) => {
   if (!report) return send({ state });
   link.report(report);
   send({

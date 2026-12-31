@@ -17,21 +17,35 @@ Each launch starts a private open Run. All operators have Admin access. Only loc
 
 ## First five minutes
 
-1. Start with **Two rovers**. Select Scout and set Task responses to **Manual**. Scout and Mule keep moving through North.
+Select a rover or a link in **Network** to open its controls on the left. **Find** (Ctrl+K) searches rovers, Gateways and links. Drag the sidebar edge to resize it.
+
+1. Start with **Two rovers**. Select Scout and set Task responses to **Manual**. Scout patrols between Tasks. Mule holds its position until commanded. Both report through North.
 2. Send **Return home** in Atlas Interface. Wait for Scout to receive the Task in Playground. Confirm the queue and start the Task.
-3. Cut Scout's Fieldlink. Wait for **Lost** in Interface. Move Scout, then fail the Task with the reason "Wheel stuck". Core still shows a running Task. Mule's trail keeps growing.
+3. Cut Scout's Fieldlink. Wait for **Lost** in Interface. Move Scout, then fail the Task with the reason "Wheel stuck". Core still shows a running Task. Mule stays in contact.
 4. Restore the link. The failure reaches Core, the queue empties and the missing fixes enter the trail.
 5. Repeat with North's DataLink cut instead. Both trails stall. On recovery, North reports when it received the failure during the outage.
 
 **Cut** silently drops traffic in both directions. **Disconnect** closes the rover's connection and suspends discovery. **Restore** removes the cut and keeps the configured limits. Upstream runs toward Core. The DataLink shares its limits across the Gateway's rovers. A Fieldlink profile applies to one rover. Rates show bytes per second. Drops count packets over the displayed sample interval.
 
-Gateway receipt times come from its normal log after Core responds. The live trace keeps the latest 100 entries. A missing receipt does not tell you how many reports are waiting.
+Gateway receipt times come from its normal log after Core responds. **Activity** keeps the latest 100 entries from the current Run. A missing receipt does not tell you how many reports are waiting.
+
+## Movement and Tasks
+
+In **Two rovers**, try a map Move with Mule. **Auto** confirms, starts and finishes the Task. **Manual** waits for **Confirm queue** and **Start**, then drives to the same destination. The Task stays running at the destination until you select **Finish** or **Fail**. Pause stops movement in both modes.
+
+Scout resumes its patrol after a Task ends. Mule stays where you sent it. A saved setup uses its own routes. Use a single starting point for any Asset that should hold position between Tasks.
+
+## Flight, sensors and plugins
+
+- **Add → Asset → Quadcopter**. Set the starting altitude to the local ground height above sea level. Use **Take off** in Atlas, choose a destination with **Above ground**, then return and land. The simulator climbs 60 m on takeoff, caps flight at 150 m above the starting altitude and keeps its current altitude on return. Landing uses the starting ground height.
+- **Add → Asset → Sensor**. Set the altitude of the camera above sea level. Report battery, set camera elevation and select **Spot beacon** to send a camera bearing. **Track aircraft** updates the same radar track with the selected confidence. Inspect both in Atlas **Observations**.
+- **People → Connect Patrol**. Select an Asset and request **Return home**. In Atlas **System**, select Patrol and toggle **May command Assets**. Core decides whether each request goes through. **Disconnect Patrol** leaves the Plugin visible as Lost in Atlas.
 
 ## Make a setup
 
 Start empty with `npm run playground -- --empty`. Add a Gateway and stage a rover. Connect the rover when you want the Gateway to register it. Add people to open separate Interface connections.
 
-Save the setup as JSON. The first point in each route is the starting Position. A one-point route stays still. The file keeps participants, routes, response modes and link profiles. Live movement, temporary cuts, Tasks and credentials stay out of the file.
+Save the setup as JSON. The first point in each route is the starting Position. A one-point route stays still. The file keeps people, Asset types, routes, response modes and link profiles. Connect Patrol separately in each new setup. Live movement, temporary cuts, Tasks and credentials stay out of the file.
 
 Load the file in the browser or start with `npm run playground -- --setup path/to/setup.json`. Loading creates a new Run. Keep using the same Playground window and agent connection. Atlas assigns fresh IDs.
 
@@ -63,6 +77,8 @@ for await (const frame of api.watch()) {
 
 [Action and Frame](model.ts) define the controls and observations. An applied receipt means the simulation acted. Read the Core picture to confirm delivery. To issue an operator Command, connect the [Atlas client](../packages/atlas-client/README.md) to `frame.interfaceUrl` with the printed certificate as `NODE_EXTRA_CA_CERTS`. The [live test](test/live.test.ts) exercises both clients together.
 
+The [action types](model.ts) include `battery`, `tilt`, `observe`, `patrol` and `recall`. The setup key `rovers` includes all Asset types. Omit `type` for a rover, or use `"quadcopter"` or `"sensor"` with one route point including `altitude`. Look for received observations in `frame.core.picture.observations` and Patrol permissions in `frame.patrol`.
+
 ## Check the tool
 
-Run `npm --prefix playground run check` and `npm --prefix playground test`. The browser test needs Google Chrome. The [architecture](architecture.md) explains the process boundaries. The [design experiments](experiments/README.md) and [layout study](review.html) record the original decisions.
+Run `npm --prefix playground run check` and `npm --prefix playground test`. The browser scenarios need Google Chrome. See the [coverage matrix](test/README.md) for what each screen verifies and how to run one scenario. The [architecture](architecture.md) explains the process boundaries. The [design experiments](experiments/README.md) and [layout study](review.html) record the original decisions.

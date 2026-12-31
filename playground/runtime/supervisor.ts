@@ -51,14 +51,15 @@ await once(bridge, "listening");
 const operator = (name: string) => observe(core.url, { kind: "interface", name, deviceId: crypto.randomUUID() });
 const observer = await operator("Playground");
 function publish() {
-  const { assets, gateways, tasks } = observer.picture();
-  send({ run: observer.run, core: { status: observer.status(), picture: { assets, gateways, tasks } } });
+  const { assets, gateways, tasks, observations } = observer.picture();
+  send({ run: observer.run, core: { status: observer.status(), picture: { assets, gateways, tasks, observations } } });
 }
 observer.watchPicture(publish);
 observer.watchStatus(publish);
 const people = new Map<string, Desk>();
 const children = new Set<ChildProcess>();
-const joined = new Set<string>();
+let patrol: Desk | undefined;
+const joined = new Map<string, string>();
 const rovers = new Map<string, { ip: string; rover: Rover; child?: ChildProcess }>();
 function supervise(child: ChildProcess, label: string) {
   children.add(child);
@@ -119,7 +120,7 @@ function startRover(key: string) {
   supervise(child, rover.name);
   child.on("message", (message: RoverMessage) => {
     if ("state" in message) {
-      joined.add(key);
+      if (message.state.assignment) joined.set(key, message.state.assignment.assetId);
       send(message);
     } else response!(message.error);
   });
@@ -142,6 +143,37 @@ async function apply(id: number, action: Command) {
       people.get(action.name)?.close();
       people.delete(action.name);
       return;
+    case "patrol": {
+      if (!action.connected) {
+        patrol?.close();
+        patrol = undefined;
+        send({ patrol: null });
+      } else if (!patrol) {
+        const client = await observe(core.url, { kind: "plugin", name: "Patrol", installationId: "patrol" });
+        patrol = client;
+        client.watchPicture(() => {
+          const id = client.session.id;
+          send({ patrol: { id, allowed: client.mayCommandAssets(id) === true } });
+        });
+        client.watchStatus(status => {
+          if (status === "closed" && client === patrol) {
+            patrol = undefined;
+            send({ patrol: null });
+          }
+        });
+      }
+      return;
+    }
+    case "recall": {
+      if (!patrol) throw Error("Connect Patrol first");
+      const assetId = joined.get(action.rover);
+      if (!assetId) throw Error("Wait for the Asset to register");
+      const reply = await patrol.request({
+        type: "command", requestId: crypto.randomUUID(), assetId, action: { command: "return-home" },
+      });
+      if (reply.type === "refused") throw Error(reply.reason);
+      return;
+    }
     case "profile":
       return network.profile(action.profile);
     case "cut":
@@ -161,7 +193,7 @@ async function apply(id: number, action: Command) {
         return;
       }
       if (!child && action.kind === "move") {
-        rover.route[0] = action.position;
+        rover.route[0] = { ...rover.route[0], ...action.position };
         return;
       }
       if (!child) throw Error("Connect this rover first");
@@ -173,8 +205,10 @@ async function apply(id: number, action: Command) {
     }
   }
 }
-process.on("disconnect", async () => {
+async function stop() {
+  clearInterval(sampling);
   observer.close();
+  patrol?.close();
   for (const person of people.values()) person.close();
   const exited = Array.from(children, (child) => once(child, "exit"));
   for (const child of children) child.kill();
@@ -182,13 +216,16 @@ process.on("disconnect", async () => {
   await Promise.all(exited);
   await core.close();
   process.exit();
-});
+}
 for (const gateway of setup.gateways) await addGateway(gateway);
 for (const rover of setup.rovers) addRover(rover);
 for (const profile of setup.profiles) network.profile(profile);
 for (const name of setup.people) people.set(name, await operator(name));
-setInterval(() => send({ measurements: network.sample() }), 1000);
-process.on("message", async ({ id, action }: Request) => {
+const sampling = setInterval(() => send({ measurements: network.sample() }), 1000);
+process.once("disconnect", stop);
+process.on("message", async (message: Request | "stop") => {
+  if (message === "stop") return stop();
+  const { id, action } = message;
   try {
     await apply(id, action);
     send({ id });

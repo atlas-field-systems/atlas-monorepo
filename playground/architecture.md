@@ -36,12 +36,12 @@ Scout and Mule → IP Fieldlink → North → relay ─────┘
 
 Bind the actor label once at attach. A single `GET /events` sends an initial frame and subsequent frames as server-sent events. Each carries current state and recent trace entries. Use the sequence for presentation order. Preserve source times for measurements. For two rovers, full frames keep browsers and scripts free of merge logic.
 
-`POST /actions` takes the Run and one validated action. Each owner processes its inputs in order. The session dispatches an action and records its result when the owner responds. It never waits for Core to catch up before allowing Restore. Applied means the simulation did it. Observe the independent Core view to check delivery. An agent issuing actual operator Commands connects through the [Atlas client](../packages/atlas-client/README.md). Playground has no second path for operator work.
+`POST /actions` takes the Run and one validated action. Each owner processes its inputs in order. The session dispatches an action and records its result when the owner responds. It never waits for Core to catch up before allowing Restore. Applied means the simulation did it. Observe the independent Core view to check delivery. An agent issuing actual operator Commands connects through the [Atlas client](../packages/atlas-client/README.md). The optional Patrol Plugin opens its own shared client connection. Core checks its command permission on every Return home request.
 
 ## One Task, two ways to drive it
 
 1. Call the IP Asset export’s `join` once per active rover. The rover continuously reads `AssetEnd.work`. This also drives the IP end’s receipt handling and reconnection. Keep the requested order in the latest Work separate from the rover’s confirmed queue.
-2. Process cancellations and pause immediately. Manual mode holds the other Task decisions while patrol and telemetry continue. Automatic mode calls the same rover transitions as manual controls.
+2. Process cancellations and pause immediately. Manual mode waits for confirmation and Start. A running Task takes priority over patrol in both modes. At the destination, Manual holds position until the operator finishes or fails the Task. Automatic mode calls the same rover transitions as manual controls.
 3. Confirm the complete order shown to the caller. Reject a changed order, a different Run or a Task outside the selected rover’s received work. Start only the named Task at the head of the confirmed queue. Finish or fail only the running Task. Keep running work first across reorders.
 4. On failure the rover sends a timestamped update with its reason and the revised queue. Keep its last outcome visible after it leaves the queue. IP and Gateway handle delivery and catch-up.
 
@@ -68,4 +68,4 @@ On replacement or shutdown, close the observer, stop rovers and Gateway, close C
 | Restore either link | Check the failed Task, empty queue, recovered fixes and cleared catch-up through the shared client and built Interface. |
 | Load the same setup with reversed registration order | Scout changes from A1 to A2. The script targets the same setup key and Mule remains independent. |
 
-The [agent test](test/live.test.ts) checks both links, operator presence, stale actions and registration order. The [two-screen test](test/screens.test.mjs) drives Playground and Atlas Interface together. The [network tests](test/network.test.ts) exercise delays, limits and interruptions in a disposable namespace.
+The [device scenarios](test/devices.test.mjs) check flight, observations and Plugin control through the same Gateway and Core. The [agent test](test/live.test.ts) checks both links, operator presence, stale actions and registration order. The [coverage matrix](test/README.md) maps each two-screen scenario to its operator actions and checks. The [network tests](test/network.test.ts) exercise delays, limits and interruptions in a disposable namespace.

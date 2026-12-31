@@ -9,6 +9,7 @@ export type Rover = {
   key: Key;
   name: string;
   via: Key;
+  type?: "rover" | "quadcopter" | "sensor";
   route: [Position, ...Position[]];
   mode: Mode;
   staged: boolean;
@@ -18,6 +19,11 @@ export type Setup = { gateways: Gateway[]; rovers: Rover[]; profiles: Profile[];
 export type Target = { rover: Key; task: TaskId };
 export type Action =
   | { kind: "join" | "leave"; name: string }
+  | { kind: "patrol"; connected: boolean }
+  | { kind: "recall"; rover: Key }
+  | { kind: "battery"; rover: Key; percentage: number }
+  | { kind: "tilt"; rover: Key; elevation: number }
+  | { kind: "observe"; rover: Key; sensor: "camera" | "radar"; confidence: number }
   | { kind: "profile"; profile: Profile }
   | { kind: "load"; setup: Setup }
   | { kind: "addGateway"; gateway: Gateway }
@@ -40,11 +46,15 @@ export type AtRover = {
   assignment?: Assignment;
   position: Position;
   enabled: boolean;
+  airborne?: boolean;
+  battery?: number;
+  elevation?: number;
+  radarThread?: number;
   received?: Work;
   queue: TaskId[];
   latest: TaskUpdate[];
 };
-export type Picture = Pick<ReturnType<Desk["picture"]>, "assets" | "gateways" | "tasks">;
+export type Picture = Pick<ReturnType<Desk["picture"]>, "assets" | "gateways" | "tasks" | "observations">;
 export type Snapshot = {
   run: string;
   interfaceUrl: string;
@@ -52,6 +62,7 @@ export type Snapshot = {
   setup: Setup;
   rovers: AtRover[];
   cuts: Link[];
+  patrol?: { id: string; allowed: boolean };
   core: { status: ReturnType<Desk["status"]>; picture: Picture };
 };
 export type TraceItem =
@@ -71,7 +82,7 @@ export type Conditions = { delayMs: number; jitterMs: number; lossPercent: numbe
 export type Profile = { link: Link; up: Conditions; down: Conditions };
 export type Traffic = { bytesPerSecond: number; dropped: number };
 export type Measurement = { link: Link; up: Traffic; down: Traffic; intervalMs: number };
-export type RoverAction = Extract<Action, { kind: "mode" | "move" | "confirm" | "start" | "finish" | "fail" }>;
+export type RoverAction = Extract<Action, { kind: "battery" | "tilt" | "observe" | "mode" | "move" | "confirm" | "start" | "finish" | "fail" }>;
 export type RoverEvent = { state: AtRover; report?: Extract<TraceItem, { source: "rover" }> };
 export type Reply = { id: number; error?: string };
 export type RoverRequest = { id: number; action: RoverAction };
@@ -84,23 +95,23 @@ export function sameLink(a: Link, b: Link) {
 }
 export const clear: Conditions = { delayMs: 0, jitterMs: 0, lossPercent: 0, rateKbps: 0 };
 export const empty: Setup = { gateways: [], rovers: [], profiles: [], people: [] };
-function patrol(key: string, name: string, latitude: number, longitude: number): Rover {
+function asset(key: string, name: string, latitude: number, longitude: number, patrol: boolean): Rover {
   return {
     key,
     name,
     mode: "auto",
     via: "north",
     staged: false,
-    route: [
+    route: patrol ? [
       { latitude, longitude },
       { latitude, longitude: longitude + 0.002 },
       { latitude: latitude + 0.001, longitude: longitude + 0.002 },
       { latitude: latitude + 0.001, longitude },
-    ],
+    ] : [{ latitude, longitude }],
   };
 }
 export const twoRovers: Setup = {
   ...empty,
   gateways: [{ key: "north", name: "North" }],
-  rovers: [patrol("scout", "Scout", 35, -81), patrol("mule", "Mule", 35.002, -81.001)],
+  rovers: [asset("scout", "Scout", 35, -81, true), asset("mule", "Mule", 35.002, -81.001, false)],
 };

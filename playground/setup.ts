@@ -14,10 +14,12 @@ const rover = z.object({
   key,
   name,
   via: key,
+  type: z.enum(["rover", "quadcopter", "sensor"]).optional(),
   route: z.tuple([position], position),
   mode,
   staged: z.boolean(),
-});
+}).refine(r => !r.type || r.type === "rover" || (r.route.length === 1 && r.route[0].altitude !== undefined),
+  "Supply one starting Position with altitude for a quadcopter or sensor");
 const link = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("field"), rover: key }),
   z.object({ kind: z.literal("uplink"), gateway: key }),
@@ -61,6 +63,11 @@ const action = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("addGateway"), gateway }),
   z.object({ kind: z.literal("addRover"), rover }),
   z.object({ kind: z.enum(["join", "leave"]), name }),
+  z.object({ kind: z.literal("patrol"), connected: z.boolean() }),
+  z.object({ kind: z.literal("recall"), rover: key }),
+  z.object({ kind: z.literal("battery"), rover: key, percentage: z.number().min(0).max(100) }),
+  z.object({ kind: z.literal("tilt"), rover: key, elevation: z.number().min(-90).max(90) }),
+  z.object({ kind: z.literal("observe"), rover: key, sensor: z.enum(["camera", "radar"]), confidence: z.number().min(0).max(1) }),
   z.object({ kind: z.literal("profile"), profile }),
   z.object({ kind: z.enum(["cut", "restore"]), link }),
   z.object({ kind: z.enum(["connect", "disconnect"]), rover: key }),

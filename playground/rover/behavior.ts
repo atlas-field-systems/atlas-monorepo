@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type { Assignment, Report, Work } from "@atlas-field-systems/gateway/sdk";
+import type { AssetEnd, Assignment, Report, Work } from "@atlas-field-systems/gateway/sdk";
 import { isTaskUpdate, type Position, type TaskId, type TaskUpdate } from "@atlas-field-systems/protocol";
+import { sighting } from "./devices.ts";
 import type { AtRover, Rover, RoverAction } from "../model.ts";
 
 const now = () => new Date().toISOString();
@@ -10,17 +11,20 @@ function approach(from: Position, target: Position, steps: number): Position {
   if (steps === 1) return target;
   return {
     ...from,
+    ...(target.altitude !== undefined && from.altitude !== undefined && {
+      altitude: from.altitude + (target.altitude - from.altitude) / steps,
+    }),
     latitude: from.latitude + (target.latitude - from.latitude) / steps,
     longitude: from.longitude + (target.longitude - from.longitude) / steps,
   };
 }
 
 export function createRover(
-  { key, route, mode }: Rover,
-  assignment: Assignment,
+  { key, route, mode, type }: Rover,
+  link: Pick<AssetEnd, "assignment" | "availability" | "nextThread">,
   publish: (state: AtRover, report?: Report) => void,
 ) {
-  let state: AtRover = { key, assignment, enabled: true, position: route[0], queue: [], latest: [] };
+  let state: AtRover = { key, assignment: link.assignment, enabled: true, position: route[0], queue: [], latest: [] };
   let paused: boolean | undefined;
   let running: Work["tasks"][number] | undefined;
   let waypoint = 1;
@@ -30,7 +34,7 @@ export function createRover(
   function reassign(assignment: Assignment) {
     running = undefined;
     paused = undefined;
-    state = { key, assignment, enabled: true, position: state.position, queue: [], latest: [] };
+    state = { key, assignment, enabled: true, position: state.position, airborne: state.airborne, queue: [], latest: [] };
     publish(state);
   }
 
@@ -95,16 +99,48 @@ export function createRover(
     else publish(state);
   }
 
+  function destination({ action }: Work["tasks"][number]): Position {
+    const here = state.position;
+    switch (action.command) {
+      case "move-to": return { ...here, ...action.position };
+      case "return-home": return type === "quadcopter" ? { ...route[0], altitude: here.altitude } : route[0];
+      case "takeoff": return { ...here, altitude: route[0].altitude! + 60 };
+      case "land": return { ...here, altitude: route[0].altitude };
+    }
+  }
+
   function step(action: RoverAction): string | undefined {
     if (action.rover !== key) return "Action belongs to a different rover";
     switch (action.kind) {
+      case "battery":
+        state = { ...state, battery: action.percentage };
+        publish(state, { reportId: randomUUID(), measurement: {
+          report: "battery", percentage: action.percentage, measuredAt: now(),
+        } });
+        return;
+      case "tilt":
+        if (type !== "sensor") return "Select a sensor";
+        state = { ...state, elevation: action.elevation };
+        publish(state, { reportId: randomUUID(), measurement: {
+          report: "camera", measuredAt: now(), orientation: { bearing: 90, elevation: action.elevation },
+          horizontalFov: 60, verticalFov: 30,
+        } });
+        return;
+      case "observe": {
+        if (type !== "sensor") return "Select a sensor";
+        const measurement = sighting(state, action.sensor, action.confidence, link);
+        if (!measurement) return "Invalid sighting";
+        if (action.sensor === "radar") state = { ...state, radarThread: measurement.thread };
+        publish(state, { reportId: randomUUID(), measurement });
+        return;
+      }
       case "mode":
         mode = action.mode;
         if (mode === "auto" && state.received) confirm(requested(state.received));
         return;
       case "move":
         if (paused) return "Rover is paused";
-        measure(action.position);
+        measure({ ...state.position, ...action.position });
         return;
       case "confirm":
         if (!state.received || !isDeepStrictEqual(action.order, requested(state.received))) {
@@ -126,6 +162,15 @@ export function createRover(
       case "fail": {
         if (running?.id !== action.task) return "Task is not running";
         if (paused && action.kind === "finish") return "Rover is paused";
+        if (action.kind === "finish") {
+          if (taskSteps > 0) measure(destination(running));
+          const command = running.action.command;
+          if (command === "takeoff" || command === "land") {
+            const airborne = command === "takeoff";
+            state = { ...state, airborne };
+            link.availability(airborne ? ["move-to", "return-home", "land"] : ["takeoff"]);
+          }
+        }
         const taskId = action.task;
         const eventTime = now();
         const outcome: TaskUpdate = action.kind === "fail"
@@ -141,13 +186,14 @@ export function createRover(
 
   function tick() {
     if (paused) return measure();
-    if (mode === "auto" && state.queue.length) {
-      if (!running) step({ kind: "start", rover: key, task: state.queue[0] });
-      if (!running) return;
-      const { action, id } = running;
-      const target = action.command === "move-to" ? { ...state.position, ...action.position } : route[0];
-      measure(approach(state.position, target, taskSteps));
-      if (--taskSteps === 0) step({ kind: "finish", rover: key, task: id });
+    if (mode === "auto" && !running && state.queue.length)
+      step({ kind: "start", rover: key, task: state.queue[0] });
+    if (running) {
+      const { id } = running;
+      if (taskSteps > 0) {
+        measure(approach(state.position, destination(running), taskSteps--));
+      } else measure();
+      if (!taskSteps && mode === "auto") step({ kind: "finish", rover: key, task: id });
       return;
     }
     if (route.length === 1) return measure();

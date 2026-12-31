@@ -7,7 +7,7 @@ import type { Action, Measurement, Reply, RoverEvent, Setup, Snapshot, TraceItem
 export type Command = Exclude<Action, { kind: "load" }>;
 export type Request = { id: number; action: Command };
 export type Update =
-  RoverEvent | { core: Snapshot["core"]; run: string } | { measurements: Measurement[] } | { trace: TraceItem };
+  RoverEvent | { patrol: Snapshot["patrol"] | null } | { core: Snapshot["core"]; run: string } | { measurements: Measurement[] } | { trace: TraceItem };
 export type Message = Update | Reply | { ready: true };
 export type Field = Awaited<ReturnType<typeof launch>>;
 
@@ -51,6 +51,7 @@ export async function launch(
   let stopping = false;
   const closed = once(guest, "exit");
   guest.on("message", (message: Message) => {
+    if (stopping) return;
     if ("ready" in message) ready.resolve();
     else if ("id" in message) {
       if (message.error) pending!.reject(Error(message.error));
@@ -67,9 +68,12 @@ export async function launch(
   });
   async function close() {
     stopping = true;
-    if (guest.connected) guest.disconnect();
-    await closed;
+    // Keep the pipe open until the supervisor has stopped publishing measurements.
+    const requested = guest.connected;
+    if (requested) guest.send("stop");
+    const [code, signal] = await closed;
     rmSync(data, { recursive: true, force: true });
+    if (requested && code !== 0) throw Error("Field shutdown failed (" + (signal ?? code) + ")");
   }
   guest.send(setup);
   try {

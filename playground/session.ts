@@ -34,6 +34,8 @@ function world(setup: Setup, interfaceUrl: string) {
   }
   function update(message: Update) {
     if ("core" in message) {
+      // Atlas can end a Run without replacing the Playground processes. Task IDs start over.
+      if (frame.run !== message.run) frame.recent = [];
       const before = frame.core.picture;
       frame.run = message.run;
       frame.core = message.core;
@@ -46,7 +48,8 @@ function world(setup: Setup, interfaceUrl: string) {
         if (rover && before.assets.find((a) => a.id === asset.id)?.contact.status !== asset.contact.status)
           trace({ source: "core", key: rover.key, contact: asset.contact.status });
       }
-    } else if ("measurements" in message) frame.measurements = message.measurements;
+    } else if ("patrol" in message) frame.patrol = message.patrol ?? undefined;
+    else if ("measurements" in message) frame.measurements = message.measurements;
     else if ("state" in message) {
       const index = frame.rovers.findIndex((r) => r.key === message.state.key);
       const previous = frame.rovers[index];
@@ -132,7 +135,10 @@ export async function open(setup: Setup, mapFetch: MapFetch = fetch) {
     if (action.kind === "addRover") frame.rovers.push(initial(action.rover));
     if (action.kind === "connect" || action.kind === "disconnect")
       frame.rovers.find((r) => r.key === action.rover)!.enabled = action.kind === "connect";
-    if (action.kind === "move") frame.rovers.find((r) => r.key === action.rover)!.position = action.position;
+    if (action.kind === "move") {
+      const local = frame.rovers.find((r) => r.key === action.rover)!;
+      local.position = { ...local.position, ...action.position };
+    }
   }
   let serial = Promise.resolve();
   let issued = 0;

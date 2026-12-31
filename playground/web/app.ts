@@ -1,5 +1,6 @@
 import { empty, twoRovers, type Action, type Frame, type Link, type Playground, type Rover } from "../model.ts";
-import { compare, coords, cut, element, network, stateAt, type Selection } from "./network.ts";
+import { sidebar } from "./sidebar.ts";
+import { assetType, activity, compare, coords, cut, element, network, stateAt, type Selection } from "./network.ts";
 import { linkEditor } from "./links.ts";
 import { trace } from "./trace.ts";
 
@@ -28,12 +29,19 @@ export function mount(client: Playground): void {
   const dialog = get<HTMLDialogElement>("dialog");
   const scope = select("#scope");
   const reports = input("#reports");
-  const movement = get<HTMLDetailsElement>("#movement");
+  const show = sidebar(choose, () => frame);
+  const movement = get("#movement");
+  function moveForm(open: boolean) {
+    movement.hidden = !open;
+    button("move-toggle").setAttribute("aria-expanded", String(open));
+  }
+  button("move-toggle").onclick = () => moveForm(!!movement.hidden);
   let positionEdited = false;
   const draw = network(get("#tree"), choose);
   const edit = linkEditor(act);
 
   function error(message: string) {
+    notice.toggleAttribute("data-error", !!message && !dialog.open);
     (dialog.open ? get("[role=alert]") : notice).textContent = message;
   }
 
@@ -52,10 +60,16 @@ export function mount(client: Playground): void {
   }
 
   function choose(target: Selection) {
+    show("inspector");
     selection = target;
-    movement.open = false;
+    moveForm(false);
     positionEdited = false;
     input("#reason").value = "";
+    const local = "rover" in target && frame.rovers.find(r => r.key === target.rover);
+    if (local) {
+      input("#battery input").value = String(local.battery ?? 78);
+      input("#tilt input").value = String(local.elevation ?? -45);
+    }
     render();
   }
 
@@ -64,14 +78,18 @@ export function mount(client: Playground): void {
     const { local } = stateAt(frame, rover);
     const link: Link = { kind: "field", rover: key };
     const lost = cut(frame, link);
-    get("#assignment").textContent = local?.assignment?.assetId ?? (rover.staged ? "Staged" : "");
+    get("#sensor").hidden = rover.type !== "sensor";
+    get("#tasks").hidden = rover.type === "sensor";
+    get("#telemetry").hidden = !local?.assignment;
+    get("#assignment").textContent = assetType(rover) + " " + (local?.assignment?.assetId ?? "");
+    get("#activity").textContent = activity(rover, local);
     get("#name").textContent = name;
     const enabled = local?.enabled;
     button("connection").textContent = enabled ? "Disconnect" : "Connect";
     button("connection").onclick = () => act({ kind: enabled ? "disconnect" : "connect", rover: key });
     get("#coords").textContent = coords(local?.position ?? rover.route[0]);
-    movement.hidden = !local;
-    if (local && !movement.open && !positionEdited) {
+    button("move-toggle").disabled = !local;
+    if (local && movement.hidden && !positionEdited) {
       input("#move [name=latitude]").value = String(local.position.latitude);
       input("#move [name=longitude]").value = String(local.position.longitude);
     }
@@ -110,18 +128,32 @@ export function mount(client: Playground): void {
       if (await act({ kind: "fail", rover: key, task, reason: reason.value.trim() })) reason.value = "";
     };
     const gateway = frame.setup.gateways.find(g => g.key === via)!;
-    button("field").textContent = name + " ↔ " + gateway.name;
+    button("field").textContent = gateway.name + (lost ? " · Cut" : "") + " ›";
     button("field").onclick = () => choose(link);
     button("quick").textContent = lost ? "Restore" : "Cut";
     button("quick").className = lost ? "primary" : "danger";
     button("quick").onclick = () => act({ kind: lost ? "restore" : "cut", link });
   }
 
+  form("battery").onsubmit = event => {
+    event.preventDefault();
+    void act({ kind: "battery", rover: focused[0].key, percentage: input("#battery input").valueAsNumber });
+  };
+  form("tilt").onsubmit = event => {
+    event.preventDefault();
+    void act({ kind: "tilt", rover: focused[0].key, elevation: input("#tilt input").valueAsNumber });
+  };
+  form("sighting").onsubmit = event => {
+    event.preventDefault();
+    const sensor = event.submitter === get('#sighting button[value="camera"]') ? "camera" : "radar";
+    void act({ kind: "observe", rover: focused[0].key, sensor, confidence: input("#sighting input").valueAsNumber / 100 });
+  };
+
   form("move").oninput = () => { positionEdited = true; };
   form("move").onsubmit = async event => {
     event.preventDefault();
     if (await act({ kind: "move", rover: focused[0].key, position: position(form("move")) })) {
-      movement.open = false;
+      moveForm(false);
       positionEdited = false;
     }
   };
@@ -135,7 +167,7 @@ export function mount(client: Playground): void {
     get("#endpoints").textContent = up + " ↔ " + down;
     get("#group").textContent = !field && focused.length ? "Shared by " + focused.map(r => r.name).join(", ") : "";
     edit(frame, link, up, down);
-    button("controls").textContent = field ? down + " controls" : "＋ Add Asset";
+    button("controls").textContent = field ? down + " controls" : "+ Add Asset";
     button("controls").onclick = () => field ? choose({ kind: "rover", rover: link.rover }) : create(true, gateway.key);
   }
 
@@ -143,7 +175,7 @@ export function mount(client: Playground): void {
     get("#run").textContent = frame.run;
     get("#gateways").replaceChildren(...frame.core.picture.gateways.map(gateway => {
       const row = element("div", "", "row");
-      row.append(element("b", gateway.name), element("span", [gateway.id, gateway.contact.status, gateway.health].filter(Boolean).join(" · ")));
+      row.append(element("b", gateway.name), element("span", [gateway.id, ({ yes: "In contact", no: "No contact", unknown: "Unknown" })[gateway.contact.status], gateway.health].filter(Boolean).join(" · ")));
       return row;
     }));
   }
@@ -162,7 +194,8 @@ export function mount(client: Playground): void {
     button("asset").disabled = !gateways.length;
     button("asset").title = gateways.length ? "" : "Add a Gateway first";
     const status = get("#status");
-    status.textContent = "Core " + frame.core.status;
+    status.querySelector("b")!.textContent = frame.core.status === "live" ? "live" : "lost";
+    get("#clock").textContent = new Date().toISOString().slice(11, 19) + "Z";
     status.className = frame.core.status === "live" ? "ok" : "hot";
     get("#rover").hidden = target.kind !== "rover";
     get("#core").hidden = target.kind !== "core";
@@ -179,6 +212,21 @@ export function mount(client: Playground): void {
     if (follow.hidden) scope.selectedIndex = 0;
     showTrace();
 
+    button("patrol").textContent = frame.patrol ? "Disconnect Patrol" : "Connect Patrol";
+    get("#plugin").hidden = !frame.patrol;
+    if (frame.patrol) {
+      get("#access").textContent = frame.patrol.allowed ? "May command Assets" : "Read only";
+      const picker = select("#recall select");
+      const targets = rovers.filter(r => r.type !== "sensor" && stateAt(frame, r).local?.assignment);
+      const keys = JSON.stringify(targets.map(r => [r.name, r.key]));
+      if (picker.dataset.keys !== keys) {
+        picker.dataset.keys = keys;
+        const selected = picker.value;
+        picker.replaceChildren(...targets.map(r => new Option(r.name, r.key, false, r.key === selected)));
+      }
+      get<HTMLButtonElement>("#recall button").disabled = !targets.length;
+    }
+
     const list = get("#participants");
     if (list.dataset.names !== JSON.stringify(people)) {
       list.dataset.names = JSON.stringify(people);
@@ -192,11 +240,14 @@ export function mount(client: Playground): void {
     }
   }
 
+  button("patrol").onclick = () => act({ kind: "patrol", connected: !frame.patrol });
+  form("recall").onsubmit = event => {
+    event.preventDefault();
+    void act({ kind: "recall", rover: select("#recall select").value });
+  };
+
   function peopleView(open: boolean) {
-    get("#people").hidden = !open;
-    get("#network").hidden = open;
-    button("people-tab").setAttribute("aria-pressed", String(open));
-    button("network-tab").setAttribute("aria-pressed", String(!open));
+    show(open ? "people" : "inspector");
     if (open) input("#join input").focus();
   }
   button("network-tab").onclick = () => peopleView(false);
@@ -221,6 +272,15 @@ export function mount(client: Playground): void {
     display.oninput = () => {
       if (!edited) key.value = display.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-");
     };
+    const type = select("[name=type]");
+    const altitude = input("[name=altitude]");
+    function assetFields() {
+      altitude.disabled = get("#altitude").hidden = type.value === "rover";
+      altitude.value = type.value === "sensor" ? "200" : "100";
+      select("[name=mode]").parentElement!.hidden = type.value === "sensor";
+    }
+    type.onchange = assetFields;
+    assetFields();
     const gateway = select("[name=via]");
     gateway.replaceChildren(...frame.setup.gateways.map(g => new Option(g.name, g.key)));
     if (via) gateway.value = via;
@@ -233,7 +293,9 @@ export function mount(client: Playground): void {
       const applied = await act(asset ? {
         kind: "addRover",
         rover: {
-          ...identity, via: gateway.value, route: [position(createForm)], staged: event.submitter === button("stage"),
+          ...identity, via: gateway.value, staged: event.submitter === button("stage"),
+          type: type.value === "quadcopter" || type.value === "sensor" ? type.value : "rover",
+          route: [{ ...position(createForm), ...(!altitude.disabled && { altitude: altitude.valueAsNumber }) }],
           mode: select("[name=mode]").value === "manual" ? "manual" : "auto",
         },
       } : { kind: "addGateway", gateway: identity });
@@ -281,15 +343,17 @@ export function mount(client: Playground): void {
       frame = next;
       if (fresh) {
         document.body.classList.add("ready");
+        button("find").disabled = false;
         get("main").hidden = get(".trace").hidden = false;
         notice.textContent = "";
         dialog.close();
-        peopleView(false);
         const first = frame.setup.rovers[0];
         choose(first ? { kind: "rover", rover: first.key } : { kind: "core" });
       } else render();
     }
-    notice.textContent = "Playground disconnected";
+    get("#status").className = "hot";
+    get("#status").textContent = "Connection lost";
+    error("Playground disconnected");
   }
   watch().catch(e => error(String(e)));
 }

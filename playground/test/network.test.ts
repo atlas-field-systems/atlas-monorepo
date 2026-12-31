@@ -77,8 +77,50 @@ if (!parent) {
       await once(north, "message");
       return performance.now() - start;
     }
-    assert.ok(await duration(160) >= 295);
+    const limited = await duration(160);
+    // 6,000 bytes at 160 kbit/s take 300 ms plus framing and scheduling.
+    assert.ok(limited >= 295 && limited < 360, "Fieldlink delivery took " + limited + " ms");
     assert.ok(await duration(0) < 200);
+  });
+
+  test("Bidirectional loss and jitter match independent packet samples", async t => {
+    const link: Link = { kind: "field", rover: "probe" };
+    const address = network.rover(link.rover);
+    const asset = await udp(t, address);
+    const gateway = await udp(t, local);
+    const up = { ...clear, delayMs: 60, jitterMs: 30, lossPercent: 25 };
+    const down = { ...clear, delayMs: 110, jitterMs: 15, lossPercent: 10 };
+    network.profile({ link, up, down });
+    const count = 1200;
+    const sent: number[] = [];
+    const samples = { up: [] as number[], down: [] as number[] };
+    gateway.on("message", packet => samples.up.push(performance.now() - sent[packet.readUInt32BE()]));
+    asset.on("message", packet => samples.down.push(performance.now() - sent[packet.readUInt32BE()]));
+    for (let i = 0; i < count; i++) {
+      const packet = Buffer.alloc(4);
+      packet.writeUInt32BE(i);
+      sent.push(performance.now());
+      asset.send(packet, gateway.address().port, local);
+      gateway.send(packet, asset.address().port, address);
+      await sleep(2);
+    }
+    await sleep(down.delayMs + down.jitterMs + 100);
+    const counters = network.sample().find(m => m.link.kind === "field" && m.link.rover === link.rover)!;
+    for (const direction of ["up", "down"] as const) {
+      const { delayMs, jitterMs, lossPercent } = direction === "up" ? up : down;
+      const times = samples[direction].sort((a, b) => a - b);
+      const q = (fraction: number) => times[Math.floor(times.length * fraction)];
+      const dropped = count - times.length;
+      t.diagnostic(direction + " dropped " + dropped + "/" + count +
+        ", p10/50/90 ms " + [q(.1), q(.5), q(.9)].map(Math.round).join("/"));
+      assert.equal(counters[direction].dropped, dropped);
+      const p = lossPercent / 100;
+      // Five standard deviations of the binomial count allow ordinary run-to-run variation.
+      assert.ok(Math.abs(dropped - count * p) < 5 * Math.sqrt(count * p * (1 - p)));
+      // Uniform netem jitter spans ±jitterMs. The middle 80% should span 1.6 times that setting.
+      assert.ok(Math.abs(q(.5) - delayMs) < 6);
+      assert.ok(Math.abs(q(.9) - q(.1) - 1.6 * jitterMs) < 0.35 * jitterMs);
+    }
   });
 
   test("One relay shapes both TCP streams while a second Gateway and the observer stay live", async t => {
@@ -102,7 +144,9 @@ if (!parent) {
     a.client.write(Buffer.alloc(6000));
     b.client.write(Buffer.alloc(6000));
     await Promise.all([once(a.server, "data"), once(b.server, "data")]);
-    assert.ok(performance.now() - uploading >= 590);
+    const elapsed = performance.now() - uploading;
+    // Both 6,000-byte writes share one 160 kbit/s link.
+    assert.ok(elapsed >= 590 && elapsed < 720, "Shared DataLink delivery took " + elapsed + " ms");
 
     network.sample();
     network.cut(link, true);
@@ -118,6 +162,37 @@ if (!parent) {
     network.cut(link, false);
     const delivered = await Promise.all([once(a.server, "data"), once(b.server, "data"), once(b.client, "data")]);
     assert.deepEqual(delivered.map(([data]) => data.toString()), ["one", "two", "reply"]);
+  });
+
+  test("DataLink delay and jitter follow the configured direction on a live TCP stream", async t => {
+    const link: Link = { kind: "uplink", gateway: "timing" };
+    const relay = await listener(t);
+    network.gateway(link.gateway, relay.port);
+    const { client, server } = await relay.pair();
+    client.setNoDelay(true);
+    server.setNoDelay(true);
+    const up = { ...clear, delayMs: 18, jitterMs: 8 };
+    const down = { ...clear, delayMs: 35, jitterMs: 14 };
+    network.profile({ link, up, down });
+    // One message in flight keeps TCP reordering and head-of-line waits out of the measurement.
+    const samples = { up: [] as number[], down: [] as number[] };
+    async function send(from: Socket, to: Socket) {
+      const start = performance.now();
+      from.write("x");
+      await once(to, "data");
+      return performance.now() - start;
+    }
+    for (let i = 0; i < 100; i++) {
+      samples.up.push(await send(client, server));
+      samples.down.push(await send(server, client));
+    }
+    for (const direction of ["up", "down"] as const) {
+      const { delayMs, jitterMs } = direction === "up" ? up : down;
+      const times = samples[direction].sort((a, b) => a - b);
+      t.diagnostic(direction + " TCP p10/50/90 ms " + [times[10], times[50], times[90]].map(Math.round).join("/"));
+      assert.ok(Math.abs(times[50] - delayMs) < jitterMs / 2);
+      assert.ok(times[90] - times[10] > jitterMs && times[90] - times[10] < 2.2 * jitterMs);
+    }
   });
 
   test("Disconnect closes just Scout's TCP stream and pauses its discovery until reconnect", async t => {

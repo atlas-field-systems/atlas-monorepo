@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { join } from "node:path";
+import { basename, extname, join } from "node:path";
 import { buildSync } from "esbuild";
 import { ZodError } from "zod";
 import { host, type MapFetch } from "./runtime/bridge.ts";
@@ -15,17 +15,21 @@ function bundle() {
     bundle: true,
     write: false,
     format: "esm",
+    outfile: "app.js",
+    loader: { ".woff2": "file" },
     stdin: {
       contents:
-        'import { mount } from "./web/app.ts"; import { attach } from "./client.ts"; mount(attach(location.origin,"Browser"));',
+        'import "./web/style.css"; import { mount } from "./web/app.ts"; import { attach } from "./client.ts"; mount(attach(location.origin,"Browser"));',
       resolveDir: import.meta.dirname,
     },
   });
-  return new Map([
-    ["/", { type: "text/html", body: readFileSync(join(web, "index.html")) }],
-    ["/style.css", { type: "text/css", body: readFileSync(join(web, "style.css")) }],
-    ["/app.js", { type: "text/javascript", body: app.outputFiles[0].contents }],
-  ]);
+  const files = new Map<string, { type: string; body: Uint8Array }>();
+  files.set("/", { type: "text/html", body: readFileSync(join(web, "index.html")) });
+  const types: Record<string, string> = { ".css": "text/css", ".js": "text/javascript", ".woff2": "font/woff2" };
+  for (const { path, contents } of app.outputFiles) {
+    files.set("/" + basename(path), { type: types[extname(path)], body: contents });
+  }
+  return files;
 }
 
 export async function serve({

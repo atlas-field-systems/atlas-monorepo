@@ -9,8 +9,12 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, text = ""
   return node;
 }
 
+export function assetType(rover: Rover) {
+  return rover.type === "sensor" ? "Sensor" : rover.type === "quadcopter" ? "Quadcopter" : "Rover";
+}
+
 export function coords(position: AtRover["position"]) {
-  return [position.latitude, position.longitude].map(n => n.toFixed(6)).join(", ");
+  return [position.latitude, position.longitude].map(n => n.toFixed(5)).join(", ");
 }
 
 export function time(at: string) {
@@ -27,13 +31,15 @@ export function stateAt(frame: Frame, rover: Rover) {
   return { local, core };
 }
 
-function activity(rover: Rover, local?: AtRover) {
+export function activity(rover: Rover, local?: AtRover) {
   if (!local?.enabled) return rover.staged ? "Staged" : "Disconnected";
   if (!local.assignment) return "Connecting";
   if (local.received?.requestedSettings.pause) return "Paused";
   const head = local.queue[0];
   if (head) return head + (local.latest.some(t => t.taskId === head && t.state === "running") ? " running" : " queued");
-  return rover.mode === "manual" ? "Manual" : "Auto";
+  if (rover.type === "sensor") return "Sensor";
+  if (rover.type === "quadcopter") return local.airborne ? "Airborne" : "Landed";
+  return rover.route.length > 1 ? "Patrolling" : "Holding";
 }
 
 export function network(root: HTMLElement, select: (target: Selection) => void) {
@@ -43,7 +49,17 @@ export function network(root: HTMLElement, select: (target: Selection) => void) 
   function node(name: string, target: Selection) {
     const button = element("button", "", "node");
     const status = element("span");
-    button.append(element("b", name), status);
+    const detail = element("small");
+    if (target.kind !== "core") {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("aria-hidden", "true");
+      const use = document.createElementNS(svg.namespaceURI, "use");
+      use.setAttribute("href", target.kind === "uplink" ? "#radio-mark" : "#rover-mark");
+      svg.append(use);
+      button.append(svg);
+    }
+    button.append(element("b", name), status, detail);
+    button.title = name;
     button.onclick = () => select(target);
     refresh.push((frame, selection) => {
       const selected = target.kind === "core" ? selection.kind === "core"
@@ -52,16 +68,22 @@ export function network(root: HTMLElement, select: (target: Selection) => void) 
       button.setAttribute("aria-pressed", String(selected));
       if ("rover" in target) {
         const rover = frame.setup.rovers.find(r => r.key === target.rover)!;
-        status.textContent = activity(rover, stateAt(frame, rover).local);
+        const { local, core } = stateAt(frame, rover);
+        status.textContent = activity(rover, local);
+        detail.textContent = core?.contact.status === "no" ? "Lost" : core?.id ?? "";
+        detail.classList.toggle("hot", core?.contact.status === "no");
       } else if (target.kind === "uplink") {
         const assigned = frame.setup.rovers.filter(r => r.via === target.gateway)
-          .map(r => stateAt(frame, r).local?.assignment?.assetId);
+          .map(r => stateAt(frame, r).local?.assignment?.assetId).filter(Boolean);
         const gateway = frame.core.picture.gateways.find(g => g.assetIds.some(id => assigned.includes(id)));
         const lost = gateway?.contact.status === "no";
-        status.textContent = lost ? "Gateway · Lost contact" : "Gateway";
+        status.textContent = lost ? "No contact" : "Gateway";
+        detail.textContent = assigned.length + (assigned.length === 1 ? " Asset" : " Assets");
         status.classList.toggle("hot", lost);
       } else {
-        status.textContent = "Local Run";
+        status.textContent = "Open Run";
+        detail.textContent = frame.core.status === "live" ? "Live" : "Lost";
+        detail.classList.toggle("hot", frame.core.status !== "live");
       }
     });
     return button;
@@ -73,6 +95,7 @@ export function network(root: HTMLElement, select: (target: Selection) => void) 
     const caption = element("span");
     wire.append(caption);
     wire.setAttribute("aria-label", link.kind === "field" ? name + " Fieldlink" : name + " uplink");
+    wire.title = name + (link.kind === "field" ? " IP Fieldlink" : " DataLink") + " · Traffic toward Core";
     wire.onclick = () => select(link);
     part.append(wire);
     refresh.push((frame, selection) => {
@@ -81,7 +104,10 @@ export function network(root: HTMLElement, select: (target: Selection) => void) 
       const sample = frame.measurements.find(m => sameLink(m.link, link));
       wire.setAttribute("aria-pressed", String(selected));
       part.classList.toggle("lost", lost);
-      caption.textContent = lost ? "Cut" : sample ? "↑ " + Math.round(sample.up.bytesPerSecond) + " B/s" : "IP";
+      const rover = "rover" in selection && frame.setup.rovers.find(r => r.key === selection.rover);
+      const onPath = rover && (link.kind === "field" ? link.rover === rover.key : link.gateway === rover.via);
+      part.classList.toggle("lit", selected || !!onPath);
+      caption.textContent = lost ? "Cut" : sample ? Math.round(sample.up.bytesPerSecond) + " B/s" : "IP";
     });
     return part;
   }
@@ -112,6 +138,12 @@ export function network(root: HTMLElement, select: (target: Selection) => void) 
   };
 }
 
+export function taskName(id: string, command?: string) {
+  if (!command) return id;
+  if (command === "takeoff") return "Take off " + id;
+  return command[0].toUpperCase() + command.slice(1).replaceAll("-", " ") + " " + id;
+}
+
 export function compare(frame: Frame, rovers: Rover[]) {
   const grid = element("div", "", "readings");
   for (const rover of rovers) {
@@ -122,15 +154,31 @@ export function compare(frame: Frame, rovers: Rover[]) {
     const status = core ? ({ yes: "In contact", no: "Lost contact", unknown: "Unknown" })[core.contact.status] : "Unknown";
     grid.append(
       element("h3", rover.name),
-      element("h3", "At rover"),
+      element("h3", "At " + assetType(rover).toLowerCase()),
       element("h3", "At Core" + (core ? " · " + core.id : "")),
       element("span", "Status"),
       element("span", activity(rover, local)),
       element("span", [status, core?.catchingUp && "Catching up", core?.staleWork && "Stale work"].filter(Boolean).join(" · "),
-        core?.contact.status === "no" || core?.staleWork ? "hot" : ""),
+        core?.contact.status === "no" ? "hot" : core?.staleWork ? "warn" : ""),
       element("span", "Position"),
       element("span", local ? coords(local.position) : "Unknown", "numeric"),
       position,
+    );
+    const altitude = (value?: number) => value === undefined ? "Unknown" : Math.round(value) + " m";
+    if (local?.position.altitude !== undefined || fix?.position.altitude !== undefined)
+      grid.append(element("span", "Altitude"), element("span", altitude(local?.position.altitude)),
+        element("span", altitude(fix?.position.altitude)));
+    const battery = core?.reports.find(r => r.report === "battery");
+    if (local?.battery !== undefined || battery)
+      grid.append(element("span", "Battery"), element("span", local?.battery === undefined ? "Unknown" : local.battery + "%"),
+        element("span", battery ? battery.percentage + "%" : "Unknown"));
+    if (rover.type === "sensor") {
+      const camera = core?.reports.find(r => r.report === "camera");
+      const tilt = (value?: number) => value === undefined ? "Unknown" : value + "°";
+      grid.append(element("span", "Elevation"), element("span", tilt(local?.elevation)), element("span", tilt(camera?.orientation.elevation)));
+      continue;
+    }
+    grid.append(
       element("span", "Queue"),
       element("span", local ? local.queue.join(", ") || "Empty" : "Unknown"),
       element("span", core?.queue ? core.queue.taskIds.join(", ") || "Empty" : "Unknown"),
@@ -146,8 +194,7 @@ export function compare(frame: Frame, rovers: Rover[]) {
       const task = tasks.find(t => t.id === id);
       const received = work.find(t => t.id === id);
       const action = (task ?? received)?.action;
-      const command = action?.command.replaceAll("-", " ");
-      const label = element("b", [id, command].join(" "));
+      const label = element("b", taskName(id, action?.command));
       if (action?.command === "move-to") label.append(element("small", coords(action.position)));
       const state = update?.state ?? (local?.queue.includes(id) ? "queued" : received ? "received" : "Unknown");
       const execution = task?.execution;

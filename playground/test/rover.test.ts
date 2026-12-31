@@ -19,10 +19,11 @@ const move = { id: "T1", action: { command: "move-to", position: destination } }
 const home = { id: "T2", action: { command: "return-home" } } as const;
 const work: Work = { tasks: [move, home], cancellations: [], requestedSettings: {} };
 
-function manual() {
+function manual(config = scout) {
   const reports: Report[] = [];
   let state: AtRover;
-  const driver = createRover({ ...scout, mode: "manual" }, assignment, (next, report) => {
+  const link = { assignment, nextThread: () => assert.fail("Unexpected observation"), availability: () => assert.fail("Unexpected flight") };
+  const driver = createRover({ ...config, mode: "manual" }, link, (next, report) => {
     state = next;
     if (!report) return;
     if ("measurement" in report) assert.ok(isReport(report.measurement));
@@ -32,6 +33,50 @@ function manual() {
   });
   driver.measure();
   return { ...driver, reports, state: () => state };
+}
+
+test("Scout yields patrol to manual work and holds the destination until Finish", () => {
+  const { state, receive, step, tick } = manual();
+  receive(work);
+  step({ kind: "confirm", rover, order: ["T1", "T2"] });
+  step({ kind: "start", rover, task: "T1" });
+  tick();
+  assert.ok(state().position.longitude < scout.route[0].longitude);
+  for (let i = 0; i < 5; i++) tick();
+  assert.deepEqual(state().position, destination);
+  assert.equal(state().latest[0].state, "running");
+  step({ kind: "finish", rover, task: "T1" });
+  tick();
+  assert.notDeepEqual(state().position, destination);
+});
+
+for (const mode of ["manual", "auto"] as const) {
+  test("Mule only moves on command in " + mode + " mode", () => {
+    const { state, receive, step, tick } = manual(mule);
+    const rover = mule.key;
+    step({ kind: "mode", rover, mode });
+    tick();
+    assert.deepEqual(state().position, mule.route[0]);
+    receive({ ...work, tasks: [move] });
+    if (mode === "manual") {
+      step({ kind: "confirm", rover, order: ["T1"] });
+      tick();
+      assert.deepEqual(state().position, mule.route[0]);
+      step({ kind: "start", rover, task: "T1" });
+    }
+    tick();
+    assert.notDeepEqual(state().position, mule.route[0]);
+    assert.notDeepEqual(state().position, destination);
+    for (let i = 0; i < 4; i++) tick();
+    assert.deepEqual(state().position, destination);
+    if (mode === "manual") {
+      assert.equal(state().latest[0].state, "running");
+      step({ kind: "finish", rover, task: "T1" });
+    }
+    assert.equal(state().latest[0].state, "done");
+    for (let i = 0; i < 12; i++) tick();
+    assert.deepEqual(state().position, destination);
+  });
 }
 
 test("manual patrol keeps requested work separate and pins a running Task across reorders", () => {
@@ -167,7 +212,10 @@ test("forked rovers patrol over IP, then deliver a manual failure after reconnec
       assert.ok(received.some(({ key, report }) =>
         key === first.state.key && report.reportId === first.report?.reportId &&
         "measurement" in report && report.measurement.report === "position"));
-      assert.ok(messages.some(m => "state" in m && m.state.position.longitude !== first.state.position.longitude));
+      const fixes = messages.filter(m => "state" in m && m.report?.position);
+      assert.ok(fixes.length >= 2);
+      assert.equal(fixes.some(m => "state" in m && m.state.position.longitude !== first.state.position.longitude),
+        first.state.key === scout.key);
     }
   });
   const [{ child, messages }] = children;
