@@ -9,7 +9,7 @@ import { fixAt, type MapView } from "../map";
 import { assetSymbol, sightingSymbol } from "../map/symbols";
 import { shared } from "../moves";
 import { openReports, useReports, useSeen } from "../seen";
-import { battery, doing, endOf, pauseOf, taskName, typeName } from "../state";
+import { battery, doing, pauseOf, taskName, typeName } from "../state";
 import { idOf, landingOf, sensorName, size, spotOf, timeOf as seenAt, titleOf } from "../sightings";
 import type { SourceId } from "../system";
 import { useTracks } from "../tracks";
@@ -213,10 +213,11 @@ export function History({ asset }: { asset: Asset }) {
 }
 
 function AssetDetails({ asset, view }: { asset: Asset; view: MapView }) {
+  const events = useEvents();
   const tasks = usePicture(p => p.tasks);
   const fix = useCurrentFix(asset.id);
   const following = useUi(u => u.follow === asset.id);
-  const state = doing(asset, tasks, fix);
+  const state = doing(asset, tasks, fix, events);
   const item: Selected = { type: "asset", id: asset.id };
   return (
     <>

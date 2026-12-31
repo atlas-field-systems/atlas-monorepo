@@ -1,11 +1,12 @@
 // The Tasks an Asset was given, in the order wanted. Dragging a waiting one changes the order.
 import { GripVertical } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { desk, useMotion, usePicture, useTrails, type Asset } from "../core";
+import { desk, useEvents, useMotion, usePicture, type Asset } from "../core";
 import { clock, distance, ordinal } from "../format";
-import { metres, type Point } from "../geo";
+import { metres } from "../geo";
+import { legsOf, routeFix } from "../legs";
 import { shared, still } from "../moves";
-import { endOf, taskName } from "../state";
+import { taskName } from "../state";
 import { useUi } from "../ui";
 import { ask, confirmedQueue, isWaiting, orderOf, useJobs, type Job } from "../work";
 
@@ -105,16 +106,16 @@ function useDragging(asset: Asset, waiting: string[], live: boolean) {
 export function Queue({ asset }: { asset: Asset }) {
   const jobs = useJobs(asset.id);
   const tasks = usePicture(p => p.tasks);
+  const events = useEvents();
   const live = usePicture(p => p.status === "live");
   const fix = useMotion(m => m[asset.id]?.last);
-  const trail = useTrails(t => t[asset.id]);
   const moving = useUi(u => u.order?.assetId === asset.id && u.order);
   const wanted = orderOf(asset), confirmed = confirmedQueue(asset);
   const waiting = wanted.filter(isWaiting);
   const { held, list, lift, step } = useDragging(asset, waiting, live);
   const queue = wanted.map(id => tasks.find(t => t.id === id)).filter(t => t !== undefined);
   const cancelling = tasks.filter(t => t.assetId === asset.id && t.execution.cancelRequested && !wanted.includes(t.id));
-  let from: Point | undefined = fix;
+  const { legs } = legsOf([...queue, ...cancelling], routeFix(asset, tasks, fix, events), asset.running);
   return (
     <section>
       <div className="queue-head">
@@ -124,11 +125,9 @@ export function Queue({ asset }: { asset: Asset }) {
       </div>
       {!queue.length && !cancelling.length && <p className="quiet-line">Empty</p>}
       <div className="queue" data-held={!!held} {...list}>
-        {[...queue, ...cancelling].map((task, i) => {
+        {legs.map(({ task, from, to }, i) => {
           const { id, action, execution } = task;
-          const target = endOf(action, trail);
-          const gap = from && target ? metres(from, target) : undefined;
-          from = target ?? from;
+          const gap = from && to ? metres(from, to) : undefined;
           const job = jobs.find(j => j.id === id), name = taskName(action);
           const place = confirmed.indexOf(id), mine = wanted.includes(id);
           const movable = live && waiting.length > 1 && waiting.includes(id) && !execution.cancelRequested;

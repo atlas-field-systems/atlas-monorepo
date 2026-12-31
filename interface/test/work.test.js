@@ -99,10 +99,12 @@ test("Queue and System mark unfinished work stale until contact returns, includi
   const contact = status => north.request({ type: "contact", requestId: status, assetId: "A1", status });
   await contact("yes");
   await page.evaluate(async () => { await atlas.command(); await atlas.command(); });
-  await execution(north, "T1", "running", new Date().toISOString());
-  await execution(north, "T2", "running", new Date().toISOString());
+  // T2 displaces T1 before the queue report. A simultaneous omission would keep T1 wanted.
+  const start = Date.now();
+  await execution(north, "T1", "running", new Date(start).toISOString());
+  await execution(north, "T2", "running", new Date(start + 1).toISOString());
   await north.request({ type: "queue", requestId: "queue", reportId: "queued", assetId: "A1",
-    queue: { effectiveAt: new Date().toISOString(), taskIds: ["T2"] } });
+    queue: { effectiveAt: new Date(start + 2).toISOString(), taskIds: ["T2"] } });
   const confirmed = page.locator('[data-task="T2"] i[data-confirmed="true"]');
   await confirmed.waitFor();
   await contact("no");

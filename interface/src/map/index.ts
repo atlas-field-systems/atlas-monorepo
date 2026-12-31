@@ -4,12 +4,12 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { createViewport, type MapFeature } from "ridgeline-map";
 import { attachEntities } from "ridgeline-map/entities";
 import "ridgeline-map/style.css";
-import { desk, openTrail, report, useMotion, usePicture, useTrails, type Asset, type Fix, type Sighting } from "../core";
+import { desk, openTrail, report, useEvents, useMotion, usePicture, useTrails, type Asset, type Fix, type Sighting } from "../core";
 import { openReports, useReports, useSeen } from "../seen";
 import { clock, distance, speed, useZone } from "../format";
 import { between, metres, middleOf, point as pointOf, type Point } from "../geo";
 import { aimOf, anchorOf, idOf, landingOf, spotOf, timeOf } from "../sightings";
-import { endOf } from "../state";
+import { legsOf, routeFix } from "../legs";
 import { tracksOf } from "../tracks";
 import { easing, glide, still, takes } from "../moves";
 import { useUi, type Screen } from "../ui";
@@ -202,7 +202,7 @@ export async function openMap(container: HTMLElement) {
     if (!on) return;
     if (now - painted < 40) return void (painting = requestAnimationFrame(paint));
     painted = now;
-    const { assets: all } = usePicture.getState();
+    const { assets: all, tasks } = usePicture.getState();
     // Everything moves together, once something has moved half a pixel. Less than that nobody can see.
     const half = 360 / (512 * 2 ** map.getZoom()) / 2;
     const spots = new Map(all.flatMap(({ id }) => { const spot = where(id, now); return spot ? [[id, spot] as const] : []; }));
@@ -230,7 +230,7 @@ export async function openMap(container: HTMLElement) {
         const { longitude, latitude } = position, step = 16 * half;
         if (reached?.id !== asset.id || Math.abs(reached.longitude - longitude) > step || Math.abs(reached.latitude - latitude) > step) reached = { ...position, id: asset.id };
         if (trail?.length) put("tail", lineOf([trail.at(-2) ?? position, reached]));
-        route(asset, reached);
+        route(asset, routeFix(asset, tasks, to, useEvents.getState()) && reached);
       }
       if (follow === asset.id && (stirred || chasing) && !camera.moving() && !map.isZooming() && !map.isRotating()) chasing = camera.chase({ ...position, altitude: to.altitude });
     }
@@ -239,15 +239,17 @@ export async function openMap(container: HTMLElement) {
     if (gliding || follow && chasing) painting = requestAnimationFrame(paint);
   }
 
-  const destination = (asset: Asset, id: string): Point | undefined => {
-    const action = desk.task(id)?.action;
-    return action && endOf(action, useTrails.getState()[asset.id]);
-  };
-  function route(asset: Asset, from: Point) {
-    const targets = orderOf(asset).map(id => destination(asset, id)).filter(p => p !== undefined);
-    put("plan", ...(targets.length ? [lineOf([from, ...targets])] : []));
+  function route(asset: Asset, here?: Point) {
+    const { legs, end } = legsOf(orderOf(asset).flatMap(id => desk.task(id) ?? []), here, asset.running);
+    const paths: Point[][] = here ? [[here]] : [];
+    for (const { from, to } of legs) {
+      if (!to) continue;
+      if (from) paths.at(-1)!.push(to);
+      else paths.push([to]);
+    }
+    put("plan", ...paths.filter(path => path.length > 1).map(lineOf));
     const { draft } = useUi.getState();
-    put("draft", ...(draft ? [lineOf([targets.at(-1) ?? from, draft])] : []));
+    put("draft", ...(draft && end ? [lineOf([end, draft])] : []));
   }
 
   /** Where the thing could be, on the ground and in the air. Core gives the outline and heights. */
@@ -293,9 +295,9 @@ export async function openMap(container: HTMLElement) {
     const marks: MapFeature<Properties>[] = [];
     const confirmed = asset && confirmedQueue(asset);
     if (asset) orderOf(asset).forEach((id, i) => {
-      const point = destination(asset, id);
-      if (point) marks.push({
-        type: "Feature", id: "stop/" + id, geometry: { type: "Point", coordinates: at(point) },
+      const action = desk.task(id)?.action;
+      if (action?.command === "move-to") marks.push({
+        type: "Feature", id: "stop/" + id, geometry: { type: "Point", coordinates: at(action.position) },
         properties: { name: id, icon: stop(i + 1, confirmed?.[i] === id) },
       });
     });
@@ -465,6 +467,7 @@ export async function openMap(container: HTMLElement) {
     const { selected } = useUi.getState();
     if (selected && now[selected.id] !== old[selected.id]) later();
   });
+  useEvents.subscribe(later);
   useSeen.subscribe(later);
   useSeen.subscribe(reports);
   useReports.subscribe(reports);

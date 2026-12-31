@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { queueFor } from "./commands";
-import { desk, useAsset, useMotion, usePicture, useTrails } from "./core";
+import { desk, useAsset, useEvents, useMotion, usePicture } from "./core";
 import { degrees, distance, meters, place } from "./format";
 import { bearing, metres, type Point } from "./geo";
+import { legsOf, routeFix } from "./legs";
 import type { MapView } from "./map";
-import { endOf } from "./state";
 import { useUi } from "./ui";
 import { submit } from "./work";
 
@@ -33,6 +33,7 @@ export function SendTask({ view }: { view: MapView }) {
   const draft = useUi(u => u.draft)!;
   const asset = useAsset(draft.assetId)!;
   const tasks = usePicture(p => p.tasks);
+  const events = useEvents();
   const live = usePicture(p => p.status === "live");
   const fix = useMotion(m => m[draft.assetId]?.last);
   const aircraft = asset.description.type === "quadcopter" || asset.description.type === "fixed-wing";
@@ -50,10 +51,10 @@ export function SendTask({ view }: { view: MapView }) {
   }, [draft]);
   useEffect(() => form.current?.querySelector<HTMLElement>("input, .primary")?.focus(), []);
 
-  const trail = useTrails(t => t[asset.id]);
   const { count, replace, note } = queueFor(asset, tasks);
-  const last = asset.wantedQueue.flatMap(id => endOf(tasks.find(t => t.id === id)!.action, trail) ?? []).at(-1);
-  const start = last ?? fix;
+  const queue = asset.wantedQueue.map(id => tasks.find(t => t.id === id)!);
+  const { legs, end: start } = legsOf(queue, routeFix(asset, tasks, fix, events), asset.running);
+  const fromStop = legs.some(leg => leg.to);
   const altitude = hasFlightHeight && typeof ground === "number" ? ground + Number(height) : undefined;
   const { maxAltitude } = asset.description.limits;
   const ready = live && sending !== draft && (!aircraft || typeof ground === "number") && (!hasFlightHeight || Number.isFinite(altitude) && height.trim() !== "");
@@ -75,7 +76,7 @@ export function SendTask({ view }: { view: MapView }) {
       <h2>Move {asset.name} here</h2>
       <dl className="facts">
         <dt>Position</dt><dd>{place(draft)}</dd>
-        {start && <><dt>{last ? "From last stop" : "Distance"}</dt><dd>{distance(metres(start, draft))} at {degrees(bearing(start, draft))}</dd></>}
+        {start && <><dt>{fromStop ? "From last stop" : "Distance"}</dt><dd>{distance(metres(start, draft))} at {degrees(bearing(start, draft))}</dd></>}
         <dt>Ground</dt><dd>{typeof ground === "number" ? meters(ground) : ground}</dd>
         {hasFlightHeight && <>
           <dt><label htmlFor="height">Above ground</label></dt>
