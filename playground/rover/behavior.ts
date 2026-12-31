@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { AssetEnd, Assignment, Report, Work } from "@atlas-field-systems/gateway/sdk";
 import { isTaskUpdate, type Position, type TaskId, type TaskUpdate } from "@atlas-field-systems/protocol";
 import { flightState, sighting, type RoverStart } from "./devices.ts";
-import type { AtRover, RoverAction } from "../model.ts";
+import { resetWork, type AtRover, type RoverAction } from "../model.ts";
 
 type Task = Work["tasks"][number];
 
@@ -57,11 +57,7 @@ export function createRover(
     running = undefined;
     paused = undefined;
     reportReadings = !!assignment;
-    const { position, airborne, battery, elevation } = state;
-    state = {
-      key, assignment, awaitingReassignment: !assignment, enabled: true,
-      position, airborne, battery, elevation, queue: [], latest: [],
-    };
+    state = resetWork(state, assignment);
     publish(state);
   }
 
