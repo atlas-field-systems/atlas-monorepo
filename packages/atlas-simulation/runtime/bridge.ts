@@ -131,3 +131,31 @@ export async function bridge(mapFetch: MapFetch, dist = join(import.meta.dirname
     },
   };
 }
+
+// One independently interruptible connection per screen, in front of the same HTTPS bridge.
+export async function screen(origin: string) {
+  const sockets = new Set<import("node:net").Socket>();
+  const { createServer, connect } = await import("node:net");
+  let connected = true;
+  const listener = createServer(socket => {
+    if (!connected) return socket.destroy();
+    const peer = connect(Number(new URL(origin).port), host);
+    const drop = () => { sockets.delete(socket); socket.destroy(); peer.destroy(); };
+    sockets.add(socket);
+    for (const end of [socket, peer]) end.on("error", drop).on("close", drop);
+    socket.pipe(peer).pipe(socket);
+  });
+  listener.listen(0, host);
+  await once(listener, "listening");
+  const address = listener.address();
+  if (!address || typeof address === "string") throw Error("Expected a screen port");
+  return {
+    url: "https://" + host + ":" + address.port,
+    get connected() { return connected; },
+    up() { connected = true; },
+    down() { connected = false; for (const socket of sockets) socket.destroy(); },
+    hold() { for (const socket of sockets) socket.pause(); },
+    release() { for (const socket of sockets) socket.resume(); },
+    close() { this.down(); listener.close(); },
+  };
+}

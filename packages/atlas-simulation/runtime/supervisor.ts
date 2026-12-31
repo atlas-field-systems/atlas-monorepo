@@ -1,6 +1,6 @@
 import { execFileSync, fork, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { get, type IncomingMessage } from "node:http";
 import { createServer, connect, type Socket } from "node:net";
 import { join } from "node:path";
@@ -12,10 +12,10 @@ import { connect as observe } from "@atlas-field-systems/client";
 import { Network } from "../network.ts";
 import type { Desk, Gateway, Rover, RoverMessage, RoverInput, Setup } from "../model.ts";
 import type { RoverStart } from "../rover/devices.ts";
-import type { Command, Message, Request } from "./field.ts";
+import type { Command, Message, Options, Request } from "./field.ts";
 
 const [home, data, origin, parentNet] = process.argv.slice(2);
-const setup: Setup = (await once(process, "message"))[0];
+const { setup, options }: { setup: Setup; options?: Options } = (await once(process, "message"))[0];
 const host = "127.0.0.1";
 const network = new Network(parentNet);
 const cli = join(import.meta.dirname, "../../../gateway/dist/cli/index.js");
@@ -36,9 +36,16 @@ async function mapFetch(url: string) {
   });
 }
 
-const core = await startCore({ data, cert, key: readFileSync(join(home, "key")), interfaces: [origin], mapFetch });
+function boot() {
+  return startCore({ data, cert, key: readFileSync(join(home, "key")), mapFetch,
+    interfaces: [origin, ...options?.screens ?? []],
+    mode: options?.initialAdmin ? "normal" : "open", initialAdmin: options?.initialAdmin });
+}
+let core = await boot();
+let online = true;
 const relays = new Set<Socket>();
 function forward(socket: Socket) {
+  if (!online) return socket.destroy();
   const target = connect({ host, port: Number(new URL(core.url).port) });
   relays.add(target);
   const close = () => {
@@ -53,10 +60,11 @@ const bridge = createServer(forward).listen(join(data, "core.sock"));
 await once(bridge, "listening");
 
 const operator = (name: string) => observe(core.url, { kind: "interface", name, deviceId: crypto.randomUUID() });
-const observer = await operator("Playground");
+const observer = options ? undefined : await operator("Playground");
 const rovers = new Map<string, { ip: string; rover: RoverStart; child?: ChildProcess }>();
-let currentRun = observer.run;
+let currentRun = observer?.run;
 function publish() {
+  if (!observer) return;
   if (currentRun !== observer.run) {
     currentRun = observer.run;
     for (const { child } of rovers.values()) child?.send({ run: currentRun } satisfies RoverInput);
@@ -64,8 +72,8 @@ function publish() {
   const { assets, gateways, tasks, observations } = observer.picture();
   send({ run: observer.run, core: { status: observer.status(), picture: { assets, gateways, tasks, observations } } });
 }
-observer.watchPicture(publish);
-observer.watchStatus(publish);
+observer?.watchPicture(publish);
+observer?.watchStatus(publish);
 const people = new Map<string, Desk>();
 const children = new Set<ChildProcess>();
 let patrol: Desk | undefined;
@@ -77,25 +85,50 @@ function supervise(child: ChildProcess, label: string) {
   });
 }
 
+const gateways = new Map<string, { gateway: Gateway; port: number; child?: ChildProcess; peers: Set<Socket>; attached: boolean }>();
+const preloads = options?.wire ? ["--import", options.wire] : [];
+function log(source: string, entry: unknown) {
+  if (options) send({ log: { source, at: new Date().toISOString(), entry } });
+}
+async function halt(record: { child?: ChildProcess }) {
+  const child = record.child!;
+  children.delete(child);
+  record.child = undefined;
+  const closed = once(child, "close");
+  child.kill();
+  await closed;
+}
 const trust = (key: string) => join(data, "gateway-" + key, "trust");
 async function addGateway(gateway: Gateway) {
-  const relay = createServer(forward).listen(0, host);
+  const peers = new Set<Socket>();
+  const relay = createServer(socket => {
+    if (!gateways.get(gateway.key)!.attached) return socket.destroy();
+    peers.add(socket);
+    socket.once("close", () => peers.delete(socket));
+    forward(socket);
+  }).listen(0, host);
   await once(relay, "listening");
   const address = relay.address();
   if (!address || typeof address === "string") throw Error("Expected a relay port");
   network.gateway(gateway.key, address.port);
-  const dir = join(data, "gateway-" + gateway.key);
-  mkdirSync(dir);
+  gateways.set(gateway.key, { gateway, port: address.port, peers, attached: true });
+  startGateway(gateway.key);
+}
+function startGateway(key: string) {
+  const record = gateways.get(key)!;
+  const { gateway, port } = record;
+  const dir = join(data, "gateway-" + key);
+  mkdirSync(dir, { recursive: true });
   const child = spawn(
     process.execPath,
     [
-      cli,
+      ...preloads, cli,
       "start",
       "--fieldlink",
       "ip",
       "--name=" + gateway.name,
       "--core",
-      "https://" + host + ":" + address.port,
+      "https://" + host + ":" + port,
       "--ca",
       join(home, "cert"),
       "--trust",
@@ -105,15 +138,17 @@ async function addGateway(gateway: Gateway) {
     ],
     { stdio: ["ignore", "pipe", "inherit"] },
   );
+  record.child = child;
   supervise(child, gateway.name);
   createInterface({ input: child.stdout }).on("line", (line) => {
     if (!line.startsWith("{")) return;
+    log(gateway.key, JSON.parse(line));
     const { event, gatewayId, run, assetId, reportId, receivedAt, forwardedAt, reason } = JSON.parse(line);
     if (event === "listening" || event === "online") {
       send({ gateway: gateway.key, gatewayId });
     } else if (event === "forwarded" || event === "confirmed") {
       send({ run, trace: { source: "gateway", gateway: gateway.key, assetId, reportId, receivedAt, forwardedAt } });
-    } else if (reason) console.error(gateway.name, reason);
+    } else if (reason && !options) console.error(gateway.name, reason);
   });
 }
 
@@ -122,19 +157,24 @@ function startRover(key: string) {
   const record = rovers.get(key)!;
   const { ip, rover } = record;
   const file = join(data, "rover-" + key);
-  execFileSync(process.execPath, [cli, "rover-file", "--trust", trust(rover.via), "--id", key, "--out", file]);
+  if (!existsSync(file)) execFileSync(process.execPath, [cli, "rover-file", "--trust", trust(rover.via), "--id", key, "--out", file]);
   const child = fork(join(import.meta.dirname, "../rover/index.ts"), [file, JSON.stringify(rover)], {
     env: { ...process.env, ATLAS_IP_INTERFACE: ip },
+    execArgv: preloads, stdio: ["ignore", "pipe", "inherit", "ipc"],
   });
   record.child = child;
   supervise(child, rover.name);
+  createInterface({ input: child.stdout! }).on("line", line => {
+    if (options) log(key, JSON.parse(line));
+    else console.log(line);
+  });
   let last = rover.route[0];
   child.on("message", (message: RoverMessage) => {
     if ("state" in message) {
       if (message.state.assignment) joined.set(key, message.state.assignment.assetId);
       send(message);
       const point = message.report?.position;
-      if (rover.type === "quadcopter" && point &&
+      if (observer && rover.type === "quadcopter" && point &&
           (point.latitude !== last.latitude || point.longitude !== last.longitude)) {
         last = point;
         // The launch height is supplied by the setup. Elsewhere use the same terrain as Atlas.
@@ -187,6 +227,28 @@ async function setPatrol(connected: boolean) {
 
 async function apply(id: number, action: Command) {
   switch (action.kind) {
+    case "stopCore":
+      online = false;
+      return core.close();
+    case "startCore":
+      core = await boot();
+      online = true;
+      return;
+    case "stopGateway":
+      return halt(gateways.get(action.key)!);
+    case "startGateway":
+      return startGateway(action.key);
+    case "attach":
+    case "detach": {
+      const relay = gateways.get(action.key)!;
+      relay.attached = action.kind === "attach";
+      if (!relay.attached) for (const peer of relay.peers) peer.destroy();
+      return;
+    }
+    case "restart":
+      await halt(rovers.get(action.key)!);
+      joined.delete(action.key);
+      return startRover(action.key);
     case "addGateway":
       return addGateway(action.gateway);
     case "addRover":
@@ -239,7 +301,7 @@ async function apply(id: number, action: Command) {
 }
 async function stop() {
   clearInterval(sampling);
-  observer.close();
+  observer?.close();
   patrol?.close();
   for (const person of people.values()) person.close();
   const exited = Array.from(children, (child) => once(child, "exit"));
@@ -248,7 +310,7 @@ async function stop() {
   await Promise.all(exited);
   // Under total packet loss even a TLS handshake can outlive the Gateway.
   for (const relay of relays) relay.destroy();
-  await core.close();
+  if (online) await core.close();
   process.exit();
 }
 for (const gateway of setup.gateways) await addGateway(gateway);
@@ -261,8 +323,8 @@ process.on("message", async (message: Request | "stop") => {
   if (message === "stop") return stop();
   const { id, action } = message;
   try {
-    if (observer.status() !== "live") throw Error("Playground lost Core. Load a setup to reconnect.");
-    if (message.run !== observer.run) throw Error("Run changed. Read the current frame first.");
+    if (observer && observer.status() !== "live") throw Error("Playground lost Core. Load a setup to reconnect.");
+    if (observer && message.run !== observer.run) throw Error("Run changed. Read the current frame first.");
     await apply(id, action);
     send({ id });
   } catch (error) {
