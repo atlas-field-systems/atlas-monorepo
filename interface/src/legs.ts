@@ -46,7 +46,8 @@ export function routeFix({ id, running, wantedQueue, catchingUp }: Asset, tasks:
   if (!unresolved) return fix;
   const { started } = unresolved;
   if (running) {
-    if (fix.duringTask === running.taskId && fix.time >= Date.parse(started)) return fix;
+    // The same Move can resume after a return. Only a running report since that return locates the Move.
+    if (fix.duringTask?.taskId === running.taskId && fix.duringTask.eventTime >= started) return fix;
     // A newly joined operator can recover the original start from activity.
     if (events.some(e => e.type === "task" && e.update.taskId === running.taskId && e.update.state === "running" &&
       e.update.eventTime >= started && Date.parse(e.update.eventTime) <= fix.time)) return fix;
