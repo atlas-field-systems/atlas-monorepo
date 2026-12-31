@@ -299,6 +299,10 @@ test("Handoffs: Scout and North keep their last receipts after Activity rolls ov
   const north = await handoff.textContent();
   assert.notEqual(north, scout);
   assert.match(north, /Gateway received .*Forwarded/);
+  await click("Mule Fieldlink");
+  const mule = await handoff.textContent();
+  await click("Cut");
+  await button(desk, "Restore").waitFor();
 
   for (let percentage = 100; percentage > 50; percentage--) {
     const receipt = await api.act(run, { kind: "battery", rover: "scout", percentage });
@@ -310,6 +314,12 @@ test("Handoffs: Scout and North keep their last receipts after Activity rolls ov
   const field = await handoff.textContent();
   await click("North uplink");
   assert.deepEqual([field, await handoff.textContent()], [scout, north]);
+  await click("Restore");
+  await wait(async () => assert.notEqual(await handoff.textContent(), north));
+  await click("Mule Fieldlink");
+  await wait(async () => assert.notEqual(await handoff.textContent(), mule));
+  const { handoffs } = await current();
+  assert.deepEqual(handoffs.find(h => h.link.rover === "mule").receipt, handoffs.find(h => h.link.gateway === "north").receipt);
 });
 
 test("Navigation: move in Playground, replace queued work in Atlas and drive home automatically", async (t) => {
