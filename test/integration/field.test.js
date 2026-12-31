@@ -284,3 +284,89 @@ test("Scout's clock jumps ahead and recovers while the map is open", async t => 
   await page.clock.setFixedTime(new Date(Date.parse(recovered.measuredAt) - 1000));
   await visible(row, "Clock ahead");
 });
+
+test("Wide readings and status changes keep their lines in Asset details", async t => {
+  const field = await lab(t);
+  await field.startGateway();
+  const pilot = await field.asset("Pilot");
+  const { page } = await field.open();
+  const point = { latitude: -38.88888, longitude: -178.88888, altitude: 8888 };
+  await pilot.do("position", point);
+  await pilot.do("battery", 100);
+  await map(page, "Pilot");
+  await reading(page, "Position", place(point));
+  await reading(page, "Above ground", "8,788 m");
+  await reading(page, "Battery", "100%");
+  await reading(page, "Pause", "Not reported");
+  await page.evaluate(() => document.fonts.ready);
+
+  async function check(label, positionLines = 1) {
+    const issues = await page.locator(".readings[data-then]").evaluate((table, positionLines) => {
+      const problems = [];
+      if (table.offsetWidth > table.parentElement.clientWidth) problems.push("Table wider than panel");
+      for (const row of table.tBodies[0].rows) {
+        const name = row.cells[0].textContent;
+        const lines = name === "Position" ? positionLines : 1;
+        const value = row.cells[1];
+        const style = getComputedStyle(value);
+        const height = value.offsetHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+        if (Math.round(height / parseFloat(style.lineHeight)) !== lines) problems.push(name + " changed height");
+        for (const cell of row.cells) if (cell.scrollWidth > cell.clientWidth) problems.push(cell.textContent + " overflows");
+      }
+      return problems;
+    }, positionLines);
+    same(label, issues, []);
+  }
+
+  await check("live");
+  await page.clock.setFixedTime(new Date(Date.parse(fixes(pilot)[0].measuredAt) - 1000));
+  await visible(page.getByRole("row", { name: /^Position / }), "Clock ahead");
+  await check("clock warning");
+  const edge = page.getByRole("separator", { name: "Sidebar width" });
+  async function narrow() {
+    await edge.press("ArrowLeft");
+    await edge.press("ArrowLeft");
+  }
+  await narrow();
+  await check("narrow sidebar");
+
+  await page.clock.setFixedTime(new Date());
+  await page.locator(".timeline .track").click({ position: { x: 2, y: 30 } });
+  await reading(page, "Position", place(point), true);
+  await check("comparing coordinates", 2);
+  await page.route("**/maps/height?*", route => route.fulfill({ status: 503 }));
+  const next = { ...point, latitude: -38.89888 };
+  await pilot.do("position", next);
+  await reading(page, "Above ground", "Not reported");
+  await check("missing terrain", 2);
+  const positions = page.getByRole("row", { name: /^Position / }).locator("td");
+  same("latitude above longitude in both columns", await positions.allInnerTexts(),
+    [next, point].map(p => place(p).replace(", ", ",\n")));
+  for (let i = 0; i < 8; i++) await edge.press("ArrowRight");
+  await check("wide comparison");
+  same("full positions side by side", await positions.allInnerTexts(), [place(next), place(point)]);
+  await edge.dblclick();
+  await narrow();
+
+  await page.getByText("Back to live").click();
+  await button(page, "Return home").click();
+  await button(page, "Cancel").click();
+  await visible(page.locator(".task"), "Cancel requested");
+  const status = page.locator(".task .end");
+  same("one line for cancellation", await status.evaluate(el => el.offsetHeight === parseFloat(getComputedStyle(el).lineHeight)), true);
+
+  // The status, speed, altitude and full charge must fit together.
+  await button(page, "Pause").click();
+  await page.locator(".back").click();
+  async function checkSummary(row) {
+    await visible(row, "Pause requested");
+    await row.getByText(/m\/s$/).waitFor();
+    await visible(row, "100%");
+    same("summary fits", await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+  }
+  await checkSummary(tab(page, "Pilot").locator(".tab-info"));
+  await page.getByTitle("Home").click();
+  await checkSummary(tab(page, "Pilot").locator(".tab-info"));
+  await page.locator(".home-system a h2").click();
+  await checkSummary(page.locator(".diagram .node").filter({ hasText: "Pilot" }).locator(".node-info"));
+});
