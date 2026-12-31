@@ -151,8 +151,8 @@ export async function open(setup: Setup, mapFetch: MapFetch = fetch) {
         throw Error("Unknown link");
     }
     await field.act({ id, action });
-    // Atlas can disconnect operators while the action is in flight.
-    frame.setup = { ...next, people: frame.setup.people };
+    const connectedOperators = frame.setup.people;
+    frame.setup = { ...next, people: connectedOperators };
     if (action.kind === "cut" || action.kind === "restore") {
       frame.cuts = frame.cuts.filter((l) => !sameLink(action.link, l));
       if (action.kind === "cut") frame.cuts.push(action.link);
