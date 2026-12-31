@@ -35,7 +35,7 @@ Setup checks certificate trust before asking for a key. Use `--ca FILE` for a lo
 
 Run `atlas-gateway --help` to list commands. Run `atlas-gateway stop field` to stop the systemd user service. Setup leaves the service stopped. Start another instance with its own name and trust file to run both at once. Foreground tests can supply `--instance DIR` to reuse a private folder for the Run, Gateway ID, rover assignments and pending reports.
 
-The CLI starts and stops individual Gateways. Both modes run the same software and can share a computer. The [Simulator design](../../simulator/docs/simulator.md#starting-a-run) calls for running it in an isolated container with Core's address, public CA file and Gateway key.
+The CLI starts and stops individual Gateways. Both modes run the same software and can share a computer.
 
 ## Fieldlink installation
 
