@@ -1,12 +1,14 @@
 import type { Action, Frame, Link, Rover } from "../model.ts";
 import { coords, element, taskName, time } from "./network.ts";
 
-export function trace(frame: Frame, focus: Rover[] | undefined, reports: boolean) {
+type Focus = { gateway: string; rovers: Rover[] };
+
+export function trace(frame: Frame, focus: Focus | undefined, reports: boolean) {
   const rows = document.createDocumentFragment();
   const rover = (key: string) => frame.setup.rovers.find(r => r.key === key)?.name ?? key;
   const gateway = (key: string) => frame.setup.gateways.find(g => g.key === key)?.name ?? key;
   const link = (l: Link) => l.kind === "field" ? rover(l.rover) + " Fieldlink" : gateway(l.gateway) + " DataLink";
-  const selected = (key: string) => !focus || focus.some(r => r.key === key || r.via === key);
+  const selected = (key: string) => !focus || focus.gateway === key || focus.rovers.some(r => r.key === key);
   const assignments = frame.rovers.filter(r => selected(r.key)).map(r => r.assignment?.assetId);
   const senders = new Map<string, string>();
   for (const { item } of frame.recent) {

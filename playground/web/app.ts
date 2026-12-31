@@ -186,7 +186,9 @@ export function mount(client: Playground): void {
   }
 
   function showTrace() {
-    get("#events").replaceChildren(trace(frame, scope.selectedIndex ? focused : undefined, reports.checked));
+    const gateway = selection.kind === "uplink" ? selection.gateway : focused[0]?.via;
+    const focus = scope.selectedIndex ? { gateway, rovers: focused } : undefined;
+    get("#events").replaceChildren(trace(frame, focus, reports.checked));
   }
   scope.onchange = reports.onchange = showTrace;
 
@@ -366,9 +368,22 @@ export function mount(client: Playground): void {
         choose(first ? { kind: "rover", rover: first.key } : { kind: "core" });
       } else render();
     }
+  }
+
+  function disconnected(cause?: unknown) {
+    dialog.close();
     get("#status").className = "hot";
     get("#status").textContent = "Connection lost";
-    error("Playground disconnected");
+    const core = document.querySelector("#core-status");
+    if (core) {
+      core.textContent = "Stale";
+      core.className = "hot";
+    }
+    button("find").disabled = true;
+    for (const control of document.querySelectorAll("main button, main input, main select")) {
+      control.setAttribute("disabled", "");
+    }
+    error("Playground disconnected" + (cause ? " · " + String(cause) : ""));
   }
-  watch().catch(e => error(String(e)));
+  watch().then(disconnected, disconnected);
 }

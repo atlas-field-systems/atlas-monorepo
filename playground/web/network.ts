@@ -51,7 +51,8 @@ export function network(root: HTMLElement, select: (target: Selection) => void) 
     const button = element("button", "", "node");
     const status = element("span");
     const detail = element("small");
-    if (target.kind !== "core") {
+    if (target.kind === "core") detail.id = "core-status";
+    else {
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       svg.setAttribute("aria-hidden", "true");
       const use = document.createElementNS(svg.namespaceURI, "use");
