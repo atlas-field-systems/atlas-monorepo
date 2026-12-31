@@ -4,17 +4,7 @@ Each [Gateway instance](cli.md) uses the shared Atlas client library to connect 
 
 ## The shared picture
 
-In a normal Run, Core authenticates the Gateway by API key and assigns it a Gateway ID. Core identifies the Gateway from its authenticated connection. The rover never needs it. Core trusts the Gateway to register Assets.
-
-Core owns shared state. On each connection, Core sends the complete picture the client is allowed to see. It then sends changes in batches, with each changed record in full.
-
-The shared client connects, reconnects, validates data and sends requests. It caches the picture and notifies the Gateway locally when records change.
-
-Every Gateway sees the full live operation, including all Gateways, their Assets, reports, Tasks, queues, Observations, shared map features, file details and Plugin Job status.
-
-The Gateway can request any shared operational data from Core. The shared client offers active Run history, file contents, map tiles, terrain and detailed Plugin Job results on demand. Core excludes operator identities and administrative data from the initial picture, changes and replies.
-
-Gateways need no direct connection to one another or to Interfaces. Every Gateway sees a Task for rover `A7`, but only the Gateway that registered the rover acts on it.
+[Core authenticates the Gateway](../../core/docs/gateway.md#identity) and supplies the [operational picture](../../core/docs/gateway.md#what-flows-each-way). Every Gateway sees a Task for rover `A7`, but only the Gateway that registered the rover acts on it. The [client](../../packages/atlas-client/README.md#recover-a-connection) keeps that picture current.
 
 ## How a rover appears in Atlas
 
@@ -41,11 +31,7 @@ The rover owns its actual queue. Only it can confirm that work was queued or sta
 
 A pending Task may already be on its way. The Gateway records each handoff with Core before giving the Task to the Fieldlink. It remembers those IDs while running and checks Core’s work history on return. The last known handoff determines who can confirm cancellation.
 
-| Where the Task reached | Who confirms |
-| --- | --- |
-| Core knows it never sent the Task to the registering Gateway | Core cancels it immediately and sends neither message. |
-| The Gateway received the Task and knows it never gave it to the Fieldlink | The Gateway drops the Task and confirms cancellation to Core. Neither message crosses the Fieldlink. |
-| The Task may already have reached the Fieldlink | The Gateway forwards the cancellation and the rover confirms the outcome. |
+See [who confirms cancellation](../../core/docs/core.md#cancellation) at each handoff.
 
 If the rover first receives the Task and cancellation together, it confirms cancellation without starting the work.
 

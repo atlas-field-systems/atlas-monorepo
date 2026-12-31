@@ -20,16 +20,7 @@ function destination(input: unknown): Position | undefined {
 }
 ```
 
-| Passing record | Rejected record | Reason for rejection |
-| --- | --- | --- |
-| [Commands](examples/commands.json) | [Incomplete destination](invalid/command.json) | Missing longitude |
-| [Observations](examples/observations.json) | [Asset symbol on a sighting](invalid/observation.json) | SIDC belongs to the Asset |
-| [Asset running update](examples/asset.json) | [Failed Task](invalid/task-update.json) | Missing reason |
-| [Asset queue](examples/asset.json) | [Duplicate Task](invalid/queue.json) | T1 appears twice |
-
 Use `GatewayAdmin` for the full example and `Gateway` for the operational view. Core chooses the view, checks permissions, compares requests with registered capabilities and limits, and applies state transitions. Protocol validates individual records. GeoJSON checks cover coordinate order constraints, ranges and array sizes. Each ring must end at its first coordinate, including holes. Polygon topology is unchecked.
-
-Free text must be valid Unicode. Tab, newline and carriage return are the only allowed control characters. Failed Tasks and Plugin Jobs require a reason with at least one non-whitespace character.
 
 Task updates and confirmed queues remain provisional through Core testing. Tracks have no schema or validator yet.
 
@@ -49,36 +40,13 @@ Show every planned field in each example, including optional fields. Show mutual
 | [Object](examples/object.json) | Metadata for an uploaded file. |
 | [Track](examples/track.json) | Placeholder only. All fields are provisional. |
 
-## Shared components
-
-Each component shows a reusable piece of JSON. Each example includes its values in full. When changing a component, update its uses in the same pass.
-
-| Component | Where it fits |
-| --- | --- |
-| [Identity](components/identity.json) | A record uses `id` for itself and `name` when named. References use the role, such as `assetId`, `pluginId` or `sourceId`. |
-| [Contact](components/contact.json) | Assets, Gateways and Plugins share `contact.status`. Core also tracks `lastContactAt` for direct connections. |
-| [Position](components/position.json) | The Asset Position report, move destination, sensor origin and point locations all use the same coordinates. Heading belongs to the report. |
-| [Geometry](components/geometry.json) | Geo Features, area locations and geographic Plugin Job targets use GeoJSON. |
-| [Uncertainty](components/uncertainty.json) | Each [location form](examples/locations.json) groups its errors under `uncertainty`. Bearing and elevation errors use degrees. Distance and coordinate errors use meters. |
-| [Orientation](components/orientation.json) | A camera reports bearing and elevation independently of Asset heading. |
-| [Velocity](components/velocity.json) | Each sighting can give its own velocity and speed error. |
-| [Classification](components/classification.json) | Both forms allow affiliation. Only an Asset description carries a SIDC. An Observation gives its kind. |
-| [Attribution](components/attribution.json) | Tasks, Plugin Jobs, Geo Features and Objects record who created them and when. For Objects, creation is upload. |
-| [Execution](components/execution.json) | Tasks and Plugin Jobs share state, event time, reason and cancellation request. Only Tasks have a queued state. |
-| [Diagnostic](components/diagnostic.json) | A Fieldlink describes each measured value and its unit. |
-| [Setting](components/setting.json) | Gateway and Fieldlink configuration includes the value and whether a change requires a restart. |
-
-### Following a Position
-
-In [Asset A7](examples/asset.json), `description.reports` lists supported report names. The separate `reports` array holds current measurements. Observations live in their own threads.
-
-Compare the Position report with [Task T1](examples/task.json). The first gives the current position. The Task’s `action` contains a complete [move-to Command](examples/commands.json) whose `position` gives the destination.
+See [shared component examples](components/) for records reused across the Protocol.
 
 ## Asset description
 
 At registration the Asset declares its type, supported [Commands](#commands), [Reports](#reports) and [Settings](#settings), and its operating limits. Its optional [classification](#symbology-and-classification) can include `affiliation` and a 20-digit `sidc`. These stay fixed for the Run, including across reconnects. The Gateway passes the declaration through to Core.
 
-The supported types are `quadcopter`, `fixed-wing`, `rover` and `sensor`. [Integrate each new type explicitly](../core/docs/build.md#changing-asset-support). Any supported type can combine any of the capabilities in this catalogue. For example, two rovers can both report Position while only one reports Battery.
+The [description schema](schemas/assets/Description.json) lists supported types. [Integrate each new type explicitly](../core/docs/build.md#changing-asset-support). Any supported type can combine any of the capabilities in this catalogue. For example, two rovers can both report Position while only one reports Battery.
 
 Each Command, Report or Setting is a capability. Define its inputs or values, units, behavior and applicable limits here when a real Asset needs it. The Asset implements the behavior, including any device-specific adaptation.
 
@@ -131,8 +99,7 @@ The Asset sets its reporting rate and timestamps each Report at measurement. The
 
 The Interface uses MIL-STD-2525D/E map symbols.
 
-- Assets and Observations can supply `affiliation`. Its values are `friendly`, `hostile`, `neutral`, `unknown` or `suspect`.
-- Only the Asset description can supply `sidc`, a 20-digit Symbol Identification Code.
+See [Asset classification](schemas/assets/AssetClassification.json) and [Observation classification](schemas/observations/ObservationClassification.json) for the available fields.
 
 With neither field supplied, the Interface draws a friendly Asset symbol based on type. For Observations it uses the reported kind and defaults missing affiliation to unknown. These display defaults leave the reported data unchanged.
 
@@ -140,8 +107,7 @@ With neither field supplied, the Interface draws a friendly Asset symbol based o
 
 Each Observation identifies its source (Asset or Plugin), thread, observed time, kind, sensor and location. It can include a free-text note. Use the time the source observed it. A late ADS-B packet keeps the time the plane sent it.
 
-- Kinds are `person`, `vehicle`, `vessel`, `aircraft`, `animal` and `other`. Adding a shared kind changes the API.
-- Sensors are `camera`, `thermal`, `radar`, `rf`, `acoustic`, `lidar`, `human` and `other`.
+- Adding a shared [kind](schemas/observations/ObservationClassification.json) changes the API. [Observation](schemas/observations/Observation.json) lists the sensors.
 - A source may report [affiliation](#symbology-and-classification), motion and confidence for this sighting. These fields do not create a Track.
   - `velocity` gives east and north components, optionally up, in meters per second (ENU). The optional speed error uses the same units.
   - `confidence` describes detection confidence from 0 to 1 inclusive.

@@ -112,13 +112,7 @@ While connected to Core, you can send work to an out-of-contact Asset. Mark its 
 
 Show **Cancel requested** until there is a confirmed outcome. Pending status alone cannot tell you how far a Task travelled.
 
-| Last handoff | What the Interface shows |
-| --- | --- |
-| Core knows it never sent the Task to the Gateway | **Cancelled** as soon as Core confirms it. |
-| The Gateway received it and knows it never passed it to the Fieldlink | **Cancelled** when the Gateway drops it and confirms through Core. |
-| The Task may already have reached the Fieldlink | **Cancel requested** until the Asset reports the outcome. |
-
-The [Gateway blueprint](../../gateway/docs/gateway.md#cancelling-a-task) describes the handoff.
+Show **Cancelled** only when [the responsible system confirms cancellation](../../core/docs/core.md#cancellation).
 
 ## Plugin Jobs
 

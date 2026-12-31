@@ -1,10 +1,6 @@
 # Atlas client
 
-This shared TypeScript client uses WebSocket and fetch. The first exercise runs on Node. Its [contract](../../core/docs/api.md#client-library) lives with the Atlas API.
-
-The client connects to Core, checks messages, matches replies and keeps one local picture per connection. It updates related records together before notifying readers. Core decides which records change. The [Atlas Protocol](../../protocol/README.md) defines the shared meanings of Asset records.
-
-The Interface, Gateway, Plugins and direct Simulator operator use this client. The [Fieldlink SDK](../../gateway/docs/fieldlinks.md#fieldlink-sdk) handles the separate boundary between a Gateway and its Fieldlink.
+Use the same [Atlas API client](../../core/docs/api.md#client-library) in Node and the browser. The [Fieldlink SDK](../../gateway/docs/fieldlinks.md#fieldlink-sdk) handles the separate connection between a Gateway and its Assets.
 
 ## Read the current picture and trail
 

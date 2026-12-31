@@ -26,7 +26,7 @@ The [Gateway](../gateway/README.md), [Interface](../interface/README.md) and [Si
 Use Node 24 or newer, npm and OpenSSL. Run from the repository root on Linux.
 
 ```sh
-npm ci
+npm ci --prefix protocol && npm ci
 npm test
 npm run exercise
 ```
@@ -65,7 +65,6 @@ If a write stopped partway through the final JSON object, Core replays the compl
 - Core validates retained entries, rebuilds registrations and history, and appends a new `Started` decision to the same log. Shutdown disconnects and the next start show the maintenance gap. Each start leaves all Gateways and Assets out of contact. Heartbeats are live only, so the restored Gateway contact time comes from its last logged connection.
 - Core uses the same event ordering for restored work and HTTPS history. It restores the picture without issuing requests. Reconnect with the Gateway key in normal mode or saved Gateway ID in open mode to recover the last contact verdict, queued work and outstanding cancellations. Send missing Positions with their original times. Interfaces receive fresh history tokens.
 - [API version 1](../packages/atlas-api/api.json) adds only a Run entry, `Dispatched`. It records Core as source and actor, the owner Gateway ID, Task ID and decision time immediately before the first update or snapshot that sends unfinished work to its owner. From then on Core cannot guarantee the Task stayed local, even if the write is interrupted. A dispatch does not establish Fieldlink handoff. The Gateway’s separate `HandedOff` report blocks Gateway cancellation confirmation across restarts.
-- [Restart checks](test/work.test.js) compare the running rover, all 24 delayed-report orders and a pre-creation completion with retained history. The [registration check](test/registration.test.js) verifies continued IDs.
 
 ## Inspect and end a Run
 
@@ -78,10 +77,6 @@ If a write stopped partway through the final JSON object, Core replays the compl
 
 ## Recover contact
 
-The [contact checks](test/contact.test.js) use isolated TLS connections. The timeout check drops heartbeat traffic in each direction after two exchanges and measures silence in real time. The retry check advances timers while the original Gateway connection survives. The [browser check](test/browser/consumer.test.js) drops the live connection and advances Chrome's clock through a retry.
-
-The [API schema](../packages/atlas-api/api.json) stays at version 1 until release.
-
 - Both sides use `Heartbeat` over the live socket. Only a heartbeat resets the five-second timer after identification. Core updates the Gateway's last contact in the live picture. The Run records `Connected` and Core's `Disconnected` decision once per session.
 - In an open Run, `GatewayConnect.gatewayId` resumes an existing registration. WebSocket close code 4009 means the previous connection is still live. Code 4004 means the ID is unknown. Neither creates a registration.
 - `GatewayRecord` uses Protocol's contact and health definitions. Protocol's full Gateway requires health and a Fieldlink on arrival. Here the Gateway can connect before it reports health. The API omits unknown health and leaves Fieldlink details for management.
@@ -91,7 +86,7 @@ See the [client recovery guide](../packages/atlas-client/README.md#recover-a-con
 
 ## Request work offline
 
-The [work checks](test/work.test.js) exercise [API version 1](../packages/atlas-api/api.json) with independent TLS clients. The [client examples](../packages/atlas-client/README.md#queue-work-and-request-pause) show how to compare requested and applied pause.
+The [client examples](../packages/atlas-client/README.md#queue-work-and-request-pause) show how to compare requested and applied pause.
 
 - An open Run Interface sends a `CommandRequest` with a Protocol Command. Core checks registration, support and explicit altitude against the declared ceiling. Availability and contact never expire pending work. A `TaskAccepted` reply identifies the Task. One update contains the pending Task and the Asset with its entire wanted queue.
 - A `SettingRequest` carries a Protocol AssetSetting. A request updates only the requested value. The owner's latest applied Setting report remains independent. Historical Asset reads include the requests effective at that instant.
@@ -103,7 +98,7 @@ A fresh registration always starts empty, including when a rover returns to a pr
 
 ## Confirm queues and execution
 
-The [API schema](../packages/atlas-api/api.json) stays at version 1. The [work tests](test/work.test.js) and [sandboxed browser](test/browser/consumer.test.js) exercise the [client calls](../packages/atlas-client/README.md#follow-confirmed-work).
+The [work tests](test/work.test.js) and [sandboxed browser](test/browser/consumer.test.js) exercise the [client calls](../packages/atlas-client/README.md#follow-confirmed-work).
 
 - An open Run Interface sends a `ReorderRequest` with every wanted ID exactly once. The running Task stays first. Core records `Reordered` with the device and decision time. Only the wanted order changes.
 - Only the registering Gateway sends `QueueRequest` and `TaskRequest` for Tasks assigned to the Asset. They carry Protocol's ConfirmedQueue and TaskUpdate respectively. Core writes `QueueReceived` or `TaskReceived` with the Asset source, Gateway actor, raw report and receipt time. Report IDs stay in diagnostics. All three requests use the existing accepted and refused replies.
@@ -114,8 +109,6 @@ Protocol's queue and execution records cover these reports directly. The API car
 
 ## Cancel and replace work
 
-[API version 1](../packages/atlas-api/api.json) uses the same accepted and refused replies. The [work checks](test/work.test.js) use independent TLS clients on both sides of each handoff. The [browser check](test/browser/consumer.test.js) replaces two queued Tasks in a single update.
-
 - Core records the first [dispatch](#resume-a-run) to the owning Gateway. A disconnect leaves that evidence intact. Other Gateways receive operational copies only.
 - An open Run Interface sends a `CancelRequest`. Core appends `CancelRequested` with requester, decision time and target. For work never sent to the owner, the target records Core confirmation immediately. Finished work stays visible and leaves delivery.
 - Only the registering Gateway can report `handoff` or attest with `confirmUnsent` that it dropped work before Fieldlink handoff. Core records `HandedOff` and `ConfirmedUnsent` with Gateway ID and receipt time. A recorded handoff, queue membership or execution prevents Gateway confirmation. The Gateway is responsible for knowing what it handed off. The Asset reports its actual outcome through the existing Task update.
@@ -125,8 +118,6 @@ Protocol's queue and execution records cover these reports directly. The API car
 [Client examples](../packages/atlas-client/README.md#cancel-and-replace-work) show how to inspect outstanding cancellations and distinguish delivery from visibility.
 
 ## Reconcile delayed work
-
-The [work checks](test/work.test.js) compare live watches, new clients and HTTPS state across all 24 arrival orders of two starts, the second completion and an empty queue. The [browser check](test/browser/consumer.test.js) also receives an earlier start after completion.
 
 - Core rebuilds one Asset’s work from accepted requests and handoff decisions, then applies its reports in event order. The same calculation supplies historical state using only events through the selected instant. A Task first appears at creation, even if its reported outcome predates creation. A later cancellation request retains its attribution when an earlier outcome arrives.
 - The first accepted final outcome stands. A displaced Task keeps its last execution until its own outcome arrives. Only the Asset’s current `running` record pins a queue head. Before any queue report, the first start supplies the effective time. Once reports exist, the latest queue’s effective time survives changes to the displayed order.
@@ -148,11 +139,9 @@ Core listens on loopback by default. A normal Run can listen on the network with
 - All signed-in users can inspect operational data and history. Operators and Admins also manage work. Only Admins inspect or end the Run. Core checks each request in arrival order. Task creators, cancellation and reorder requesters and normal Interface Command refusals carry the username. The log keeps actor credit after deletion. Account changes and credentials stay out of logs.
 - Account requests use the existing accepted and refused replies. Every change ends the affected user's sessions. Devices and accounts are outside Atlas Protocol. No Protocol change is needed.
 
-The [access tests](test/access.test.js) register a rover through an authenticated Gateway for normal work tests. The [browser checks](test/browser/consumer.test.js) include reload and outage recovery across two trusted HTTPS origins.
-
 ## Control Gateway access
 
-The [API schema](../packages/atlas-api/api.json) remains at version 1 until release. See the [client example](../packages/atlas-client/README.md#use-a-gateway-key) and [sandboxed browser checks](test/browser/consumer.test.js).
+See the [client example](../packages/atlas-client/README.md#use-a-gateway-key) and [sandboxed browser checks](test/browser/consumer.test.js).
 
 - Only a signed-in Admin can send a `KeyRequest`. `createKey` takes a nonblank label and kind (`gateway` or `plugin`). Only the issuing reply, `KeyCreated`, carries the secret alongside `KeyMetadata`. `listKeys` returns a `KeyList` with each active key’s public ID, kind, label and UTC creation time. `revokeKey` takes that ID and returns the ordinary accepted or refused reply.
 - Core generates 32 random bytes per key and returns them as unpadded base64url. SQLite retains the SHA-256 digest, metadata and last Run and program ID. A normal Gateway uses `KeyConnect` over WSS and the key as a bearer credential for HTTPS history. It cannot request an Interface ticket. Open Runs skip key management and use `GatewayConnect`.
@@ -160,7 +149,7 @@ The [API schema](../packages/atlas-api/api.json) remains at version 1 until rele
 - Both modes share the same operational fields across Gateways. Snapshots, updates and historical state select Gateway contact and health, Asset declarations, reports, Settings, queues and Task execution. Work history includes decisions, raw reports and handoffs. Only the registering Gateway can report or deliver. Gateway responses exclude operator and device identities, key metadata and administrative records.
 - Protocol’s Task requires creator attribution. `OperationalTask` reuses Protocol IDs, Command and Execution and keeps creation and cancellation times without creator or requester. `AssetRecord` reuses Protocol queue fields. `GatewayRecord` uses operational components while health and Fieldlink details are still unknown on connection. See [online management](#manage-online-gateways) for the full view.
 
-The [contact matrix](test/loss.test.js) interrupts each direction in both modes and checks identities, watches and waiting work after recovery. The [access checks](test/access.test.js) compare live, late-joining, historical and restarted views. Test captures redact credentials before retaining frames.
+Test captures redact credentials before retaining frames.
 
 ## Review activity and service status
 
@@ -171,8 +160,6 @@ The [contact matrix](test/loss.test.js) interrupts each direction in both modes 
 - `ActivityEvent` selects validated Run entries for starts, connections, registrations, health and contact changes, availability, catch-up, work, refusals and requested or applied Settings. Credit comes from the recorded actor, including former users. Internal dispatch records and routine measurements stay out of the feed. The log rebuilds the same count after restart.
 - Every Interface role can read activity and request `service` over WSS. Normal HTTPS uses the login session and open HTTPS uses the live Interface history token. Gateways cannot read either result. The existing `devices` request gives Operators and Admins individual contact and last contact.
 - `ServiceReply.status` counts Interfaces, Gateways and Assets with contact yes. `uptimeMs` starts at Core startup and `runDurationMs` at the original Run start. `load` is the fraction of time the Node event loop was active over the last five seconds. `usedBytes` and `totalBytes` describe the filesystem holding Core data. Health reports `ok` while serving requests with space available or `storageFull` when no blocks are available to Core.
-
-Activity and service status belong to the API. No Protocol change was needed. See the [ordering and clock checks](test/activity.test.js) and [two-device browser exercise](test/browser/consumer.test.js).
 
 ## Manage online Gateways
 
@@ -195,7 +182,7 @@ Activity and service status belong to the API. No Protocol change was needed. Se
 
 Core uses WGS-84 geodesics for point bounds and radial measurements. Arcs sample at most one degree apart. Inner distances stop at zero. Bearings initially extend to maximum range. For areas, Core checks polygon topology, projects locally in metres around the first vertex, expands the boundary and fills newly enclosed gaps. Existing holes shrink with the margin and remain until they collapse. The original polygon stays in the measurement. Height is ground unless a point or area supplies both altitude and altitude error, including zero. The interval gives minimum and maximum EGM96 metres.
 
-The [Observation checks](test/observations.test.js) exercise all five regions and both transports. Protocol checks ring closure but deliberately leaves topology unchecked. A closed bow tie passes that structural check and Core refuses it. Protocol also allows altitude without an error. Core uses the ground rule in that case.
+Protocol checks ring closure but deliberately leaves topology unchecked. A closed bow tie passes that structural check and Core refuses it. Protocol also allows altitude without an error. Core uses the ground rule in that case.
 
 ### Terrain refinements
 

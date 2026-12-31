@@ -59,13 +59,15 @@ The IP Asset end keeps its last assignment in a private file beside the rover fi
 
 ## Fieldlink SDK
 
-A package exports a function that takes its own options and returns a [Fieldlink](../sdk/index.ts). Its `start` method receives the Gateway's registration, contact, availability and report callbacks. Registration returns the Run, Asset ID and last Observation thread number. If Core is unavailable, the Gateway can reuse a returning rover’s assignment. For a new rover it returns no assignment yet, so the IP Fieldlink tries again. A rejected declaration still stops the rover and gives a reason. The Asset end exposes that assignment and a stream of work. The Fieldlink tells the Gateway when an Asset has a backlog and when it clears. The Gateway’s report callback finishes once the report is safely on disk. The report callback accepts measurements, files, confirmed queues and Task updates. Report availability changes separately. The Gateway calls `send` with the complete queue, cancellations and requested settings on each change and each connection. On return, the Gateway sends the new available Commands to Core and keeps the original description.
+The [SDK](../sdk/index.ts) defines both ends of a Fieldlink. If Core is unavailable, the Gateway can reuse a returning rover’s assignment. A new rover must wait for an assignment. IP retries until it gets one or the Gateway rejects the declaration.
+
+The Gateway saves a valid report on disk before its callback returns. Report availability separately so the Gateway can refresh it without replacing the original description. See [work delivery](gateway.md#how-work-reaches-the-rover) for what to send on each change and reconnection.
 
 On a new connection the rover includes its previous assignment if it has one. When a Run changes, the Gateway calls `reset()` so the Fieldlink gets fresh declarations and discards pending deliveries from the closed Run.
 
 ### Check both ends
 
-Run `node --test test/fieldlink.test.js` from the built Gateway folder to check IP without starting Core or a Gateway. The [shared check](../sdk/check.ts) takes the Fieldlink module, its local options, a function that connects its Asset end and sample setting edits. It supplies a declaration and exercises the real transport through registration, work, cancellation, reports, disconnection, recovery and a change of Run. Each wait names the missing event and times out after six seconds.
+Run `node --test test/fieldlink.test.js` from the built Gateway folder to check IP without starting Core or a Gateway. The [shared check](../sdk/check.ts) exercises the real transport. See [Write a Fieldlink](#write-a-fieldlink) to run it against your own implementation.
 
 ### Sightings and files
 
