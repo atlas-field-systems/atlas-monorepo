@@ -166,8 +166,6 @@ export async function lab(t, { initialAdmin } = {}) {
     const context = await browser.newContext({ permissions: ["local-network-access"], ignoreHTTPSErrors: true, reducedMotion: "reduce", deviceScaleFactor: 0.75, viewport: { width: 1280, height: 860 } });
     context.setDefaultTimeout(patience);
     context.on("weberror", error => errors.push(error.error().message));
-    // clickButton() reads this to tell whether its click landed on a button that was turned off.
-    await context.addInitScript(() => addEventListener("pointerdown", e => window.pressedOff = !!e.target.closest?.("button:disabled"), true));
     // Serve only Vite's output. All API traffic goes to the real Core.
     await context.route(screen.url + "/**", route => {
       const { pathname } = new URL(route.request().url());

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   button,
+  clickButton,
   draft,
   history,
   map,
@@ -41,22 +42,22 @@ test("Flight: take off, refuse a high Move, fly to the chosen altitude, return a
   await map(atlas, "Pilot");
   await reading(atlas, "Battery", "78%");
   await reading(atlas, "Altitude", "100 m");
-  await button(atlas, "Take off").click();
+  await clickButton(button(atlas, "Take off"));
   await visible(history(atlas), "Finished Take off T1");
   await reading(atlas, "Altitude", "160 m");
   assert.equal((await local()).airborne, true);
   assert.equal((await local()).position.altitude, 160);
   await draft(atlas, "Pilot");
   await atlas.getByLabel("Above ground").fill("151");
-  await button(atlas, "Send").click();
+  await clickButton(button(atlas, "Send"));
   await visible(atlas.locator(".send"), "Too high. The limit is 250 m above sea level.");
   assert.equal((await current()).core.picture.tasks.length, 1);
   assert.deepEqual((await local()).queue, []);
-  await button(atlas.locator(".send"), "Cancel").click();
+  await clickButton(button(atlas.locator(".send"), "Cancel"));
 
   const target = await draft(atlas, "Pilot");
   await atlas.getByLabel("Above ground").fill("50");
-  await button(atlas, "Send").click();
+  await clickButton(button(atlas, "Send"));
   await visible(history(atlas), "Finished Move T2");
   await reading(atlas, "Position", target);
   await reading(atlas, "Above ground", "50 m");
@@ -66,12 +67,12 @@ test("Flight: take off, refuse a high Move, fly to the chosen altitude, return a
   assert.deepEqual((await current()).core.picture.tasks[1].action.position, position);
   await wait(async () => assert.equal(await desk.locator("#comparison").getByText("150 m").count(), 2));
   await capture(atlas, "flight");
-  await button(atlas, "Return home").click();
+  await clickButton(button(atlas, "Return home"));
   await visible(history(atlas), "Finished Return home T3");
   await reading(atlas, "Position", "35.90000, -81.88000");
   await reading(atlas, "Altitude", "150 m");
-  await button(atlas, "Land").click();
-  await button(atlas.getByRole("alertdialog"), "Land").click();
+  await clickButton(button(atlas, "Land"));
+  await clickButton(button(atlas.getByRole("alertdialog"), "Land"));
   await visible(history(atlas), "Finished Land T4");
   await reading(atlas, "Altitude", "100 m");
   assert.equal((await local()).airborne, false);

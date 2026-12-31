@@ -18,3 +18,4 @@ Run the [checks](README.md#automated-checks) for the systems you changed. For op
 | --- | --- |
 | After Return home, use Core's earliest allowed Position for the next route. | [legsOf](interface/src/legs.ts) requires the Asset and checks the measurement time. The [Move test](test/integration/work.test.js) checks the draft before and at arrival. |
 | Keep an operator's target under the pointer as live data changes. | [Field](test/integration/field.test.js) advances the clock across a minute. [Work](test/integration/work.test.js) changes the queue under Send and checks what Scout receives. |
+| In Atlas browser scenarios, retry only a press that hit a disabled button. | [clickButton](test/integration/parity.js) watches each press. [Operators](playground/test/commands.test.mjs) disables Pause as the pointer arrives and checks the other screen and Scout. |

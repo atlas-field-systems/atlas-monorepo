@@ -1,10 +1,17 @@
 import { expect, same } from "./lab.js";
 
 export const button = (root, name) => root.getByRole("button", { name, exact: true });
-/** Clicks a button. A slow machine can freeze the page for over five seconds, so it counts Core as lost and turns the button off as the click lands. That click does nothing, so this clicks again. */
+// A stalled page can lose Core between Playwright's enabled check and pointerdown.
+// Retry only a press that landed on a disabled button. Never repeat an unanswered command.
 export async function clickButton(target) {
-  do await target.click();
-  while (await target.page().evaluate(() => window.pressedOff));
+  const page = target.page();
+  do {
+    await page.evaluate(() => {
+      window.pressedOff = false;
+      addEventListener("pointerdown", e => window.pressedOff = !!e.target.closest("button:disabled"), { capture: true, once: true });
+    });
+    await target.click();
+  } while (await page.evaluate(() => window.pressedOff));
 }
 export const tab = (page, name) => page.locator(".tab").filter({ hasText: name });
 export const panel = (page, name) => clickButton(button(page.locator(".rail"), name));
