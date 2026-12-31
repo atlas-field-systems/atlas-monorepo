@@ -149,11 +149,8 @@ test("Local Plugin installations follow Core and resume their own Jobs and threa
   assert.equal((await json("plugin", "update", first.id)).imageId, first.imageId);
 
   const name = (id) => "atlas-plugin-" + id;
-  // Docker removes --rm containers asynchronously after they stop.
-  const removed = container => t.waitFor(
-    () => assert.equal(docker("ps", "-aq", "--filter", "name=^/" + container + "$"), ""),
-    { timeout: 5000, interval: 100 },
-  );
+  const removed = container =>
+    assert.equal(docker("ps", "-aq", "--filter", "name=^/" + container + "$"), "");
   const a = name(first.id);
   names.unshift(a);
   assert.equal((await json("plugin", "enable", first.id)).enabled, true);
@@ -193,6 +190,7 @@ test("Local Plugin installations follow Core and resume their own Jobs and threa
   assert.equal(changed.settings.limit, 7);
   assert.deepEqual(await report(a), initial);
   assert.match((await cli(["plugin", "stop", first.id])).stdout, /Radar.*enabled.*stopped/);
+  removed(a);
   assert.equal((await json("plugin", "start", first.id)).running, true);
   assert.deepEqual(await report(a), {
     ...initial,
@@ -205,9 +203,9 @@ test("Local Plugin installations follow Core and resume their own Jobs and threa
   });
   assert.equal(docker("inspect", "-f", "{{.Id}}", b), instance);
   await json("plugin", "disable", second.id);
-  await removed(b);
+  removed(b);
   await cli(["stop"]);
-  await removed(a);
+  removed(a);
   release(2);
   await json("plugin", "update", first.id);
   const started = await json("start");
@@ -263,6 +261,6 @@ test("Local Plugin installations follow Core and resume their own Jobs and threa
     assert.match(logs, /Worker stderr \[redacted\]/);
   }
   await json("plugin", "remove", third.id);
-  await removed(name(third.id));
+  removed(name(third.id));
   await json("stop");
 });
