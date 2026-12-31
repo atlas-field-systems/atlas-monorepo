@@ -21,7 +21,8 @@
     "test:browser": "npm run build && node --test --test-timeout=30000 core/test/browser/*.test.js",
     "test:docker": "npm run build && node --test --test-timeout=90000 core/test/docker/*.test.js",
     "test:installer": "npm run build && node --test --test-timeout=90000 core/test/installer/*.test.js",
-    "test:integration": "npm run build:integration && node --test --test-concurrency=2 --test-shard=${PART:-1/1} --test-timeout=300000 test/integration/*.test.js"
+    "test:integration": "npm run build:integration && node --test --test-concurrency=2 --test-shard=${PART:-1/1} --test-timeout=300000 test/integration/*.test.js",
+    "simulator": "node simulator/run.js"
   },
   "devDependencies": {
     "@types/node": "^24",
