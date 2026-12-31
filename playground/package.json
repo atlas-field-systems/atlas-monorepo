@@ -5,7 +5,7 @@
   "scripts": {
     "start": "node main.ts",
     "check": "tsc --noEmit",
-    "test": "node --test --test-timeout=90000 test/*.test.ts"
+    "test": "node --test --test-timeout=90000 test/*.test.ts test/*.test.mjs"
   },
   "dependencies": {
     "@atlas-field-systems/gateway": "file:../gateway",

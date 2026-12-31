@@ -474,7 +474,12 @@ export async function openMap(container: HTMLElement) {
   useHeights.subscribe(later);
   for (const store of [useDrawings, useMeasured, useSketch]) store.subscribe(shapes);
   usePicture.subscribe((now, old) => {
-    if (now.run !== old.run) shown.clear();
+    if (now.run !== old.run) {
+      shown.clear();
+      placed.clear();
+      reached = undefined;
+      moved();
+    }
     if (now.assets !== old.assets || now.tasks !== old.tasks) later();
     if (now.features !== old.features) shapes();
     if (now.area !== old.area) offline();
