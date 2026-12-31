@@ -49,7 +49,9 @@ Atlas defines what a supported capability does. Asset software owns execution. F
 
 Device-specific adapters belong in Asset software and are outside this build. Peer discovery by Assets and their requests or subscriptions for wider Atlas data remain open.
 
-[Plugins](plugins.md) can supply Observations and accept Plugin Jobs. A replaceable fusion module inside Core will turn Observations into [Tracks](core.md#tracks). The [Simulator](../../simulator/README.md) uses the same Fieldlinks for simulated Assets. Its automated operator uses the Interface or the Atlas client library directly.
+[Plugins](plugins.md) can supply Observations and accept Plugin Jobs. A replaceable fusion module inside Core will turn Observations into [Tracks](core.md#tracks).
+
+[Simulator and Playground](../../simulator/docs/simulator.md#shared-simulation) will share simulated Assets and network conditions. Simulated Assets use the same Fieldlinks and Gateways as physical Assets. Simulator will drive the Interface or use the Atlas client library directly.
 
 ## Command-line tools
 
@@ -81,7 +83,7 @@ Certificates should never need the owner's attention.
 
 Core uses real time for field timestamps and timers. Machines synchronize their clocks with NTP or, on Assets, GPS. Atlas compares those times without correcting them.
 
-The [Simulator design](../../simulator/docs/simulator.md#mission-time) calls for accelerated runs by default. All participants will share mission time, including for contact timeouts. The clock waits for everyone to finish the work due at each moment so changing speed preserves what happens and when.
+[Simulator scenarios](../../simulator/docs/simulator.md#running-in-ci) use real time. All participants keep their normal clocks and timers, including contact timeouts.
 
 ## Logs
 

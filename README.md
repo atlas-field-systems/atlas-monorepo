@@ -11,7 +11,7 @@ Start with the [system overview](core/docs/systems.md) and [principles](core/doc
 | [Gateway](gateway/README.md) | CLI, Fieldlink SDK, IP Fieldlink, software rover and delivery of reports and Tasks |
 | [Interface](interface/README.md) | The operator's browser workspace and live map |
 | [Playground](playground/README.md) | Change live rover behavior, operators and link conditions while watching Atlas Interface |
-| [Simulator](simulator/README.md) | Repeatable missions that test several parts of Atlas together |
+| [Simulator](simulator/README.md) | Planned integration suite for testing Atlas correctness and reliability |
 | [Atlas client](packages/atlas-client/README.md) | Connection to Core and a local copy of the shared picture |
 
 ## Working across systems

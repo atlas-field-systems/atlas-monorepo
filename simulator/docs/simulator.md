@@ -1,69 +1,59 @@
-# Atlas Simulator
+# Atlas Simulator requirements
 
-Simulator runs whole missions in a world as close to real life as we can make repeatable. The same mission plays out the same way every time. Atlas fails if it stops working, loses data, shows operators something false or makes an Asset do the wrong thing. A mission can add its own checks. Atlas can pass even if the drones never find the vehicle.
+Simulator will run Atlas's integration tests on every pull request. It must catch failures within individual systems and disagreements between them, including failures that only appear under load or after extended use. A developer should be able to tell what went wrong from the failed run alone.
 
-[Playground](../../playground/README.md) is for exploring by hand. Simulator is for automated tests that run several parts of Atlas together. Real mission logs will help us improve the models over time.
+## Coverage
 
-## Agreed design
+Migrate the [existing integration tests](../../test/integration/README.md) to Simulator, preserving their coverage. Each system keeps its focused component tests. The suite as a whole must exercise every Atlas system. Include only the participants each scenario needs.
 
-One TypeScript application runs a scenario from start to finish. Core, the Gateway and the Interface run as separate systems. The operator is always automated.
+Use production software wherever possible. Simulate the participants and connection conditions the test needs to control. Simulated Assets communicate through the same Fieldlinks and Gateways as physical Assets.
 
-A TypeScript scenario defines the starting world, timed events, operator instructions and when to stop. For example, a vehicle enters a valley at minute two. The operator sends two drones to search the valley. The scenario ends after both return or 30 simulated minutes pass. Reusing the seed repeats the scenario’s events and sensor variation.
+Automate operators through the [shared client](../../packages/atlas-client/README.md) when testing Atlas behavior directly. For operator workflows, drive the real Interface in a browser. Check what the operator can see and do. Receiving the right record in the browser alone cannot prove the screen is correct.
 
-### Who does what
+## Shared simulation
 
-- **Run manager** sets up each run in isolated containers with their own network and storage. Several runs can share one machine at the same time. At scenario end the manager explicitly [ends the Atlas Run](../../core/docs/core.md#between-runs) before export. After export, it stops the systems and removes the environment.
-- **Clock** keeps all participating systems on the same mission time. It runs as fast as they can keep up, up to an optional speed limit.
-- **World** tracks what exists and where, using real geography and terrain. Scripted events happen independently of the operator.
-- **Simulated Assets** own their Task queues and decide how to move, sense and report. Like physical Assets, they declare [Protocol capabilities and limits](../../protocol/README.md#asset-description) once per Run through the same Fieldlink and Gateway. They can change Command availability as the scenario unfolds.
-- **Automated operator** follows the same instructions either through the browser Interface or through the [shared client](../../packages/atlas-client/README.md) connected to Core. Direct runs skip the Interface. Both use the real Gateway.
-- **Recorder** keeps a ground-truth log of what happened in the world, separate from what Atlas observed.
-- **Checks** compare the ground-truth log with what Atlas did and decide whether Atlas passed. The same checks run on every mission, along with any the scenario adds.
+Simulator and [Playground](../../playground/README.md) must share one implementation of Asset behavior and network conditions. Simulator drives automated tests. Playground lets people and agents explore interactively.
 
-Start with simple movement rules per Asset type. Simulated cameras report detections as [Observations](../../protocol/README.md#observation) without rendering images. Range, direction and terrain determine visibility. Sensors are accurate by default, with configurable errors and missed detections.
+- Simulated Assets declare their capabilities, follow routes, manage Task queues, execute work and report sensor readings and outcomes.
+- Scenarios can vary latency, bandwidth, packet loss and connectivity independently on Asset and Gateway links.
+- Replace the [software rover](../../gateway/README.md#prepare-a-rover) with the same simulated rover. A user must still be able to start Scout on another computer with its private rover file, join an existing Gateway over the IP Fieldlink, report Positions along a route and accept work. This must work without Playground or the Simulator test runner.
 
-### Starting a Run
+Terrain visibility and more realistic vehicle motion can come later. An independent world model and mission scoring are outside the initial scope.
 
-The run manager automatically starts a normal, authenticated Core Run for each scenario. An [open Run](../../core/docs/api.md#run) listens only on loopback, so a Gateway in another container cannot reach it.
+## What to check
 
-The manager configures Core to listen on the scenario's private network and prepares certificates and accounts. For setup, it signs in as an Admin through the shared client and requests a separate [API key](../../core/docs/core.md#api-keys) for each Gateway. It gives each Gateway its key, Core's address and the public CA file. The automated operator signs in through the Interface or directly with Core.
+Run all applicable checks continuously in every scenario. Each scenario can add checks for the behavior it exercises.
 
-For the [IP Fieldlink](../../gateway/docs/fieldlinks.md#local-identity), the Simulator supplies a distinct, stable local ID for each Asset on a Gateway.
+| Check | Expected behavior |
+| --- | --- |
+| Correctness | Atlas keeps working, preserves data and its meaning, and shows operators what it knows. It enforces permissions, capabilities and limits. Only the intended Asset receives and executes authorized work. |
+| Convergence | After communication recovers, each participant catches up on the information it should share. Live state and history agree with the reports that produced them. |
+| Timeliness | From the first run, measure how long information takes to reach each participant under healthy conditions. Use observed baselines to set pass/fail thresholds later. |
 
-### Mission time
+For example, cut Scout's Fieldlink during a Task. Scout moves and reports a failure while offline. The Interface can still show the last known Position and running Task with contact marked lost. After recovery, check that the missing Positions appear in the trail, the latest Position stays current and the operator sees the failure reason.
 
-Speeding up a run should only change how long you wait. At 10× speed, a 10-minute mission takes one real minute. The vehicle still enters the valley at mission minute two, 12 real seconds after the start.
+## Running in CI
 
-If any system falls behind, the clock waits for everyone to finish what’s due at that moment, including any immediate responses. The run can take longer than a minute. Deliberate delays still take mission time. If the operator takes 10 seconds to react to a detection, the drones keep moving for those 10 mission seconds.
+Use real time for all scenarios, including contact timeouts. Atlas systems keep their normal clocks.
 
-### What should match a real-time run
+- On every PR, run fixed scenarios and a time-limited batch of fresh randomized scenarios in parallel. Vary Asset behavior, operator actions and network conditions. Keep the wait for PR results short.
+- Every day at 5 a.m. Eastern, run longer randomized and endurance scenarios on `main` independently of PR checks.
 
-Use accelerated runs by default, including on every PR. Occasionally repeat a run in real time with the same scenario, seed and software versions. The following should match at both speeds.
+Every scenario reports pass or fail. A fixed or randomized failure blocks that PR revision even after a passing retry. On a new commit, replay the PR's outstanding failed plans alongside fresh tests. The new revision must pass both the replays and the regular checks.
 
-- Where Assets move and when world events, detections and timeouts happen
-- What Atlas shows the operator, such as which Assets have lost contact and, once Core supports fusion, whether it recognizes two sightings as one vehicle
-- What the operator and Assets do, when they do it and how the mission ends
+## Morning handoff
 
-Two simultaneous reports can arrive in either order as long as it makes no difference to what anyone sees or does, or when.
+When the overnight run finds a failure, save a report for the next agent working on Atlas. At the first interaction after the run, briefly tell the owner what failed, why it matters and where to find the evidence. The owner can also ask about the overnight run directly.
 
-Real-time runs should also flag when Atlas falls behind, even if waiting lets the mission results match.
+A clean run leaves no handoff artifact and prompts no message. [CI and replay](architecture.md#ci-and-replay) describes how the agent finds the report.
 
-### What survives a run
+## Investigating a failure
 
-Each run leaves one folder containing
+Each failure report must include the following evidence.
 
-- The scenario, seed, software versions and whether Atlas passed, with the reason for any failure
-- The ground-truth log, operator actions and mission artifacts
-- Logs from Core, the Gateway and each Asset
-- Interface logs and screenshots when the operator used the browser
+- A summary of the failed check, expected behavior and actual result.
+- A chronological timeline across participating systems, including operator actions, Asset state and changes to network conditions.
+- Relevant logs from each participant and screenshots for browser scenarios.
+- The scenario, configuration, inputs, software versions, random seed when applicable and one command to rerun locally with the same settings.
 
-A required button that the operator cannot click is a failure. An old Position marked stale during an outage is not.
-
-## How Core keeps mission time
-
-[Core uses real time in the field](../../core/docs/systems.md#clocks). Accelerated runs need Core, the Gateway and the Interface to share the Simulator's clock for mission timestamps and timers. For example, Core's [five-second contact timeout](../../core/docs/api.md#contact) must count five mission seconds. The Simulator also needs a way to tell when Core has caught up before advancing time.
-
-## Open questions
-
-- How should the systems share time and signal that they have caught up?
-- How late or inexact can the picture be before it counts as false? Once Core supports fusion, this includes Tracks.
+A rerun recreates the test conditions. Real timing and outcomes can vary, so preserve the original evidence.

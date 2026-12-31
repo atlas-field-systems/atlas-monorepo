@@ -1,5 +1,5 @@
 # Atlas Simulator
 
-Atlas Simulator runs repeatable missions to test whether Atlas fails. Simulated Assets use the same Gateway and Fieldlink as physical Assets. To explore Atlas by hand, use [Playground](../playground/README.md).
+Simulator is the planned integration test suite for Atlas. It will run fixed and randomized scenarios in real time to catch correctness and reliability failures. Use [Playground](../playground/README.md) for interactive exploration.
 
-[Simulator design](docs/simulator.md) · [Atlas repository layout](../core/docs/systems.md#repository-layout)
+[Simulator requirements](docs/simulator.md) · [Architecture proposal](docs/architecture.md) · [Current integration tests](../test/integration/README.md) · [Atlas repository layout](../core/docs/systems.md#repository-layout)
