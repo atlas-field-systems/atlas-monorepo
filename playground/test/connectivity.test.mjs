@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { button, history, map, panel, place, queue, reading, select, visible } from "../../test/integration/parity.js";
+import { button, clickButton, history, map, panel, place, queue, reading, select, visible } from "../../test/integration/parity.js";
 import { attach } from "../client.ts";
 import { manualResponses, move, screens, stationary } from "./screens.mjs";
 
@@ -15,7 +15,7 @@ for (const link of ["Scout Fieldlink", "North uplink"]) {
     await map(atlas, "Scout");
     await reading(atlas, "Position", place(start));
     await manualResponses(desk);
-    await button(atlas, "Return home").click();
+    await clickButton(button(atlas, "Return home"));
     await click("Confirm queue");
     await queue(atlas, ["T1"]);
     await click("Start");
@@ -78,7 +78,7 @@ for (const link of ["Scout Fieldlink", "North uplink"]) {
     await reading(atlas, "Position", place(offline), true);
     await reading(atlas, "Position", place(after));
     await capture(atlas, label + "-history");
-    await button(atlas, "Back to live").click();
+    await clickButton(button(atlas, "Back to live"));
     await atlas.locator(".back").click();
     await select(atlas, "Mule");
     await reading(atlas, "Contact", "Via North");
@@ -199,7 +199,7 @@ test("Profiles: shape Scout in both directions and match a delayed report to Atl
   await preset.selectOption("Clear");
   await click("Apply");
   await wait(async () => assert.equal(await desk.locator("#configured").textContent(), "Clear"));
-  await button(atlas, "Return home").click();
+  await clickButton(button(atlas, "Return home"));
   await visible(history(atlas), "Finished Return home T1");
   await reading(atlas, "Position", place(stationary.rovers[0].route[0]));
 });
@@ -225,11 +225,11 @@ test("Overlap: clear DataLink loss while Scout stays cut and deliver only uncanc
     .first()
     .waitFor();
   await reading(atlas, "Contact", "Lost");
-  await button(atlas, "Return home").click();
+  await clickButton(button(atlas, "Return home"));
   await queue(atlas, ["T1"], []);
-  await button(atlas, "Cancel").click();
+  await clickButton(button(atlas, "Cancel"));
   await queue(atlas, []);
-  await button(atlas, "Return home").click();
+  await clickButton(button(atlas, "Return home"));
   await queue(atlas, ["T2"], []);
   await choose("Scout");
   await click("Cut");

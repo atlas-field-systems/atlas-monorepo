@@ -45,18 +45,32 @@ export type Receipt = { id: number; actor: string; at: string } & (
 export type Desk = Awaited<ReturnType<typeof connect>>;
 export type AtRover = {
   key: Key;
-  assignment?: Assignment;
-  awaitingReassignment?: boolean;
   position: Position;
   enabled: boolean;
   airborne?: boolean;
   battery?: number;
   elevation?: number;
   radarThread?: number;
-  received?: Work;
   queue: TaskId[];
   latest: TaskUpdate[];
-};
+} & (
+  | { assignment: Assignment; received?: Work; awaitingReassignment?: false }
+  | { assignment?: undefined; received?: never; awaitingReassignment?: boolean }
+);
+
+/** The rover keeps its physical state and readings across registrations. Work belongs to one assignment. */
+export function resetWork(rover: AtRover, assignment?: Assignment): AtRover {
+  const { key, enabled, position, airborne, battery, elevation } = rover;
+  return {
+    key, enabled, position, airborne, battery, elevation,
+    ...(assignment
+      ? { assignment, awaitingReassignment: false }
+      : { awaitingReassignment: Boolean(rover.assignment || rover.awaitingReassignment) }),
+    queue: [],
+    latest: [],
+  };
+}
+
 export type Picture = Pick<ReturnType<Desk["picture"]>, "assets" | "gateways" | "tasks" | "observations">;
 export type GatewayReceipt = {
   source: "gateway";

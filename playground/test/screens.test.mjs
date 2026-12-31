@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   button,
+  clickButton,
   draft,
   history,
   map,
@@ -44,7 +45,7 @@ test("Setup: find Scout, save a custom Fieldlink and finish work after reload", 
   await wait(async () => assert.equal(await desk.locator("#configured").textContent(), "Custom"));
   await capture(desk, "fieldlink");
   await click("Scout controls");
-  await button(atlas, "Return home").click();
+  await clickButton(button(atlas, "Return home"));
   await click("Confirm queue");
   await queue(atlas, ["T1"]);
   const first = (await current()).run;
@@ -66,7 +67,7 @@ test("Setup: find Scout, save a custom Fieldlink and finish work after reload", 
   await reading(atlas, "Contact", "Via North");
   await queue(atlas, []);
   await capture(atlas, "reloaded");
-  await button(atlas, "Return home").click();
+  await clickButton(button(atlas, "Return home"));
   await click("Confirm queue");
   await click("Start");
   await reading(atlas, "Task", "Return home T1");
@@ -142,7 +143,7 @@ test("Runs: Scout cannot finish the previous Run's Task while cut", async (t) =>
   await atlas.locator(".home-system h2").click();
   await atlas.locator(".diagram .node").filter({ hasText: "Scout" }).click();
   await manualResponses(desk);
-  await button(atlas, "Return home").click();
+  await clickButton(button(atlas, "Return home"));
   await click("Confirm queue");
   await click("Start");
   await reading(atlas, "Task", "Return home T1");
@@ -150,8 +151,8 @@ test("Runs: Scout cannot finish the previous Run's Task while cut", async (t) =>
   await button(desk, "Restore").waitFor();
   const first = (await current()).run;
   await atlas.locator(".back").click();
-  await button(atlas, "End Run").click();
-  await button(atlas.getByRole("alertdialog"), "End Run").click();
+  await clickButton(button(atlas, "End Run"));
+  await clickButton(button(atlas.getByRole("alertdialog"), "End Run"));
   await wait(async () => assert.notEqual((await current()).run, first));
   await reading(atlas, "Unfinished", "No Tasks");
   const { run } = await current();
@@ -175,7 +176,7 @@ test("Runs: end running work in Atlas and switch Playground setups without stale
   const scout = atlas.locator(".diagram .node").filter({ hasText: "Scout" });
   await scout.click();
   await manualResponses(desk);
-  await button(atlas, "Return home").click();
+  await clickButton(button(atlas, "Return home"));
   await click("Confirm queue");
   await click("Start");
   await reading(atlas, "Task", "Return home T1");
@@ -186,8 +187,8 @@ test("Runs: end running work in Atlas and switch Playground setups without stale
   const first = (await current()).run;
   await atlas.locator(".back").click();
   await visible(atlas.locator(".work-row"), "Return home T1, running");
-  await button(atlas, "End Run").click();
-  await button(atlas.getByRole("alertdialog"), "End Run").click();
+  await clickButton(button(atlas, "End Run"));
+  await clickButton(button(atlas.getByRole("alertdialog"), "End Run"));
   await wait(async () => assert.notEqual((await current()).run, first));
   await reading(atlas, "Unfinished", "No Tasks");
   await wait(async () => {
@@ -228,7 +229,7 @@ test("Mule: manual Start drives to the map point and Auto holds the next destina
   const mule = async () => (await current()).rovers.find((asset) => asset.key === "mule");
   const start = (await mule()).position;
   const first = await draft(atlas, "Mule");
-  await button(atlas, "Send").click();
+  await clickButton(button(atlas, "Send"));
   await click("Confirm queue");
   await queue(atlas, ["T1"]);
   assert.deepEqual((await mule()).position, start);
@@ -246,7 +247,7 @@ test("Mule: manual Start drives to the map point and Auto holds the next destina
   );
   const second = await draft(atlas, "Mule", 720);
   assert.notEqual(first, second);
-  await button(atlas, "Send").click();
+  await clickButton(button(atlas, "Send"));
   await visible(history(atlas), "Finished Move T2");
   await reading(atlas, "Position", second);
   const cursor = (await current()).cursor;
