@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atlas Playground</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <h1><i></i>Playground</h1>
+    <button popovertarget="setups" id="setup">Setup</button>
+    <div id="setups" popover>
+      <h3>Start a fresh Run</h3>
+      <button id="two">Two rovers</button>
+      <button id="empty">Empty</button>
+      <button id="load">Load JSON…</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+    </div>
+    <button popovertarget="add" id="plus">＋ Add</button>
+    <div id="add" popover>
+      <button id="gateway">Gateway</button>
+      <button id="asset">Asset</button>
+      <button id="person">Person</button>
+    </div>
+    <button id="save">Save setup</button>
+    <a id="interface" target="_blank" rel="noopener">Atlas Interface ↗</a>
+  </header>
+  <div role="status" id="notice">Connecting to Playground…</div>
+  <main hidden>
+    <aside>
+      <section id="rover" hidden>
+        <h3>Rover <span id="assignment"></span></h3>
+        <div class="row"><h2 id="name"></h2><button id="connection"></button></div>
+        <div id="coords" class="numeric"></div>
+        <details id="movement">
+          <summary>Move</summary>
+          <form id="move">
+            <div class="pair">
+              <label>Latitude<input type="number" name="latitude" step="any" min="-90" max="90" required></label>
+              <label>Longitude<input type="number" name="longitude" step="any" min="-180" max="180" required></label>
+            </div>
+            <button class="primary">Move here</button>
+          </form>
+        </details>
+        <hr>
+        <label class="row">Task responses
+          <select id="mode" aria-label="Task responses"><option value="auto">Auto</option><option value="manual">Manual</option></select>
+        </label>
+        <div class="row">Received <b id="order"></b></div>
+        <div class="row">Queue <b id="queue"></b></div>
+        <div id="settings"></div>
+        <div class="actions" id="transitions">
+          <button class="primary" id="confirm">Confirm queue</button>
+          <button id="start">Start</button>
+          <button id="finish">Finish</button>
+        </div>
+        <form id="fail" class="row">
+          <input id="reason" placeholder="Failure reason" aria-label="Failure reason" required pattern=".*\S.*">
+          <button class="danger">Fail</button>
+        </form>
+        <hr>
+        <h3>IP Fieldlink</h3>
+        <div class="row"><button id="field"></button><button id="quick"></button></div>
+      </section>
+      <section id="link" hidden>
+        <h3 id="kind"></h3>
+        <h2 id="endpoints"></h2>
+        <div id="group"></div>
+        <div class="row">Configured <b id="configured"></b><button id="cut"></button></div>
+        <form id="profile">
+          <div class="row">
+            <select id="preset" aria-label="Link condition">
+              <option>Clear</option><option>Slow</option><option>Custom</option>
+            </select>
+            <button class="primary" id="apply">Apply</button>
+          </div>
+          <details id="advanced">
+            <summary>Advanced settings</summary>
+            <div class="conditions" id="conditions">
+              <span>Direction</span><b id="up"></b><b id="down"></b>
+            </div>
+            <small>0 kbit/s = unlimited</small>
+          </details>
+        </form>
+        <hr>
+        <h3 id="interval">Measured</h3>
+        <div id="traffic"></div>
+        <small id="handoff"></small>
+        <hr>
+        <button id="controls"></button>
+      </section>
+      <section id="core" hidden>
+        <h3>Local Run</h3>
+        <h2>Atlas Core</h2>
+        <div class="numeric" id="run"></div>
+        <hr>
+        <h3>Gateways</h3>
+        <div id="gateways"></div>
+        <button id="add-gateway">＋ Add Gateway</button>
+      </section>
+    </aside>
+    <section class="workspace">
+      <nav>
+        <button id="network-tab" aria-pressed="true">Network</button>
+        <button id="people-tab" aria-pressed="false">People</button>
+        <span id="status"></span>
+      </nav>
+      <div id="network">
+        <div class="diagram"><div id="tree"></div></div>
+        <div id="comparison"></div>
+      </div>
+      <section id="people" hidden>
+        <form id="join" class="row">
+          <input aria-label="Person name" placeholder="Person name" required pattern=".*\S.*">
+          <button class="primary">Join</button>
+        </form>
+        <div id="participants"></div>
+      </section>
+    </section>
+  </main>
+  <section class="trace" hidden>
+    <div class="row">
+      <h3>Trace <span>UTC</span></h3>
+      <select id="scope" aria-label="Trace scope"><option>All events</option><option id="follow"></option></select>
+      <label><input type="checkbox" id="reports"> Reports</label>
+    </div>
+    <div id="events"></div>
+  </section>
+  <dialog>
+    <form id="create">
+      <h2></h2>
+      <label>Name<input name="display" autocomplete="off" required pattern=".*\S.*" autofocus></label>
+      <label>Setup key<input name="key" autocomplete="off" required></label>
+      <fieldset>
+        <label>Gateway<select name="via" required></select></label>
+        <div class="pair">
+          <label>Latitude<input type="number" name="latitude" step="any" min="-90" max="90" required></label>
+          <label>Longitude<input type="number" name="longitude" step="any" min="-180" max="180" required></label>
+        </div>
+        <label>Task responses<select name="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select></label>
+      </fieldset>
+      <div role="alert"></div>
+      <div class="actions">
+        <button type="button" id="cancel">Cancel</button>
+        <button class="primary" id="now">Add now</button>
+        <button id="stage">Stage</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
