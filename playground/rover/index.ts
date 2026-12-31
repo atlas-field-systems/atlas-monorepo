@@ -28,6 +28,7 @@ const driver = createRover(rover, link.assignment, (state, report) => {
       source: "rover",
       key: rover.key,
       reportId: report.reportId,
+      position: "measurement" in report && report.measurement.report === "position" ? report.measurement.position : undefined,
       update: "update" in report ? report.update : undefined,
     },
   });

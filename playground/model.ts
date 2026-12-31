@@ -56,7 +56,7 @@ export type Snapshot = {
 };
 export type TraceItem =
   | { source: "control"; action: Action; receipt: Receipt }
-  | { source: "rover"; key: Key; reportId: string; update?: TaskUpdate }
+  | { source: "rover"; key: Key; reportId: string; update?: TaskUpdate; position?: Position }
   | { source: "gateway"; gateway: Key; reportId: string; receivedAt: string; forwardedAt: string }
   | { source: "core"; task: TaskId; state: Execution["state"] }
   | { source: "core"; key: Key; contact: Contact["status"] };

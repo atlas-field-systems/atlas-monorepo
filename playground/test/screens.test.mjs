@@ -79,10 +79,20 @@ test("Control both outages beside the built Interface, then save and load the se
     await queue(atlas, [task]);
     await click("Start");
     await reading(atlas, "Task", "Return home " + task);
-    if (shared) await click("North uplink");
+    await click(shared ? "North uplink" : "Scout Fieldlink");
+    const traffic = desk.locator("#traffic");
+    await traffic
+      .getByText(/^[1-9]\d* B\/s$/)
+      .first()
+      .waitFor();
     await click("Cut");
+    await traffic
+      .getByText(/^[1-9]\d* dropped$/)
+      .first()
+      .waitFor();
+    console.log(task, "traffic during cut", await traffic.innerText());
     await reading(atlas, "Contact", "Lost");
-    if (shared) await scout();
+    await scout();
     await desk.getByText("Move", { exact: true }).click();
     await desk.locator("#move").getByLabel("Latitude").fill("35.004");
     await click("Move here");
@@ -131,5 +141,44 @@ test("Control both outages beside the built Interface, then save and load the se
   await reading(atlas, "Contact", "Via North");
   await queue(atlas, []);
   await capture(atlas, "reloaded");
+  await button(atlas, "Return home").click();
+  await click("Confirm queue");
+  await click("Start");
+  await reading(atlas, "Task", "Return home T1");
+  await click("Finish");
+  await wait(async () => assert.equal((await current()).core.picture.tasks[0].execution.state, "done"));
+  await queue(atlas, []);
+  console.log("Manual Finish cleared the Interface queue and Core recorded done");
+  await click("People");
+  await desk.getByLabel("Person name").fill("Jordan");
+  await click("Join");
+  await desk.locator("#participants").getByText("Jordan").waitFor();
+  await click("Leave");
+  await desk.locator("#participants").getByText("Jordan").waitFor({ state: "hidden" });
+  await click("Network");
+  for (const [kind, name] of [
+    ["Gateway", "Ridge"],
+    ["Asset", "Trail"],
+  ]) {
+    await desk.locator("#plus").click();
+    await click(kind);
+    await desk.getByRole("dialog").getByLabel("Name", { exact: true }).fill(name);
+    if (kind === "Asset") await desk.getByRole("dialog").getByLabel("Gateway").selectOption("ridge");
+    await click(kind === "Asset" ? "Stage" : "Add now");
+    await desk.getByRole("dialog").waitFor({ state: "hidden" });
+  }
+  await desk.locator(".node").filter({ hasText: "Trail" }).click();
+  assert.equal((await current()).core.picture.assets.length, 2);
+  await click("Connect");
+  const contact = async () =>
+    (await current()).core.picture.assets.find((a) => a.name === "Trail")?.contact.status;
+  await wait(async () => assert.equal(await contact(), "yes"));
+  await click("Disconnect");
+  await wait(async () => assert.equal(await contact(), "no"));
+  await click("Connect");
+  await wait(async () => assert.equal(await contact(), "yes"));
+  console.log(
+    "Operator joined and left, staged rover on a second Gateway connected, disconnected and reconnected",
+  );
   assert.deepEqual(errors, []);
 });

@@ -56,12 +56,50 @@ test("an agent compares both cuts against the public Atlas API and replaces the 
   await act({ kind: "leave", name: "Jordan" });
   await wait(async () => assert.equal(await present(), false));
   const trail = async (id: string) => (await desk.trail(id)).points;
+  const auto = await desk.request({
+    type: "command",
+    requestId: crypto.randomUUID(),
+    assetId: mule,
+    action: { command: "return-home" },
+  });
+  assert.ok("taskId" in auto);
+  await wait(() => assert.equal(desk.task(auto.taskId)?.execution.state, "running"));
+  await wait(() => assert.equal(desk.task(auto.taskId)?.execution.state, "done"));
+  await wait(() => assert.deepEqual(desk.asset(mule)?.queue?.taskIds, []));
+  console.log("Mule automatically ran and completed Return home through North", auto.taskId);
+
   const rover = "scout";
   await act({ kind: "mode", rover, mode: "manual" });
   const field: Link = { kind: "field", rover };
   const uplink: Link = { kind: "uplink", gateway: "north" };
-  await act({ kind: "profile", profile: { link: field, up: { ...clear, delayMs: 25 }, down: clear } });
-  await wait(() => assert.ok(frame.measurements.some((m) => m.link.kind === "field" && m.up.bytesPerSecond > 0)));
+  const gatewayReceipt = async (reportId: string) => {
+    const find = () => frame.recent.find((e) => e.item.source === "gateway" && e.item.reportId === reportId)?.item;
+    await wait(() => assert.ok(find()));
+    const handoff = find();
+    assert.ok(handoff?.source === "gateway");
+    return handoff.receivedAt;
+  };
+  const move = async (longitude: number) => {
+    const position = { latitude: 35.01, longitude };
+    const sent = Date.now();
+    await act({ kind: "move", rover, position });
+    const fix = frame.recent.findLast(
+      (e) => e.item.source === "rover" && e.item.key === rover && e.item.position?.longitude === longitude,
+    )?.item;
+    assert.ok(fix?.source === "rover");
+    return { position, sent, reportId: fix.reportId };
+  };
+  const delayMs = 120;
+  await act({ kind: "profile", profile: { link: field, up: { ...clear, delayMs }, down: clear } });
+  const delayed = await move(-81.003);
+  const elapsed = Date.parse(await gatewayReceipt(delayed.reportId)) - delayed.sent;
+  assert.ok(elapsed >= delayMs - 1);
+  console.log("Scout move to North with upstream delay", delayMs, "ms, observed", elapsed, "ms");
+  await wait(() =>
+    assert.ok(
+      frame.measurements.some((m) => m.link.kind === "field" && m.link.rover === rover && m.up.bytesPerSecond > 0),
+    ),
+  );
   for (const link of [field, uplink]) {
     const reply = await desk.request({
       type: "command",
@@ -83,8 +121,7 @@ test("an agent compares both cuts against the public Atlas API and replaces the 
     assert.equal(desk.asset(mule)?.contact.status, shared ? "no" : "yes");
     const prior = (await trail(scout)).length;
     const other = (await trail(mule)).length;
-    const position = { latitude: 35.01, longitude: shared ? -81.1 : -81.2 };
-    await act({ kind: "move", rover, position });
+    const { position, reportId: positionId } = await move(shared ? -81.1 : -81.2);
     await act({ kind: "fail", rover, task, reason: "Wheel stuck" });
     assert.equal(local(rover).latest.at(-1)?.state, "failed");
     const failure = frame!.recent.findLast((e) => e.item.source === "rover" && e.item.update?.taskId === task);
@@ -106,27 +143,36 @@ test("an agent compares both cuts against the public Atlas API and replaces the 
         ),
       ),
     );
-    await wait(() =>
-      assert.ok(frame.recent.some((e) => e.item.source === "gateway" && e.item.reportId === reportId)),
-    );
-    const handoff = frame!.recent.find((e) => e.item.source === "gateway" && e.item.reportId === reportId)!;
+    const movedAt = await gatewayReceipt(positionId);
+    const failedAt = await gatewayReceipt(reportId);
     const restored = frame!.recent.find(
       (e) =>
         e.item.source === "control" && e.item.action.kind === "restore" && e.item.action.link.kind === link.kind,
     )!;
-    assert.ok(handoff.item.source === "gateway");
-    assert.equal(handoff.item.receivedAt < restored.at, shared);
+    assert.equal(movedAt < restored.at, shared);
+    assert.equal(failedAt < restored.at, shared);
     console.log(
       link.kind,
       task,
       "recovered offline Position and failure, Gateway receipt",
-      handoff.item.receivedAt,
+      movedAt,
+      failedAt,
       "restore",
       restored.at,
     );
   }
+  await act({ kind: "cut", link: field });
+  await act({ kind: "cut", link: uplink });
+  await wait(() => assert.equal(desk.asset(mule)?.contact.status, "no"));
+  await act({ kind: "restore", link: uplink });
+  await wait(() => assert.equal(desk.asset(mule)?.contact.status, "yes"));
+  await wait(() => assert.equal(desk.asset(scout)?.contact.status, "no"));
+  assert.deepEqual(frame!.cuts, [field]);
+  await act({ kind: "restore", link: field });
+  await wait(() => assert.equal(desk.asset(scout)?.contact.status, "yes"));
+  console.log("Overlapping cuts restored separately");
   const saved = frame!.setup;
-  assert.equal(saved.profiles[0].up.delayMs, 25);
+  assert.equal(saved.profiles[0].up.delayMs, delayMs);
   await act({ kind: "load", setup: empty });
   await act({ kind: "addGateway", gateway: { key: "ridge", name: "Ridge" } });
   await act({ kind: "addRover", rover: { ...saved.rovers[0], via: "ridge" } });

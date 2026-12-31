@@ -64,7 +64,7 @@ export function trace(frame: Frame, focus: Rover[] | undefined, reports: boolean
         if (!selected(item.key)) break;
         const update = item.update;
         if (update) row(rover(item.key), [update.taskId, update.state, update.reason, reports && item.reportId].filter(Boolean).join(" · "), update.state === "failed");
-        else if (reports) row(rover(item.key), "Reported · " + item.reportId);
+        else if (reports) row(rover(item.key), (item.position ? coords(item.position) : "Reported") + " · " + item.reportId);
         break;
       }
       case "gateway": {
