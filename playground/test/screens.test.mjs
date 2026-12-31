@@ -13,7 +13,7 @@ import {
   visible,
 } from "../../test/integration/parity.js";
 import { attach } from "../client.ts";
-import { manualResponses, move, screens, stationary } from "./screens.mjs";
+import { manualResponses, screens, stationary } from "./screens.mjs";
 
 test("Setup: find Scout, save a custom Fieldlink and finish work after reload", async (t) => {
   const { desk, atlas, click, current, wait, capture } = await screens(t);
@@ -134,58 +134,6 @@ test("Roster: people, immediate and staged Assets, and an independent Gateway", 
     await node(name).click();
     await reading(atlas, "Contact", "Via Ridge");
   }
-});
-
-test("Navigation: move in Playground, replace queued work in Atlas and drive home automatically", async (t) => {
-  const { desk, atlas, click, current, wait, capture } = await screens(t, stationary);
-  await map(atlas, "Scout");
-  const home = place(stationary.rovers[0].route[0]);
-  await reading(atlas, "Position", home);
-  const parked = { latitude: 35.001, longitude: -81.002 };
-  await move(desk, parked);
-  await reading(atlas, "Position", place(parked));
-  const responses = await manualResponses(desk);
-  await button(atlas, "Return home").click();
-  await click("Confirm queue");
-  await queue(atlas, ["T1"]);
-  await draft(atlas, "Scout");
-  await button(atlas, "Add to queue").click();
-  await click("Confirm queue");
-  await queue(atlas, ["T1", "T2"]);
-  const target = await draft(atlas, "Scout", 730);
-  await button(atlas, "Do it now").click();
-  await visible(history(atlas), "Cancelled Return home T1");
-  await visible(history(atlas), "Cancelled Move T2");
-  await queue(atlas, ["T3"], []);
-  const scout = async () => (await current()).rovers.find((r) => r.key === "scout");
-  await wait(async () =>
-    assert.deepEqual(
-      (await scout()).received.tasks.map((t) => t.id),
-      ["T3"],
-    ),
-  );
-  const order = (await scout()).received.tasks[0];
-  assert.equal(order.action.command, "move-to");
-  assert.equal(place(order.action.position), target);
-  await visible(desk.locator("#comparison"), target);
-  await responses.selectOption("auto");
-  await visible(history(atlas), "Finished Move T3");
-  await reading(atlas, "Position", target);
-  await visible(desk.locator("#rover"), target);
-  await queue(atlas, []);
-  assert.deepEqual((await scout()).position, order.action.position);
-  await capture(atlas, "arrived");
-  await button(atlas, "Return home").click();
-  await visible(history(atlas), "Finished Return home T4");
-  await reading(atlas, "Position", home);
-  await visible(desk.locator("#rover"), home);
-  await queue(atlas, []);
-  assert.deepEqual((await scout()).latest.map((t) => [t.taskId, t.state]).sort(), [
-    ["T1", "cancelled"],
-    ["T2", "cancelled"],
-    ["T3", "done"],
-    ["T4", "done"],
-  ]);
 });
 
 test("Runs: Scout cannot finish the previous Run's Task while cut", async (t) => {

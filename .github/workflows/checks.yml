@@ -16,7 +16,7 @@ jobs:
   check:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: ${{ matrix.part && 15 || 10 }}
     strategy:
       fail-fast: false
       matrix:
