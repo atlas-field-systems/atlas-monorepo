@@ -326,13 +326,6 @@ input.title:hover, input.title:focus, .note-input:hover, .note-input:focus { bac
 .readings .end { width: min(26cqi, 82px); padding-left: 4px; text-align: right; color: var(--key); }
 .readings[data-then="true"] td { padding-right: 4px; }
 .readings[data-then="true"] tr > :last-child { background: var(--on); padding-left: 8px; padding-right: 8px; }
-@container (width < 265px) {
-  .readings[data-then] { font-stretch: 84%; }
-  .readings[data-then] tr > :first-child { padding-left: 8px; }
-  .readings[data-then] tr > :last-child { padding-right: 8px; }
-  .tab-info { gap: 6px; }
-}
-/* Keep both latitudes and both longitudes aligned when comparing positions. */
 @container (width < 370px) {
   .readings[data-then="true"] .longitude { display: block; }
 }
@@ -343,9 +336,6 @@ input.title:hover, input.title:focus, .note-input:hover, .note-input:focus { bac
 .task { position: relative; display: grid; grid-template-columns: 18px auto 1fr auto auto; gap: 3px 9px; align-items: center; padding: 4px 12px 8px; background: var(--panel); transition: background .12s; }
 .task > :is(b, span) { white-space: nowrap; }
 .task > .end { grid-column: 5; min-width: 0; text-fit: shrink; }
-@container (width < 265px) {
-  .task { column-gap: 5px; font-stretch: 84%; }
-}
 .task[data-movable="true"] { cursor: grab; user-select: none; }
 .task[data-held="true"] { cursor: inherit; z-index: 1; background: var(--on); box-shadow: 0 4px 16px #000a; }
 .grip { touch-action: none; position: absolute; left: 0; top: 0; width: 12px; height: 26px; display: grid; place-items: center; color: var(--off); cursor: inherit; }
@@ -361,6 +351,13 @@ input.title:hover, input.title:focus, .note-input:hover, .note-input:focus { bac
 .steps[data-handoff="true"] li:first-child { border-top-style: dashed; }
 .steps time { min-height: 15px; color: var(--key); }
 .history { border-top: 1px solid var(--line); margin-top: 6px; padding-bottom: 12px; }
+@container (width < 265px) {
+  .tab-info { gap: 6px; }
+  .task { column-gap: 5px; }
+  .task, .readings[data-then] { font-stretch: 84%; }
+  .readings[data-then] tr > :first-child { padding-left: 8px; }
+  .readings[data-then] tr > :last-child { padding-right: 8px; }
+}
 
 /* Timeline */
 .timeline { left: var(--left); right: 0; bottom: 0; height: var(--timeline); border-top: 1px solid var(--line); z-index: 1; animation: from-below .22s var(--ease); }

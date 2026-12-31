@@ -285,6 +285,21 @@ test("Scout's clock jumps ahead and recovers while the map is open", async t => 
   await visible(row, "Clock ahead");
 });
 
+function readingProblems(table, positionLines) {
+  const problems = [];
+  if (table.offsetWidth > table.parentElement.clientWidth) problems.push("Table wider than panel");
+  for (const row of table.tBodies[0].rows) {
+    const [label, value] = row.cells;
+    const style = getComputedStyle(value);
+    const height = value.offsetHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    const lines = Math.round(height / parseFloat(style.lineHeight));
+    const expected = label.textContent === "Position" ? positionLines : 1;
+    if (lines !== expected) problems.push(`${label.textContent} took ${lines} lines, expected ${expected}`);
+    for (const cell of row.cells) if (cell.scrollWidth > cell.clientWidth) problems.push(cell.textContent + " overflows");
+  }
+  return problems;
+}
+
 test("Wide readings and status changes keep their lines in Asset details", async t => {
   const field = await lab(t);
   await field.startGateway();
@@ -300,34 +315,21 @@ test("Wide readings and status changes keep their lines in Asset details", async
   await reading(page, "Pause", "Not reported");
   await page.evaluate(() => document.fonts.ready);
 
-  async function check(label, positionLines = 1) {
-    const issues = await page.locator(".readings[data-then]").evaluate((table, positionLines) => {
-      const problems = [];
-      if (table.offsetWidth > table.parentElement.clientWidth) problems.push("Table wider than panel");
-      for (const row of table.tBodies[0].rows) {
-        const name = row.cells[0].textContent;
-        const lines = name === "Position" ? positionLines : 1;
-        const value = row.cells[1];
-        const style = getComputedStyle(value);
-        const height = value.offsetHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-        if (Math.round(height / parseFloat(style.lineHeight)) !== lines) problems.push(name + " changed height");
-        for (const cell of row.cells) if (cell.scrollWidth > cell.clientWidth) problems.push(cell.textContent + " overflows");
-      }
-      return problems;
-    }, positionLines);
-    same(label, issues, []);
+  const table = page.locator(".readings[data-then]");
+  const check = async (label, positionLines = 1) => same(label, await table.evaluate(readingProblems, positionLines), []);
+  const edge = page.getByRole("separator", { name: "Sidebar width" });
+  async function resize(width) {
+    const delta = width - Number(await edge.getAttribute("aria-valuenow"));
+    for (let i = 0; i < Math.abs(delta); i += 20) await edge.press(delta < 0 ? "ArrowLeft" : "ArrowRight");
+    same("sidebar width", await edge.getAttribute("aria-valuenow"), String(width));
   }
 
   await check("live");
   await page.clock.setFixedTime(new Date(Date.parse(fixes(pilot)[0].measuredAt) - 1000));
-  await visible(page.getByRole("row", { name: /^Position / }), "Clock ahead");
+  const position = page.getByRole("row", { name: /^Position / });
+  await visible(position, "Clock ahead");
   await check("clock warning");
-  const edge = page.getByRole("separator", { name: "Sidebar width" });
-  async function narrow() {
-    await edge.press("ArrowLeft");
-    await edge.press("ArrowLeft");
-  }
-  await narrow();
+  await resize(240);
   await check("narrow sidebar");
 
   await page.clock.setFixedTime(new Date());
@@ -339,14 +341,13 @@ test("Wide readings and status changes keep their lines in Asset details", async
   await pilot.do("position", next);
   await reading(page, "Above ground", "Not reported");
   await check("missing terrain", 2);
-  const positions = page.getByRole("row", { name: /^Position / }).locator("td");
+  const positions = position.locator("td");
   same("latitude above longitude in both columns", await positions.allInnerTexts(),
     [next, point].map(p => place(p).replace(", ", ",\n")));
-  for (let i = 0; i < 8; i++) await edge.press("ArrowRight");
+  await resize(400);
   await check("wide comparison");
   same("full positions side by side", await positions.allInnerTexts(), [place(next), place(point)]);
-  await edge.dblclick();
-  await narrow();
+  await resize(240);
 
   await page.getByText("Back to live").click();
   await button(page, "Return home").click();
@@ -355,7 +356,6 @@ test("Wide readings and status changes keep their lines in Asset details", async
   const status = page.locator(".task .end");
   same("one line for cancellation", await status.evaluate(el => el.offsetHeight === parseFloat(getComputedStyle(el).lineHeight)), true);
 
-  // The status, speed, altitude and full charge must fit together.
   await button(page, "Pause").click();
   await page.locator(".back").click();
   async function checkSummary(row) {
@@ -364,9 +364,10 @@ test("Wide readings and status changes keep their lines in Asset details", async
     await visible(row, "100%");
     same("summary fits", await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
   }
-  await checkSummary(tab(page, "Pilot").locator(".tab-info"));
+  const summary = tab(page, "Pilot").locator(".tab-info");
+  await checkSummary(summary);
   await page.getByTitle("Home").click();
-  await checkSummary(tab(page, "Pilot").locator(".tab-info"));
+  await checkSummary(summary);
   await page.locator(".home-system a h2").click();
   await checkSummary(page.locator(".diagram .node").filter({ hasText: "Pilot" }).locator(".node-info"));
 });
