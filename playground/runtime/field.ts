@@ -8,6 +8,7 @@ export type Command = Exclude<Action, { kind: "load" }>;
 export type Request = { id: number; action: Command };
 export type Update =
   | RoverEvent
+  | { people: string[] }
   | { patrol: Snapshot["patrol"] | null }
   | { core: Snapshot["core"]; run: string }
   | { measurements: Measurement[] }

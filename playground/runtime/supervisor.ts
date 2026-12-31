@@ -85,8 +85,7 @@ async function addGateway(gateway: Gateway) {
       "start",
       "--fieldlink",
       "ip",
-      "--name",
-      gateway.name,
+      "--name=" + gateway.name,
       "--core",
       "https://" + host + ":" + address.port,
       "--ca",
@@ -131,6 +130,18 @@ function addRover(rover: Rover) {
   if (!rover.staged) startRover(rover.key);
 }
 
+async function joinOperator(name: string) {
+  const client = await operator(name);
+  people.set(name, client);
+  send({ people: [...people.keys()] });
+  client.watchStatus((status) => {
+    if (status === "closed") {
+      people.delete(name);
+      send({ people: [...people.keys()] });
+    }
+  });
+}
+
 async function setPatrol(connected: boolean) {
   if (!connected) {
     patrol?.close();
@@ -160,11 +171,9 @@ async function apply(id: number, action: Command) {
     case "addRover":
       return addRover(action.rover);
     case "join":
-      people.set(action.name, await operator(action.name));
-      return;
+      return joinOperator(action.name);
     case "leave":
       people.get(action.name)?.close();
-      people.delete(action.name);
       return;
     case "patrol":
       return setPatrol(action.connected);
@@ -221,7 +230,7 @@ async function stop() {
 for (const gateway of setup.gateways) await addGateway(gateway);
 for (const rover of setup.rovers) addRover(rover);
 for (const profile of setup.profiles) network.profile(profile);
-for (const name of setup.people) people.set(name, await operator(name));
+for (const name of setup.people) await joinOperator(name);
 const sampling = setInterval(() => send({ measurements: network.sample() }), 1000);
 process.once("disconnect", stop);
 process.on("message", async (message: Request | "stop") => {
