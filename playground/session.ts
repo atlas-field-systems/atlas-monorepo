@@ -37,15 +37,10 @@ function world(setup: Setup, interfaceUrl: string) {
     else frame.handoffs.push({ link, receipt });
   }
   function trace(item: TraceItem) {
-    if (item.source === "gateway") handoff({ kind: "uplink", gateway: item.gateway }, item);
-    if ("reportId" in item) {
-      const match = frame.recent.findLast(
-        (entry) => "reportId" in entry.item && entry.item.reportId === item.reportId,
-      )?.item;
-      const sender = item.source === "rover" ? item : match;
-      const receipt = item.source === "gateway" ? item : match;
-      if (sender?.source === "rover" && receipt?.source === "gateway")
-        handoff({ kind: "field", rover: sender.key }, receipt);
+    if (item.source === "gateway") {
+      handoff({ kind: "uplink", gateway: item.gateway }, item);
+      const sender = frame.rovers.find(r => r.assignment?.assetId === item.assetId);
+      if (sender) handoff({ kind: "field", rover: sender.key }, item);
     }
     frame.recent.push({ run: frame.run, at: new Date().toISOString(), seq: ++frame.cursor, item });
     if (frame.recent.length > 100) frame.recent.shift();

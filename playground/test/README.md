@@ -30,13 +30,15 @@ Set `ATLAS_EVIDENCE` to a directory to keep screenshots. The [Playground CI job]
 | Recovery, Scout Fieldlink | Cut one rover's link during work | Atlas names Scout in the loss notice. Mule stays in contact. |
 | Recovery, North uplink | Cut the shared DataLink during work | Atlas names North and counts two unreachable Assets. Both lose contact while Core stays live. |
 | Both Recovery cases | Move and fail offline, then restore and move again | Atlas keeps the old position and running Task until restore. Both screens then show the failure reason. Atlas shows the offline fix at failure time beside the newer live fix, plus the notice and Activity entry. |
+| Handoffs | Cut both links, fill Activity, reload, and restore North | Each link keeps its last receipt. Mule's Fieldlink shows the buffered report when North forwards it. |
 | Profiles | Apply Slow, edit each direction, move Scout and clear the profile | Check the configured delay, jitter and rate, minimum delivery time to North, matching report IDs, both traffic directions and the position in Atlas. |
 | Overlap | Drop all DataLink traffic, issue and cancel work, then restore one link at a time | Mule recovers first. Scout receives only the surviving Task after its Fieldlink returns. |
 | Runs | End a Run with work in progress from Atlas, then select Empty and Two rovers | Rover assignments change Runs. Old work clears from Atlas and Playground, including Activity. Both screens follow the new setup. |
+| Runs | End the Run while Scout is cut | The old Task disappears. Playground rejects Finish and keeps the old Task out of Activity after Scout rejoins. |
 
 ## Other checks
 
-- [Browser controls](controls.test.mjs) checks script updates while a developer edits a link, fractional delays, lost connections, and Activity for a Gateway with no Assets.
+- The [browser tests](controls.test.mjs) check script updates while a developer edits a link, fractional delays, lost connections, and Activity for a Gateway with no Assets.
 - [Live API](live.test.ts) checks offline fixes, Gateway receipt timing, stale actions, and registration order. It also checks that a delayed discovery reply cannot reconnect Mule after Disconnect.
 - [Network](network.test.ts) checks bandwidth limits and compares packet loss and jitter with configured values on private loopback. For each Fieldlink direction, 1,200 UDP packets test loss against a five-standard-deviation binomial bound, exact drop counters, median delay and the middle 80% of delays. For the shared DataLink, two TCP streams test the aggregate rate and 100 messages each way check delay and jitter. Chrome checks visible settings, traffic, complete loss and recovery.
 - [Rover](rover.test.ts) checks flight status after failure and cancellation, takeoff altitude, and Moves across the date line. [Staged movement](staged.test.ts) checks that Mule returns to its saved home after a move before registration.

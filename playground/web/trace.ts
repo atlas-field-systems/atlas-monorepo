@@ -10,10 +10,6 @@ export function trace(frame: Frame, focus: Focus | undefined, reports: boolean) 
   const link = (l: Link) => l.kind === "field" ? rover(l.rover) + " Fieldlink" : gateway(l.gateway) + " DataLink";
   const selected = (key: string) => !focus || focus.gateway === key || focus.rovers.some(r => r.key === key);
   const assignments = frame.rovers.filter(r => selected(r.key)).map(r => r.assignment?.assetId);
-  const senders = new Map<string, string>();
-  for (const { item } of frame.recent) {
-    if (item.source === "rover") senders.set(item.reportId, item.key);
-  }
 
   const tasks = frame.core.picture.tasks ?? [];
   function task(id: string) {
@@ -88,8 +84,7 @@ export function trace(frame: Frame, focus: Focus | undefined, reports: boolean) 
         break;
       }
       case "gateway": {
-        const key = senders.get(item.reportId);
-        if (reports && selected(key ?? item.gateway)) {
+        if (reports && (!focus || assignments.includes(item.assetId))) {
           row(gateway(item.gateway), "Received " + time(item.receivedAt) + " · Forwarded " + time(item.forwardedAt) + " · " + item.reportId);
         }
       }

@@ -101,9 +101,9 @@ async function addGateway(gateway: Gateway) {
   supervise(child, gateway.name);
   createInterface({ input: child.stdout }).on("line", (line) => {
     if (!line.startsWith("{")) return;
-    const { event, reportId, receivedAt, forwardedAt, reason } = JSON.parse(line);
+    const { event, assetId, reportId, receivedAt, forwardedAt, reason } = JSON.parse(line);
     if (event === "forwarded" || event === "confirmed") {
-      send({ trace: { source: "gateway", gateway: gateway.key, reportId, receivedAt, forwardedAt } });
+      send({ trace: { source: "gateway", gateway: gateway.key, assetId, reportId, receivedAt, forwardedAt } });
     } else if (reason) console.error(gateway.name, reason);
   });
 }

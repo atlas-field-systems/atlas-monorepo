@@ -60,6 +60,7 @@ export type Picture = Pick<ReturnType<Desk["picture"]>, "assets" | "gateways" | 
 export type GatewayReceipt = {
   source: "gateway";
   gateway: Key;
+  assetId: Assignment["assetId"];
   reportId: string;
   receivedAt: string;
   forwardedAt: string;

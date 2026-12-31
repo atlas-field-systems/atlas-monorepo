@@ -27,7 +27,7 @@ Select a rover or a link in **Network** to open its controls on the left. **Find
 
 **Cut** silently drops traffic in both directions. **Disconnect** closes the rover's connection and suspends discovery. **Restore** removes the cut and keeps the configured limits. Upstream runs toward Core. The DataLink shares its limits across the Gateway's rovers. A Fieldlink profile applies to one rover. Rates show bytes per second. Drops count packets over the displayed sample interval.
 
-Gateway receipt times come from its normal log after Core responds. **Activity** keeps the latest 100 entries from the current Run. A missing receipt does not tell you how many reports are waiting.
+Each link shows the last receipt and forwarding times that the Gateway logged after Core responded. The times stay visible during a cut, even after the receipt leaves the latest 100 entries in **Activity**. A missing receipt does not tell you how many reports are waiting.
 
 ## Movement and Tasks
 
