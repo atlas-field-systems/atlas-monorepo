@@ -1,6 +1,6 @@
 import test from "node:test";
 import { lab, expect, same } from "./lab.js";
-import { browsers, button, draft, drag, history, map, order, panel, parity, queue, reading, sendTogether, visible } from "./parity.js";
+import { browsers, button, draft, drag, history, map, operatorMaps, order, panel, parity, queue, reading, sendTogether, visible } from "./parity.js";
 
 const outage = page => page.locator(".notices > div").filter({ hasText: "Core back after" });
 const missed = page => page.locator(".pane:first-child .event-row span").allTextContents();
@@ -16,7 +16,7 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   await scout.do("drive", 0);
   const other = await field.open(1);
   const a = first.page, b = other.page;
-  await Promise.all([map(a, "Scout"), map(b, "Scout")]);
+  await operatorMaps([a, b], "Scout");
   await draft(a, "Scout");
   await sendTogether(a, b);
   await order(scout, ["T1", "T2"]);
@@ -109,7 +109,7 @@ test("A queue change under the pointer keeps Send on Add to queue", async t => {
   const scout = await field.asset("Scout");
   await scout.do("drive", 0);
   const { page: home } = await field.open(1);
-  await Promise.all([map(move, "Scout"), map(home, "Scout")]);
+  await operatorMaps([move, home], "Scout");
   await draft(move, "Scout");
   const box = await button(move, "Send").boundingBox();
   const cancel = button(move.locator(".send"), "Cancel");

@@ -18,6 +18,17 @@ export async function map(page, name) {
   await page.locator(".home-map a").click();
   await select(page, name);
 }
+// Drawing two terrain views in software can stall Chrome long enough to lose Core's heartbeat.
+export async function operatorMaps(pages, name) {
+  for (const page of pages) {
+    await page.locator(".home-map a").click();
+    await panel(page, "Layers");
+    await page.getByLabel("3D terrain").uncheck();
+    await page.getByLabel("Relief shading").uncheck();
+    await panel(page, "Assets");
+    await select(page, name);
+  }
+}
 export async function draft(page, name, x = 830) {
   await page.locator("canvas.maplibregl-canvas").click({ button: "right", position: { x, y: 260 } });
   const point = await page.locator(".menu p").innerText();

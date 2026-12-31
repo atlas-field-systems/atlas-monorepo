@@ -1,20 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { button, draft, drag, history, map, panel, place, queue, reading, select, sendTogether, visible } from "../../test/integration/parity.js";
+import { button, draft, drag, history, map, operatorMaps, place, queue, reading, sendTogether, visible } from "../../test/integration/parity.js";
 import { manualResponses, move, screens, stationary } from "./screens.mjs";
 
 test("Operators: concurrent commands, reorder, pause, resume and cancellation", async (t) => {
   const { desk, atlas, click, current, operator, wait, capture } = await screens(t);
   const other = await operator();
   const pages = [atlas, other];
-  for (const page of pages) {
-    await page.locator(".home-map a").click();
-    await panel(page, "Layers");
-    await page.getByLabel("3D terrain").uncheck();
-    await page.getByLabel("Relief shading").uncheck();
-    await panel(page, "Assets");
-    await select(page, "Scout");
-  }
+  await operatorMaps(pages, "Scout");
   await manualResponses(desk);
   const destination = await draft(atlas, "Scout");
   await sendTogether(atlas, other);
