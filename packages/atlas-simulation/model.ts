@@ -111,7 +111,7 @@ export type Conditions = { delayMs: number; jitterMs: number; lossPercent: numbe
 export type Profile = { link: Link; up: Conditions; down: Conditions };
 export type Traffic = { bytesPerSecond: number; dropped: number };
 export type Measurement = { link: Link; up: Traffic; down: Traffic; intervalMs: number };
-export type RoverEvent = { state: AtRover; packet?: Report; work?: Work; report?: Extract<TraceItem, { source: "rover" }> };
+export type RoverEvent = { state: AtRover; sentAt?: number; packet?: Report; work?: Work; report?: Extract<TraceItem, { source: "rover" }> };
 export type Reply = { id: number; error?: string };
 export type DeviceAction = RoverAction | ({ rover: Key } & (
   | { kind: "apply" | "cancel" }

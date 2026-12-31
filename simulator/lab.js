@@ -103,6 +103,7 @@ export async function lab(t, { initialAdmin } = {}) {
   const checkpoint = () => observer.checkpoint(desk, diagnostics, viewers);
   proof.check = checkpoint;
   async function act(action) {
+    if (errors.length) throw errors[0];
     const control = { id: ++id, action, run: desk.run };
     record("control", control);
     await field.act(control);
@@ -195,7 +196,7 @@ export async function lab(t, { initialAdmin } = {}) {
       down: operate("down"), up: operate("up"), hold: operate("hold"), release: operate("release") };
   }
   return {
-    url, desk, log, asset, open, startGateway, act, checkpoint, diagnostics,
+    url, desk, log, asset, observe: (name, client) => client.watchPicture(() => observer.picture(name, client.run, client.picture())), open, startGateway, act, checkpoint, diagnostics,
     instance: join(field.data, "gateway-north"),
     stopGateway: () => act({ kind: "stopGateway", key: "north" }),
     disconnect: () => act({ kind: "detach", key: "north" }),

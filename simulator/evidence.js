@@ -26,18 +26,32 @@ export function evidence(plan) {
   return { dir, record, save, replay, plan, pages: [], errors: [] };
 }
 
-export async function attempt(plan, run) {
+export async function attempt(plan, run, deadline) {
   const proof = evidence(plan);
   const { pages, dir, record, save, replay } = proof;
   return current.run(proof, async () => {
-    let failure;
+    let failure, timer;
     try {
-      await run();
-      await proof.check?.();
+      const exercise = async () => {
+        await run();
+        await proof.check?.();
+      };
+      if (deadline) {
+        const timeout = new Promise((_, reject) => {
+          // Leave time to persist evidence and stop the field inside the job budget.
+          timer = setTimeout(() => {
+            const error = Error("Scenario exceeded the batch budget before recovery");
+            proof.errors.push(error);
+            reject(error);
+          }, deadline - performance.now() - 2000);
+        });
+        await Promise.race([exercise(), timeout]);
+      } else await exercise();
       if (proof.errors.length) throw proof.errors[0];
     } catch (error) {
       failure = error;
     } finally {
+      clearTimeout(timer);
       await Promise.all(pages.filter(p => !p.isClosed()).map(async (page, index) => {
         try {
           await page.screenshot({ path: join(dir, "screen-" + index + ".png"), timeout: 5000 });

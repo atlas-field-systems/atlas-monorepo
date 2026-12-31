@@ -14,7 +14,7 @@ const driver = createRover(rover, link, (state, report) => {
   if (!report) return send({ state });
 
   send({
-    state, packet: report,
+    state, packet: report, sentAt: Date.now(),
     report: {
       source: "rover",
       key: rover.key,
