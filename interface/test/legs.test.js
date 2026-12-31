@@ -55,6 +55,12 @@ test("A Move can start and finish while the Return home outcome is still missing
   assert.equal(routeFix({ ...scout, running: repeated }, [returning, updated], delayed, []), delayed);
   const interrupted = { ...delayed, duringTask: { ...running, eventTime: "2026-12-30T11:59:40.000Z" } };
   assert.equal(routeFix({ ...scout, running: repeated }, [returning, updated], interrupted, []), undefined);
+  const tied = { ...delayed, duringTask: { ...running, eventTime: returning.execution.eventTime } };
+  const moveReport = { type: "task", update: { ...tied.duringTask, state: "running" } };
+  const returnReport = { type: "task", update: { taskId: returning.id, ...returning.execution } };
+  assert.equal(routeFix({ ...scout, running: repeated }, [returning, updated], tied, [moveReport]), undefined);
+  assert.equal(routeFix({ ...scout, running: repeated }, [returning, updated], tied, [moveReport, returnReport]), undefined);
+  assert.equal(routeFix({ ...scout, running: repeated }, [returning, updated], tied, [returnReport, moveReport]), tied);
   assert.equal(routeFix({ ...scout, running: repeated }, [returning, updated], current, events), current);
   assert.equal(routeFix({ ...scout, running: repeated }, [returning, updated], duringReturn, events), undefined);
   for (const state of ["done", "failed", "cancelled"]) {

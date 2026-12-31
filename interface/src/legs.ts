@@ -47,10 +47,13 @@ export function routeFix({ id, running, wantedQueue, catchingUp }: Asset, tasks:
   const { started } = unresolved;
   if (running) {
     // The same Move can resume after a return. Only a running report since that return locates the Move.
-    if (fix.duringTask?.taskId === running.taskId && fix.duringTask.eventTime >= started) return fix;
-    // A newly joined operator can recover the original start from activity.
-    if (events.some(e => e.type === "task" && e.update.taskId === running.taskId && e.update.state === "running" &&
-      e.update.eventTime >= started && Date.parse(e.update.eventTime) <= fix.time)) return fix;
+    if (fix.duringTask?.taskId === running.taskId && fix.duringTask.eventTime > started) return fix;
+    // Core applies simultaneous Task reports in receipt order. Wait for both before resolving a tie.
+    const returnIndex = events.findLastIndex(e => e.type === "task" && e.update.taskId === unresolved.id &&
+      e.update.state === "running" && e.update.eventTime === started);
+    if (events.some((e, index) => e.type === "task" && e.update.taskId === running.taskId && e.update.state === "running" &&
+      Date.parse(e.update.eventTime) <= fix.time && (e.update.eventTime > started ||
+        (e.update.eventTime === started && returnIndex >= 0 && index > returnIndex)))) return fix;
     return;
   }
 
