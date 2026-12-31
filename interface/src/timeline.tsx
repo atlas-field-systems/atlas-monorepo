@@ -74,7 +74,7 @@ export function SpanHead({ asset, span: { at, now, start, range, setRange }, chi
     <header>
       {at === undefined
         ? <b {...shared("asset", asset.id, "since")}>{asset.name} since {clock(start)}</b>
-        : <><b>{clock(at)}</b><span>{span(now - at)} ago</span><button className="text-button" onClick={() => useUi.setState({ at: undefined })}>Back to live</button></>}
+        : <><b>{clock(at)}</b><button className="text-button" onClick={() => useUi.setState({ at: undefined })}>Back to live</button><span>{span(now - at)} ago</span></>}
       {children}
       <div className="ranges" {...shared("asset", asset.id, "ranges")} role="group" aria-label="Time range">
         {(Object.keys(ranges) as (keyof typeof ranges)[]).map(r => <button key={r} aria-pressed={r === range} onClick={() => setRange(r)}>{r}</button>)}
