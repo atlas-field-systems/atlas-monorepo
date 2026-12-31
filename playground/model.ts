@@ -57,10 +57,18 @@ export type AtRover = {
   latest: TaskUpdate[];
 };
 export type Picture = Pick<ReturnType<Desk["picture"]>, "assets" | "gateways" | "tasks" | "observations">;
+export type GatewayReceipt = {
+  source: "gateway";
+  gateway: Key;
+  reportId: string;
+  receivedAt: string;
+  forwardedAt: string;
+};
 export type Snapshot = {
   run: string;
   interfaceUrl: string;
   measurements: Measurement[];
+  handoffs: { link: Link; receipt: GatewayReceipt }[];
   setup: Setup;
   rovers: AtRover[];
   cuts: Link[];
@@ -70,7 +78,7 @@ export type Snapshot = {
 export type TraceItem =
   | { source: "control"; action: Action; receipt: Receipt }
   | { source: "rover"; key: Key; reportId: string; update?: TaskUpdate; position?: Position }
-  | { source: "gateway"; gateway: Key; reportId: string; receivedAt: string; forwardedAt: string }
+  | GatewayReceipt
   | { source: "core"; task: TaskId; state: Execution["state"] }
   | { source: "core"; key: Key; contact: Contact["status"] };
 export type Entry = { seq: number; run: string; at: string; item: TraceItem };
