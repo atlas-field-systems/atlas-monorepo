@@ -46,7 +46,8 @@ export function routeFix({ id, running, wantedQueue, catchingUp }: Asset, tasks:
   if (!unresolved) return fix;
   const { started } = unresolved;
   if (running) {
-    // The latest running report can repeat a start that preceded this Position.
+    if (fix.duringTask === running.taskId && fix.time >= Date.parse(started)) return fix;
+    // A newly joined operator can recover the original start from activity.
     if (events.some(e => e.type === "task" && e.update.taskId === running.taskId && e.update.state === "running" &&
       e.update.eventTime >= started && Date.parse(e.update.eventTime) <= fix.time)) return fix;
     return;

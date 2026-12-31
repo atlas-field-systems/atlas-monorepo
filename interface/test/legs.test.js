@@ -49,6 +49,8 @@ test("A Move can start and finish while the Return home outcome is still missing
   const events = [{ type: "task", source: scout.id, update: { ...running, state: "running" } }];
   const repeated = { ...running, eventTime };
   const updated = { ...started, execution: { state: "running", eventTime } };
+  const live = { ...current, duringTask: started.id };
+  assert.equal(routeFix({ ...scout, running: repeated }, [returning, updated], live, []), live);
   assert.equal(routeFix({ ...scout, running: repeated }, [returning, updated], current, events), current);
   assert.equal(routeFix({ ...scout, running: repeated }, [returning, updated], duringReturn, events), undefined);
   for (const state of ["done", "failed", "cancelled"]) {
