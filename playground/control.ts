@@ -68,8 +68,8 @@ export async function serve({
       return res.writeHead(200, { "content-type": file.type + "; charset=utf-8" }).end(file.body);
     res.writeHead(404).end();
   });
-  server.listen(port, host);
   try {
+    server.listen(port, host);
     await once(server, "listening");
   } catch (error) {
     await session.close();

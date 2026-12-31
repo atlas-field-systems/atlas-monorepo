@@ -49,6 +49,7 @@ function world(setup: Setup, interfaceUrl: string) {
           trace({ source: "core", key: rover.key, contact: asset.contact.status });
       }
     } else if ("patrol" in message) frame.patrol = message.patrol ?? undefined;
+    else if ("people" in message) frame.setup = { ...frame.setup, people: message.people };
     else if ("measurements" in message) frame.measurements = message.measurements;
     else if ("state" in message) {
       const index = frame.rovers.findIndex((r) => r.key === message.state.key);
@@ -127,7 +128,8 @@ export async function open(setup: Setup, mapFetch: MapFetch = fetch) {
         throw Error("Unknown link");
     }
     await field.act({ id, action });
-    frame.setup = next;
+    // Atlas can disconnect operators while the action is in flight.
+    frame.setup = { ...next, people: frame.setup.people };
     if (action.kind === "cut" || action.kind === "restore") {
       frame.cuts = frame.cuts.filter((l) => !sameLink(action.link, l));
       if (action.kind === "cut") frame.cuts.push(action.link);
