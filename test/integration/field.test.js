@@ -1,6 +1,6 @@
 import test from "node:test";
 import { lab, expect, same } from "./lab.js";
-import { browsers, button, fixes, map, panel, parity, place, reading, select, tab, visible } from "./parity.js";
+import { browsers, button, clickButton, fixes, map, panel, parity, place, reading, select, tab, visible } from "./parity.js";
 
 const square = { type: "Polygon", coordinates: [[[-81.88, 35.9], [-81.879, 35.9], [-81.879, 35.901], [-81.88, 35.901], [-81.88, 35.9]]] };
 const radarFix = {
@@ -164,7 +164,7 @@ test("A drawing stays on its device until shared, and a measurement until the pa
   }
   const corner = number => a.getByLabel("Vertex " + number, { exact: true });
   async function draw(tool, ...points) {
-    await button(a.locator(".tools"), tool).click();
+    await clickButton(button(a.locator(".tools"), tool));
     const [first, ...rest] = points;
     // The map takes no click before its ground has loaded.
     await expect("first corner", async () => {
@@ -228,7 +228,7 @@ test("A drawing stays on its device until shared, and a measurement until the pa
 
   // The answer to Share never comes.
   first.hold();
-  await button(a, "Share").click();
+  await clickButton(button(a, "Share"));
   first.down();
   await visible(a.getByRole("status"), "Camp may already be shared. Check the list before sharing again.");
   first.up();
@@ -253,7 +253,7 @@ test("A drawing stays on its device until shared, and a measurement until the pa
   same("one drawing, not two", await names(a), ["Camp"]);
 
   // The other operator changes it.
-  await button(b, "Edit").click();
+  await clickButton(button(b, "Edit"));
   await b.getByLabel("Name").fill("Base camp");
   await move(b, 1, -60, -40);
   same("fields while saving", await locked(b, "Save"), all);
@@ -267,8 +267,8 @@ test("A drawing stays on its device until shared, and a measurement until the pa
   same("drawing after restart", desk.feature(camp.id).geometry, geometry);
   await browsers(desk, first, other);
 
-  await button(a, "Delete").click();
-  await button(a.getByRole("alertdialog"), "Delete").click();
+  await clickButton(button(a, "Delete"));
+  await clickButton(button(a.getByRole("alertdialog"), "Delete"));
   for (const page of [a, b]) await expect("gone for both", () => names(page), []);
   same("history", await changes(), ["featureCreated", "featureReplaced", "featureDeleted"]);
 });
@@ -357,13 +357,13 @@ test("Wide readings and status changes keep their lines in Asset details", async
   await resize(240);
 
   await page.getByText("Back to live").click();
-  await button(page, "Return home").click();
-  await button(page, "Cancel").click();
+  await clickButton(button(page, "Return home"));
+  await clickButton(button(page, "Cancel"));
   await visible(page.locator(".task"), "Cancel requested");
   const status = page.locator(".task .end");
   same("one line for cancellation", await status.evaluate(el => el.offsetHeight === parseFloat(getComputedStyle(el).lineHeight)), true);
 
-  await button(page, "Pause").click();
+  await clickButton(button(page, "Pause"));
   await page.locator(".back").click();
   async function checkSummary(row) {
     await visible(row, "Pause requested");

@@ -2,7 +2,7 @@ import test from "node:test";
 import { readdirSync } from "node:fs";
 import { connect } from "@atlas-field-systems/client";
 import { lab, expect, same } from "./lab.js";
-import { browsers, button, map, order, reading, visible } from "./parity.js";
+import { browsers, button, clickButton, map, order, reading, visible } from "./parity.js";
 
 test("A normal Run keeps the signed-in operator on the map through a reload", async t => {
   const field = await lab(t, { initialAdmin: { username: "admin", password: crypto.randomUUID() } });
@@ -12,10 +12,10 @@ test("A normal Run keeps the signed-in operator on the map through a reload", as
   const { page, frames } = await field.open();
   await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password").fill("wrong");
-  await button(page, "Sign in").click();
+  await clickButton(button(page, "Sign in"));
   await page.getByRole("alert").waitFor();
   await page.getByLabel("Password").fill(password);
-  await button(page, "Sign in").click();
+  await clickButton(button(page, "Sign in"));
   await page.getByRole("link", { name: "Map", exact: true }).click();
   const session = frames.find(f => f.type === "snapshot").session;
   same("Core identity", [session.username, session.role], [username, "operator"]);
@@ -55,7 +55,7 @@ test("System controls the real Gateway and grants and removes Plugin control", a
   async function edit(label, value) {
     const form = page.locator("form.setting").filter({ hasText: label });
     await form.locator("input").fill(value);
-    await button(form, "Save").click();
+    await clickButton(button(form, "Save"));
     return form;
   }
   const diagnostics = page.locator("form.setting").filter({ hasText: "diagnostics" });
@@ -68,10 +68,10 @@ test("System controls the real Gateway and grants and removes Plugin control", a
   await expect("diagnostic interval", () => desk.picture().gateways[0].settings.diagnosticInterval.value, 2);
   await edit("File data", "32");
   await expect("saved chunk size", () => desk.picture().gateways[0].fieldlink.settings.chunkSize.value, 32);
-  await button(page, "Restart Fieldlink").click();
+  await clickButton(button(page, "Restart Fieldlink"));
   const dialog = page.getByRole("alertdialog");
   await dialog.getByText(/1 Asset loses contact/).waitFor();
-  await button(dialog, "Restart").click();
+  await clickButton(button(dialog, "Restart"));
   await page.locator(".pane:not([inert]) .history").getByText("North restarted its Fieldlink").waitFor();
   await expect("Fieldlink came back with Scout", () => desk.asset(scout.id).contact.status, "yes");
   operator.hold();
@@ -87,7 +87,7 @@ test("System controls the real Gateway and grants and removes Plugin control", a
   const otherId = other.frames.find(f => f.type === "snapshot").session.id;
   await page.locator('.diagram [data-node="' + otherId + '"]').click();
   operator.hold();
-  await button(page, "Disconnect").click();
+  await clickButton(button(page, "Disconnect"));
   other.down();
   await expect("second device left", async () => (await desk.activity()).some(e =>
     e.type === "disconnected" && e.session.id === otherId), true);
@@ -108,7 +108,7 @@ test("Review unfinished work, cancel it, then end the Run with reports at both l
   const original = scout.id;
   await scout.do("drive", 0);
   await map(page, "Scout");
-  await button(page, "Return home").click();
+  await clickButton(button(page, "Return home"));
   await order(scout, ["T1"]);
   await scout.do("confirm");
   await scout.do("start");
@@ -117,18 +117,18 @@ test("Review unfinished work, cancel it, then end the Run with reports at both l
   const system = admin.page;
   await system.locator(".home-system h2").click();
   await visible(system.locator(".work-row"), "Return home T1, running");
-  const end = () => button(system, "End Run").click();
+  const end = () => clickButton(button(system, "End Run"));
   await end();
   const dialog = system.getByRole("alertdialog");
   await dialog.getByText(/1 Task is unfinished/).waitFor();
-  await button(dialog, "Cancel").click();
-  await button(system.locator(".work-row"), "Cancel").click();
+  await clickButton(button(dialog, "Cancel"));
+  await clickButton(button(system.locator(".work-row"), "Cancel"));
   await visible(system.locator(".work-row"), "Cancelling");
   await order(scout, ["T1"], ["T1"]);
   await scout.do("cancel");
   await reading(system, "Unfinished", "No Tasks");
   same("cancellation alone did not end the Run", desk.run, run);
-  await button(page, "Return home").click();
+  await clickButton(button(page, "Return home"));
   await order(scout, ["T2"]);
   await scout.do("confirm");
   await scout.do("start");
@@ -144,7 +144,7 @@ test("Review unfinished work, cancel it, then end the Run with reports at both l
   await scout.do("drive", 1);
   await end();
   await dialog.getByText(/cannot stop physical motion/).waitFor();
-  await button(dialog, "End Run").click();
+  await clickButton(button(dialog, "End Run"));
   await expect("new Run", () => desk.run !== run, true);
   const archive = field.archive(run);
   same("closed log kept T2", archive.some(e => e.update?.taskId === "T2" && e.update.state === "running"), true);
@@ -172,7 +172,7 @@ test("An End Run confirmation expires when another operator ends the Run", async
   const { desk } = field;
   const { page } = await field.open();
   await page.locator(".home-system h2").click();
-  await button(page, "End Run").click();
+  await clickButton(button(page, "End Run"));
   const dialog = page.getByRole("alertdialog");
   await dialog.waitFor();
   await desk.request({ type: "endRun", run: desk.run, requestId: "end" });

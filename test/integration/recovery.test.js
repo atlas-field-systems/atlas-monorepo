@@ -1,7 +1,7 @@
 import test from "node:test";
 import { readdirSync } from "node:fs";
 import { lab, expect, same } from "./lab.js";
-import { browsers, button, fixes, map, order, parity, place, queue, reading, visible } from "./parity.js";
+import { browsers, button, clickButton, fixes, map, order, parity, place, queue, reading, visible } from "./parity.js";
 
 test("One running Task through separate and simultaneous link losses and restarts", async t => {
   const field = await lab(t);
@@ -17,7 +17,7 @@ test("One running Task through separate and simultaneous link losses and restart
   await expect("unavailable hint", () => button(page, "Return home").getAttribute("data-off"), "true");
   const lost = () => reading(page, "Contact", "Lost");
   const connected = () => reading(page, "Contact", "Via North");
-  const send = () => button(page, "Return home").click();
+  const send = () => clickButton(button(page, "Return home"));
   const steps = (taskId, completed) => expect(taskId + " completed steps", () =>
     page.locator(`[data-task="${taskId}"] .steps li[data-done="true"]`).evaluateAll(items => items.map(item => item.firstChild.textContent)), completed);
   await scout.receipt();
@@ -55,7 +55,7 @@ test("One running Task through separate and simultaneous link losses and restart
   await scout.do("drive", 1);
   await send();
   await queue(page, ["T1", "T2"], []);
-  await button(page, "Cancel").last().click();
+  await clickButton(button(page, "Cancel").last());
   await expect("Gateway stopped T2 before handoff", () => desk.task("T2")?.cancellation?.confirmedBy, "G1");
   await scout.do("reconnect");
   await running();
@@ -68,7 +68,7 @@ test("One running Task through separate and simultaneous link losses and restart
   await send();
   await queue(page, ["T1", "T3"], []);
   await steps("T3", ["Accepted"]);
-  await button(page, "Cancel").last().click();
+  await clickButton(button(page, "Cancel").last());
   await expect("Core stopped T3 before dispatch", () => desk.task("T3")?.cancellation?.confirmedBy, "core");
   field.reconnect();
   await running();
@@ -117,7 +117,7 @@ test("One running Task through separate and simultaneous link losses and restart
     await buffered();
   });
   await running();
-  await button(page, "Cancel").click();
+  await clickButton(button(page, "Cancel"));
   await order(scout, ["T1"], ["T1"]);
   await visible(page.locator(".task"), "Cancel requested");
   await scout.do("cancel");

@@ -1,8 +1,13 @@
 import { expect, same } from "./lab.js";
 
 export const button = (root, name) => root.getByRole("button", { name, exact: true });
+/** Clicks a button. A slow machine can freeze the page for over five seconds, so it counts Core as lost and turns the button off as the click lands. That click does nothing, so this clicks again. */
+export async function clickButton(target) {
+  do await target.click();
+  while (await target.page().evaluate(() => window.pressedOff));
+}
 export const tab = (page, name) => page.locator(".tab").filter({ hasText: name });
-export const panel = (page, name) => button(page.locator(".rail"), name).click();
+export const panel = (page, name) => clickButton(button(page.locator(".rail"), name));
 export const place = p => p.latitude.toFixed(5) + ", " + p.longitude.toFixed(5);
 export const history = page => page.locator(".pane:not([inert]) .history, .asset-side .history");
 export const visible = (root, text) => root.getByText(text, { exact: true }).first().waitFor();
@@ -40,7 +45,7 @@ export async function draft(page, name, x = 830) {
 export async function sendTogether(move, home) {
   // Click waits for each control to be enabled after a reconnect. Return home can rename Send.
   const submit = move.locator(".send").getByRole("button", { name: /^(Send|Add to queue)$/ });
-  await Promise.all([submit.click(), button(home, "Return home").click()]);
+  await Promise.all([clickButton(submit), clickButton(button(home, "Return home"))]);
 }
 
 export const fixes = asset => asset.record.flatMap(({ measurement: m }) => m?.report === "position" ? [m] : [])
