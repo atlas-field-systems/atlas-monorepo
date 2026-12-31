@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { github } from "./github.js";
 import { outstanding, planId, verdict } from "./history.js";
 
@@ -56,7 +56,7 @@ function index() {
   const failed = [], passed = [];
   for (const file of globSync(join(ATLAS_EVIDENCE, "attempt-*/plan.json"))) {
     const plan = json(file);
-    const result = join(file, "..", "result.json");
+    const result = join(dirname(file), "result.json");
     if (!existsSync(result) || !json(result).passed) failed.push(plan);
     else if (process.env.REPLAY === "true") passed.push(planId(plan));
   }

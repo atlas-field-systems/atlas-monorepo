@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,7 +23,10 @@ export function github(repository) {
       const dir = mkdtempSync(join(tmpdir(), "atlas-handoff-"));
       try {
         const zip = join(dir, "evidence.zip");
-        writeFileSync(zip, api("artifacts/" + id + "/zip"));
+        const file = openSync(zip, "w");
+        try {
+          execFileSync("gh", ["api", root + "artifacts/" + id + "/zip"], { stdio: ["ignore", file, "inherit"] });
+        } finally { closeSync(file); }
         return JSON.parse(execFileSync("unzip", ["-p", zip, filename], { maxBuffer: 16 * 1024 * 1024 }));
       } finally { rmSync(dir, { recursive: true }); }
     },
