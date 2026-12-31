@@ -3,6 +3,8 @@ import {
   type Action,
   type AtRover,
   type Frame,
+  type GatewayReceipt,
+  type Link,
   type Receipt,
   type Rover,
   type Setup,
@@ -24,18 +26,45 @@ function world(setup: Setup, interfaceUrl: string) {
     rovers: setup.rovers.map(initial),
     cuts: [],
     measurements: [],
+    handoffs: [],
     cursor: 0,
     recent: [],
     core: { status: "live", picture: { assets: [], gateways: [] } },
   };
+  function handoff(link: Link, receipt: GatewayReceipt) {
+    const last = frame.handoffs.find((entry) => sameLink(entry.link, link));
+    if (last) last.receipt = receipt;
+    else frame.handoffs.push({ link, receipt });
+  }
   function trace(item: TraceItem) {
+    if (item.source === "gateway") handoff({ kind: "uplink", gateway: item.gateway }, item);
+    if ("reportId" in item) {
+      const match = frame.recent.findLast(
+        (entry) => "reportId" in entry.item && entry.item.reportId === item.reportId,
+      )?.item;
+      const sender = item.source === "rover" ? item : match;
+      const receipt = item.source === "gateway" ? item : match;
+      if (sender?.source === "rover" && receipt?.source === "gateway")
+        handoff({ kind: "field", rover: sender.key }, receipt);
+    }
     frame.recent.push({ run: frame.run, at: new Date().toISOString(), seq: ++frame.cursor, item });
     if (frame.recent.length > 100) frame.recent.shift();
   }
   function update(message: Update) {
     if ("core" in message) {
       // Atlas can end a Run without replacing the Playground processes. Task IDs start over.
-      if (frame.run !== message.run) frame.recent = [];
+      if (frame.run !== message.run) {
+        frame.recent = [];
+        frame.handoffs = [];
+        frame.rovers = frame.rovers.map(({ key, enabled, position, airborne }) => ({
+          key,
+          enabled,
+          position,
+          airborne,
+          queue: [],
+          latest: [],
+        }));
+      }
       const before = frame.core.picture;
       frame.run = message.run;
       frame.core = message.core;
@@ -51,11 +80,12 @@ function world(setup: Setup, interfaceUrl: string) {
     } else if ("patrol" in message) frame.patrol = message.patrol ?? undefined;
     else if ("measurements" in message) frame.measurements = message.measurements;
     else if ("state" in message) {
-      const index = frame.rovers.findIndex((r) => r.key === message.state.key);
-      const previous = frame.rovers[index];
       const { assignment, key } = message.state;
+      if (assignment?.run !== frame.run) return;
+      const index = frame.rovers.findIndex((r) => r.key === key);
+      const previous = frame.rovers[index];
       frame.rovers[index] = { ...message.state, enabled: previous.enabled };
-      if (assignment && assignment.assetId !== previous.assignment?.assetId) {
+      if (assignment.assetId !== previous.assignment?.assetId) {
         const asset = frame.core.picture.assets.find((a) => a.id === assignment.assetId);
         if (asset) trace({ source: "core", key, contact: asset.contact.status });
       }
@@ -115,8 +145,6 @@ export async function open(setup: Setup, mapFetch: MapFetch = fetch) {
     const next = editedSetup(frame.setup, action);
     if (action.kind === "load") return replace(next);
     if (stopped) throw stopped;
-    if ("rover" in action && typeof action.rover === "string" && !frame.rovers.some((r) => r.key === action.rover))
-      throw Error("Unknown rover");
     if ("link" in action) {
       const { link } = action;
       if (
@@ -151,22 +179,26 @@ export async function open(setup: Setup, mapFetch: MapFetch = fetch) {
     },
     act(actor: string, run: string, action: Action) {
       const id = ++issued;
+      const reject = (reason: string): Receipt => ({ actor, id, at: new Date().toISOString(), applied: false, reason });
       const result = serial.then(async () => {
+        const { frame } = active;
+        if (run !== frame.run) return reject("Run changed. Read the current frame first.");
+        if ("rover" in action && typeof action.rover === "string") {
+          const local = frame.rovers.find((r) => r.key === action.rover);
+          if (!local) return reject("Unknown rover");
+          if (!local.assignment && action.kind !== "connect" && action.kind !== "disconnect") {
+            const rover = frame.setup.rovers.find((r) => r.key === local.key)!;
+            if (!rover.staged) return reject("Wait for the rover to register in this Run.");
+          }
+        }
         let receipt: Receipt;
         try {
-          if (run !== active.frame.run) throw Error("Run changed. Read the current frame first.");
           await apply(id, action);
           receipt = { actor, id, at: new Date().toISOString(), applied: true };
         } catch (error) {
-          receipt = {
-            actor,
-            id,
-            at: new Date().toISOString(),
-            applied: false,
-            reason: error instanceof Error ? error.message : String(error),
-          };
+          receipt = reject(error instanceof Error ? error.message : String(error));
         }
-        active.trace({ source: "control", action, receipt });
+        if (run === active.frame.run || action.kind === "load") active.trace({ source: "control", action, receipt });
         publish();
         return receipt;
       });

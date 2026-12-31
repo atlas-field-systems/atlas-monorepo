@@ -14,6 +14,7 @@ import {
   select,
   visible,
 } from "../../test/integration/parity.js";
+import { attach } from "../client.ts";
 import { manualResponses, move, screens, stationary } from "./screens.mjs";
 
 test("Setup: find Scout, save a custom Fieldlink and finish work after reload", async (t) => {
@@ -279,6 +280,38 @@ for (const link of ["Scout Fieldlink", "North uplink"]) {
   });
 }
 
+test("Handoffs: Scout and North keep their last receipts after Activity rolls over", async (t) => {
+  const { desk, click, current, wait } = await screens(t, stationary);
+  const api = attach(desk.url(), "Script");
+  const { run } = await current();
+  const handoff = desk.locator("#handoff");
+  await click("Scout Fieldlink");
+  await handoff.filter({ hasText: "Gateway received" }).waitFor();
+  await click("Cut");
+  await wait(async () => {
+    const scout = (await current()).core.picture.assets.find((asset) => asset.name === "Scout");
+    assert.equal(scout.contact.status, "no");
+  });
+  const scout = await handoff.textContent();
+  await click("North uplink");
+  await click("Cut");
+  await wait(async () => assert.equal((await current()).core.picture.gateways[0].contact.status, "no"));
+  const north = await handoff.textContent();
+  assert.notEqual(north, scout);
+  assert.match(north, /Gateway received .*Forwarded/);
+
+  for (let percentage = 100; percentage > 50; percentage--) {
+    const receipt = await api.act(run, { kind: "battery", rover: "scout", percentage });
+    assert.ok(receipt.applied);
+  }
+  assert.ok((await current()).recent.every(({ item }) => item.source !== "gateway"));
+  await desk.reload();
+  await click("Scout Fieldlink");
+  const field = await handoff.textContent();
+  await click("North uplink");
+  assert.deepEqual([field, await handoff.textContent()], [scout, north]);
+});
+
 test("Navigation: move in Playground, replace queued work in Atlas and drive home automatically", async (t) => {
   const { desk, atlas, click, current, wait, capture } = await screens(t, stationary);
   await map(atlas, "Scout");
@@ -466,6 +499,39 @@ test("Overlap: clear DataLink loss while Scout stays cut and deliver only uncanc
     (await scout()).latest.map((t) => t.taskId),
     ["T2"],
   );
+});
+
+test("Runs: Scout cannot finish the previous Run's Task while cut", async (t) => {
+  const { desk, atlas, click, current, wait } = await screens(t, stationary);
+  const api = attach(desk.url(), "Script");
+  await atlas.locator(".home-system h2").click();
+  await atlas.locator(".diagram .node").filter({ hasText: "Scout" }).click();
+  await manualResponses(desk);
+  await button(atlas, "Return home").click();
+  await click("Confirm queue");
+  await click("Start");
+  await reading(atlas, "Task", "Return home T1");
+  await click("Cut");
+  await button(desk, "Restore").waitFor();
+  const first = (await current()).run;
+  await atlas.locator(".back").click();
+  await button(atlas, "End Run").click();
+  await button(atlas.getByRole("alertdialog"), "End Run").click();
+  await wait(async () => assert.notEqual((await current()).run, first));
+  await reading(atlas, "Unfinished", "No Tasks");
+  const { run } = await current();
+  const finish = await api.act(run, { kind: "finish", rover: "scout", task: "T1" });
+  assert.equal(finish.applied, false);
+  await wait(async () => assert.equal((await current()).rovers[1].assignment?.run, run));
+  assert.ok(await button(desk, "Finish").isHidden());
+  assert.doesNotMatch(await desk.locator("#rover").innerText(), /\bT1\b/);
+  await click("Scout Fieldlink");
+  assert.equal(await desk.locator("#handoff").textContent(), "");
+  assert.ok(!(await current()).recent.some(({ item }) => item.source === "rover" && item.key === "scout"));
+  await click("Restore");
+  await wait(async () => assert.equal((await current()).rovers[0].assignment?.run, run));
+  assert.doesNotMatch(await desk.locator("#events").innerText(), /\bT1\b/);
+  assert.deepEqual((await current()).core.picture.tasks, []);
 });
 
 test("Runs: end running work in Atlas and switch Playground setups without stale state", async (t) => {

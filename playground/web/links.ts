@@ -15,18 +15,6 @@ function presetName(profile: Profile) {
   return both(clear) ? "Clear" : both(slow) ? "Slow" : "Custom";
 }
 
-function lastHandoff(frame: Frame, link: Link) {
-  const sent = new Set<string>();
-  if (link.kind === "field") {
-    for (const { item } of frame.recent) {
-      if (item.source === "rover" && item.key === link.rover) sent.add(item.reportId);
-    }
-  }
-  const last = frame.recent.findLast(({ item }) => item.source === "gateway"
-    && (link.kind === "field" ? sent.has(item.reportId) : item.gateway === link.gateway))?.item;
-  return last?.source === "gateway" ? last : undefined;
-}
-
 export function linkEditor(act: (action: Action) => Promise<boolean>) {
   const form = document.querySelector<HTMLFormElement>("#profile")!;
   const preset = form.querySelector<HTMLSelectElement>("#preset")!;
@@ -100,7 +88,7 @@ export function linkEditor(act: (action: Action) => Promise<boolean>) {
     document.querySelector("#configured")!.textContent = presetLabel + (lost ? " · Cut" : "");
     document.querySelector("#up")!.textContent = "↑ " + up;
     document.querySelector("#down")!.textContent = "↓ " + down;
-    const last = lastHandoff(frame, target);
+    const last = frame.handoffs.find(entry => sameLink(entry.link, target))?.receipt;
     const handoff = document.querySelector("#handoff")!;
     handoff.textContent = last
       ? "Gateway received " + time(last.receivedAt) + " · Forwarded " + time(last.forwardedAt) + " UTC"
