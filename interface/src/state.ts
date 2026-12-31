@@ -1,5 +1,5 @@
 // Short plain-word status lines, shared by the list, the details and the map.
-import { report, type Asset, type Event, type Fix, type Task } from "./core";
+import { report, type Asset, type Fix, type Task } from "./core";
 import { commandName, distance } from "./format";
 import { metres } from "./geo";
 import { routeFix } from "./legs";
@@ -14,7 +14,7 @@ export function pauseOf(asset: Asset) {
   return { reported, wanted, pending };
 }
 
-export function doing(asset: Asset, tasks: Task[], fix: Fix | undefined, events: Event[]): Doing {
+export function doing(asset: Asset, tasks: Task[], fix?: Fix): Doing {
   if (asset.contact.status === "no") return { text: "No contact", tone: "bad" };
   const { reported, pending } = pauseOf(asset);
   if (pending) return { text: pending, tone: "warn" };
@@ -23,7 +23,7 @@ export function doing(asset: Asset, tasks: Task[], fix: Fix | undefined, events:
   if (running) {
     const { action } = running;
     if (action.command === "move-to") {
-      const from = routeFix(asset, tasks, fix, events);
+      const from = routeFix(asset, fix);
       if (from) return { text: distance(metres(from, action.position)) + " to go" };
     }
     return { text: { "move-to": "Moving", takeoff: "Taking off", "return-home": "Returning", land: "Landing" }[action.command] };

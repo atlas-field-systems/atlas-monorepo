@@ -113,6 +113,7 @@ function operationalAsset(asset: Api["AssetRecord"]): Api["AssetRecord"] {
     wantedQueue,
     queue,
     running,
+    routeOriginSince,
     staleWork,
   } = asset;
   return {
@@ -127,6 +128,7 @@ function operationalAsset(asset: Api["AssetRecord"]): Api["AssetRecord"] {
     wantedQueue,
     queue,
     running,
+    routeOriginSince,
     staleWork,
   };
 }

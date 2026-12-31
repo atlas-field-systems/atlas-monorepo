@@ -4,7 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { createViewport, type MapFeature } from "ridgeline-map";
 import { attachEntities } from "ridgeline-map/entities";
 import "ridgeline-map/style.css";
-import { desk, openTrail, report, useEvents, useMotion, usePicture, useTrails, type Asset, type Fix, type Sighting } from "../core";
+import { desk, openTrail, report, useMotion, usePicture, useTrails, type Asset, type Fix, type Sighting } from "../core";
 import { openReports, useReports, useSeen } from "../seen";
 import { clock, distance, speed, useZone } from "../format";
 import { between, metres, middleOf, point as pointOf, type Point } from "../geo";
@@ -202,7 +202,7 @@ export async function openMap(container: HTMLElement) {
     if (!on) return;
     if (now - painted < 40) return void (painting = requestAnimationFrame(paint));
     painted = now;
-    const { assets: all, tasks } = usePicture.getState();
+    const { assets: all } = usePicture.getState();
     // Everything moves together, once something has moved half a pixel. Less than that nobody can see.
     const half = 360 / (512 * 2 ** map.getZoom()) / 2;
     const spots = new Map(all.flatMap(({ id }) => { const spot = where(id, now); return spot ? [[id, spot] as const] : []; }));
@@ -230,7 +230,7 @@ export async function openMap(container: HTMLElement) {
         const { longitude, latitude } = position, step = 16 * half;
         if (reached?.id !== asset.id || Math.abs(reached.longitude - longitude) > step || Math.abs(reached.latitude - latitude) > step) reached = { ...position, id: asset.id };
         if (trail?.length) put("tail", lineOf([trail.at(-2) ?? position, reached]));
-        route(asset, routeFix(asset, tasks, to, useEvents.getState()) && reached);
+        route(asset, routeFix(asset, to) && reached);
       }
       if (follow === asset.id && (stirred || chasing) && !camera.moving() && !map.isZooming() && !map.isRotating()) chasing = camera.chase({ ...position, altitude: to.altitude });
     }
@@ -467,7 +467,6 @@ export async function openMap(container: HTMLElement) {
     const { selected } = useUi.getState();
     if (selected && now[selected.id] !== old[selected.id]) later();
   });
-  useEvents.subscribe(later);
   useSeen.subscribe(later);
   useSeen.subscribe(reports);
   useReports.subscribe(reports);

@@ -527,6 +527,58 @@ function execution(taskId, state, second, reason) {
   };
 }
 
+test("Only a change of running Task moves the route origin while a return awaits its outcome", async (t) => {
+  const { desk, north, restart } = await setup(t);
+  await desk.request(command({ command: "return-home" }));
+  await desk.request(command({ command: "move-to", position: { latitude: 1, longitude: 2 } }));
+  await north.request(execution("T1", "running", 10));
+  await north.request(execution("T2", "running", 10));
+  await north.request(execution("T2", "running", 20));
+  assert.equal(north.asset("A1").routeOriginSince, atSecond(10));
+
+  // A late report shows that the Move actually resumed after an interruption.
+  await north.request(execution("T1", "running", 15));
+  assert.equal(north.asset("A1").routeOriginSince, atSecond(20));
+  await north.request(execution("T2", "failed", 25, "Wheel stuck"));
+  await north.request(execution("T1", "cancelled", 30));
+  assert.equal(north.asset("A1").routeOriginSince, atSecond(25));
+  assert.equal((await desk.assetAt("A1", atSecond(22))).routeOriginSince, atSecond(20));
+  assert.equal((await restart()).asset("A1").routeOriginSince, atSecond(25));
+});
+
+test("A queue omission ends the return for routing before its cancellation arrives", async (t) => {
+  const { desk, north } = await setup(t);
+  await desk.request(command({ command: "return-home" }));
+  await north.request(execution("T1", "running", 10));
+  await north.request(confirm([], 12));
+  assert.equal(north.asset("A1").routeOriginSince, atSecond(12));
+  await north.request(execution("T1", "cancelled", 15));
+  assert.equal(north.asset("A1").routeOriginSince, atSecond(12));
+});
+
+test("A return without a start report needs a new Position on completion or during catch-up", async (t) => {
+  const { desk, north } = await setup(t);
+  const backlog = (gatewayPending) =>
+    north.request({
+      type: "backlog",
+      requestId: "gap",
+      assetId: "A1",
+      gatewayPending,
+      fieldlinkPending: false,
+    });
+  await desk.request(command({ command: "return-home" }));
+  await backlog(true);
+  await north.request(execution("T1", "failed", 10, "No home"));
+  assert.equal(north.asset("A1").routeOriginSince, atSecond(10));
+  await backlog(false);
+  assert.equal(north.asset("A1").routeOriginSince, undefined);
+  await north.request(execution("T1", "running", 8));
+  assert.equal(north.asset("A1").routeOriginSince, atSecond(10));
+  await desk.request(command({ command: "return-home" }));
+  await north.request(execution("T2", "done", 20));
+  assert.equal(north.asset("A1").routeOriginSince, atSecond(20));
+});
+
 test("Running pins both heads, waiting work can move, and outcomes preserve the original Task and raw queue", async (t) => {
   const frames = capture(t);
   const { north, desk, open, entries, advance } = await setup(t);

@@ -399,6 +399,9 @@
         "running": {
           "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Asset/properties/running"
         },
+        "routeOriginSince": {
+          "$ref": "https://atlas-field-systems.github.io/protocol/protocol.json#/$defs/Timestamp"
+        },
         "staleWork": {
           "type": "object",
           "additionalProperties": false,

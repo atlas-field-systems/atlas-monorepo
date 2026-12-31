@@ -28,6 +28,8 @@ For example, a map watches the rover's Position, a Gateway watches the wanted qu
 
 A rover's 10:02 Position reaches Core after its 10:05 Position. Core sends the late report in its update even when no current record changes. The current Position stays at 10:05. The client exposes the report separately from changes to current records, so the map can fill the gap without moving the rover backwards.
 
+Only the Asset knows where home is. When the Asset finishes Return home or switches to another Task, Core sets `routeOriginSince` on its record. Use a Position measured at or after that time to start the next route. Earlier Positions still belong on the map and trail. Core revises the cutoff as late reports arrive.
+
 ## Asset data
 
 Core's API schemas reference the [Protocol definitions](../../protocol/README.md#units-and-coordinates) directly. Fieldlinks and Plugins convert native altitudes to EGM96 before sending them to Core. Core and the Interface use reported altitudes as received. The [Task editor](interface.md#sending-work) converts height above ground before sending a Command.

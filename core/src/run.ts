@@ -259,22 +259,46 @@ function reconcile(asset: Asset, changes: WorkChange[], at?: string) {
         reports.push(change);
     }
   }
-  for (const report of reports.sort(byWorkTime)) {
-    if (report.type === "task") {
-      if (tasks.has(report.update.taskId)) applyTask(asset, tasks, report.update);
-    } else {
-      applyQueue(asset, tasks, {
-        ...report.queue,
-        taskIds: report.queue.taskIds.filter((id) => tasks.has(id)),
-      });
-    }
-  }
+  applyWorkReports(asset, tasks, reports);
   if (asset.running) {
     // Promote the current Task without dropping wanted Tasks awaiting an outcome.
     const { taskId } = asset.running;
     asset.wantedQueue = [taskId, ...asset.wantedQueue.filter((id) => id !== taskId)];
   }
   return tasks;
+}
+
+function applyWorkReports(asset: Asset, tasks: Map<string, Task>, reports: WorkReport[]) {
+  // A Position measured during Return home cannot locate the Asset after it stops.
+  // Until the outcome arrives, follow changes of running Task, including queue omissions.
+  const unresolvedReturns = new Set<string>();
+  delete asset.routeOriginSince;
+  for (const report of reports.sort(byWorkTime)) {
+    const previous = asset.running?.taskId;
+    if (report.type === "task") {
+      const { taskId, state, eventTime } = report.update;
+      if (!tasks.has(taskId)) continue;
+      const [task] = applyTask(asset, tasks, report.update);
+      if (!task) continue;
+      if (task.action.command === "return-home") {
+        if (state === "running") {
+          unresolvedReturns.add(taskId);
+          continue;
+        }
+        // A late cancellation for a displaced return leaves the newer route intact.
+        const ran = unresolvedReturns.delete(taskId);
+        if (state === "done" || previous === taskId || (!ran && asset.catchingUp))
+          asset.routeOriginSince = eventTime;
+      } else if (unresolvedReturns.size && state === "done") asset.routeOriginSince = eventTime;
+    } else {
+      applyQueue(asset, tasks, {
+        ...report.queue,
+        taskIds: report.queue.taskIds.filter((id) => tasks.has(id)),
+      });
+    }
+    if (unresolvedReturns.size && previous !== asset.running?.taskId)
+      asset.routeOriginSince = eventTime(report);
+  }
 }
 
 function markStale(asset: Asset, tasks: Map<string, Task>) {
@@ -1420,6 +1444,7 @@ export function openRun(
             receivedAt: now(),
           });
           asset.catchingUp = catchingUp;
+          reconcile(asset, history.get(assetId)!.work);
           publish({ gateways: [], assets: [asset] });
         }
         return { type: "accepted", requestId };
@@ -1501,7 +1526,6 @@ export function openRun(
     const timeline = history.get(assetId);
     if (!timeline || (at && timeline.registration.decidedAt > at)) return;
     const asset = structuredClone(timeline.registration.asset);
-    const past = reconcile(asset, timeline.work, at);
     for (const change of timeline.changes) {
       if (change.type === "settingRequested") {
         if (!at || change.decidedAt <= at)
@@ -1518,6 +1542,7 @@ export function openRun(
     }
     const connection = timeline.connections.findLast((event) => !at || event.decidedAt <= at);
     if (connection && connection.type !== "connected") asset.contact = { status: "no" };
+    const past = reconcile(asset, timeline.work, at);
     markStale(asset, past);
     return { run, at, asset, tasks: past.size ? [...past.values()] : undefined };
   }

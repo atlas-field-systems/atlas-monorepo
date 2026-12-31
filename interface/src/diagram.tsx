@@ -1,6 +1,6 @@
 // What the System page shows in the map's place. Core in the middle and everything connected to it, wired up.
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { desk, report, useCurrentFix, useNow, useEvents, usePicture, type Asset, type Gateway } from "./core";
+import { desk, report, useCurrentFix, useNow, usePicture, type Asset, type Gateway } from "./core";
 import { age, minute, reportAge, speed, whole } from "./format";
 import { assetSymbol } from "./map/symbols";
 import { shared } from "./moves";
@@ -88,14 +88,13 @@ function CoreNode() {
 
 function AssetNode({ asset, onLook }: { asset: Asset; onLook(id?: string): void }) {
   const now = useNow();
-  const events = useEvents();
   const tasks = usePicture(p => p.tasks);
   const fix = useCurrentFix(asset.id);
   const position = report(asset, "position");
   const reached = asset.contact.status === "yes";
   const item: Selected = { type: "asset", id: asset.id };
   return <Node item={item} mark={<Mark item={item} sidc={assetSymbol(asset).sidc} />} name={asset.name} onLook={onLook}
-    fresh={{ text: position && reportAge(now, position.measuredAt) }} info={[{ ...doing(asset, tasks, fix, events), part: "state" }, reached && fix?.speed !== undefined && fix.speed > 0.3 && { text: speed(fix.speed), part: "Speed" }]} end={{ ...battery(asset), part: "Battery" }} />;
+    fresh={{ text: position && reportAge(now, position.measuredAt) }} info={[{ ...doing(asset, tasks, fix), part: "state" }, reached && fix?.speed !== undefined && fix.speed > 0.3 && { text: speed(fix.speed), part: "Speed" }]} end={{ ...battery(asset), part: "Battery" }} />;
 }
 
 function GatewayNode({ gateway, own, onLook }: { gateway: Gateway; own: Asset[]; onLook(id?: string): void }) {
