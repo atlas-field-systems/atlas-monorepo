@@ -3,7 +3,7 @@ import { actionsFor, queueFor } from "../commands";
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { desk, report, useAsset, useCurrentFix, useEvents, useNow, usePicture, useTrails, type Asset, type Task } from "../core";
 import { describe } from "../describe";
-import { age, clock, degrees, distance, meters, place, reportAge, speed, whole } from "../format";
+import { age, clock, coordinates, degrees, distance, meters, place, reportAge, speed, whole } from "../format";
 import { areaOf, metres, type Point } from "../geo";
 import { fixAt, type MapView } from "../map";
 import { assetSymbol, sightingSymbol } from "../map/symbols";
@@ -119,6 +119,11 @@ export function Commands({ asset }: { asset: Asset }) {
   );
 }
 
+function position(point: Point) {
+  const [latitude, longitude] = coordinates(point);
+  return <>{latitude}, <span className="longitude">{longitude}</span></>;
+}
+
 /** What the Asset reports now, beside what it reported at the inspected instant. */
 export function Readings({ asset, view, without = [] }: { asset: Asset; view: MapView; /** Rows shown elsewhere. */ without?: string[] }) {
   const now = useNow();
@@ -150,7 +155,7 @@ export function Readings({ asset, view, without = [] }: { asset: Asset; view: Ma
   if (asset.catchingUp) rows.push(["History", "Catching up", undefined, undefined, "warn"]);
   if (asset.description.commands.length) rows.push(["Task", taskOf(asset, tasks), then && taskOf(then.asset, then.tasks)]);
   if (fix) {
-    rows.push(["Position", place(fix), past && place(past), measured("position")]);
+    rows.push(["Position", position(fix), past && position(past), measured("position")]);
     if (flying) {
       rows.push(["Altitude", meters(fix.altitude!), past?.altitude !== undefined && meters(past.altitude), measured("position")]);
       rows.push(["Above ground", ground !== undefined && meters(fix.altitude! - ground), past?.altitude !== undefined && groundThen !== undefined && meters(past.altitude - groundThen)]);

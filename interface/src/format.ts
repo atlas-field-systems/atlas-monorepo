@@ -37,7 +37,8 @@ export function ticksOf(from: number, to: number, apart: number) {
 export const zulu = (time: number) => new Date(time).toISOString().slice(11, 19) + "Z";
 export const meters = (value: number) => whole(value) + " m";
 export const degrees = (value: number) => String(Math.round(value) % 360).padStart(3, "0") + "°";
-export const place = ({ latitude, longitude }: Point) => latitude.toFixed(5) + ", " + longitude.toFixed(5);
+export const coordinates = ({ latitude, longitude }: Point) => [latitude.toFixed(5), longitude.toFixed(5)];
+export const place = (point: Point) => coordinates(point).join(", ");
 export const distance = (value: number) => value < 1000 ? whole(value) + " m" : (value / 1000).toFixed(value < 10_000 ? 2 : 1) + " km";
 export const speed = (value: number | undefined) => value === undefined ? "Unknown" : value.toFixed(1) + " m/s";
 
