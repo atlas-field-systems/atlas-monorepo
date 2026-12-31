@@ -15,6 +15,7 @@ export function offset({ latitude, longitude }: Point, bearing: number, distance
   return { latitude: latitude + (Math.cos(turn) * distance) / M, longitude: longitude + (Math.sin(turn) * distance) / east(latitude) };
 }
 export function between(a: Point, b: Point, part: number): Point {
+  part = Math.max(0, Math.min(1, part));
   return {
     latitude: a.latitude + (b.latitude - a.latitude) * part,
     longitude: a.longitude + (b.longitude - a.longitude) * part,

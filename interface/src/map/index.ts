@@ -166,7 +166,7 @@ export async function openMap(container: HTMLElement) {
   let chasing = false; // The camera still has a way to go to the Asset it follows.
   function where(id: string, now: number): Point | undefined {
     const glide = shown.get(id);
-    return glide && between(glide.from, glide.to, Math.min(1, (now - glide.began) / glide.takes));
+    return glide && between(glide.from, glide.to, (now - glide.began) / glide.takes);
   }
   function moved(motion = useMotion.getState()) {
     const now = performance.now();
