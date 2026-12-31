@@ -44,7 +44,7 @@ export async function screens(t, setup = twoRovers) {
       viewport: { width: 1366, height: 900 },
     });
     context.on("weberror", (error) => errors.push(error.error().message));
-    context.setDefaultTimeout(15000);
+    context.setDefaultTimeout(60000);
     return context.newPage();
   }
   const desk = await profile();

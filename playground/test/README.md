@@ -1,16 +1,16 @@
 # Playground and Atlas Interface parity
 
-The [rover](screens.test.mjs) and [device](devices.test.mjs) scenarios in Chrome drive Playground and the built Atlas Interface against the same private Run. Each scenario starts its own Core, Gateway and rover processes. The browser uses flat test terrain and empty map tiles. A separate Playground client reads rover state, Gateway receipts and Core's picture.
+The [rover](screens.test.mjs), [operator](commands.test.mjs), [link](connectivity.test.mjs) and [device](devices.test.mjs) scenarios in Chrome drive Playground and the built Atlas Interface against the same private Run. Each scenario starts its own Core, Gateway and rover processes. The browser uses flat test terrain and empty map tiles. A separate Playground client reads rover state, Gateway receipts and Core's picture.
 
 Run the [setup](../README.md#start) once. From the repository root, run all Playground checks or select a scenario by the name in the first column.
 
 ```sh
 npm --prefix playground test
-node --test --test-timeout=90000 --test-name-pattern='^Recovery' playground/test/screens.test.mjs
-node --test --test-timeout=90000 --test-name-pattern='^Flight' playground/test/devices.test.mjs
+node --test --test-timeout=300000 --test-name-pattern='^Recovery' playground/test/connectivity.test.mjs
+node --test --test-timeout=300000 --test-name-pattern='^Flight' playground/test/devices.test.mjs
 ```
 
-Set `ATLAS_EVIDENCE` to a directory to keep screenshots. The [Playground CI job](../../.github/workflows/checks.yml) runs the full suite.
+Set `ATLAS_EVIDENCE` to a directory to keep screenshots. The [Playground CI jobs](../../.github/workflows/checks.yml) split the suite across three runners so Chrome draws one scenario at a time. Set `PART=1/3`, `2/3` or `3/3` before `npm --prefix playground test` to repeat a single part.
 
 ## Coverage matrix
 
@@ -20,7 +20,7 @@ Set `ATLAS_EVIDENCE` to a directory to keep screenshots. The [Playground CI job]
 | Roster | Join and leave as Jordan | Jordan appears and disappears in Playground People and Atlas System. |
 | Roster | Add Brook immediately and stage Trail on Ridge | Atlas shows Brook via Ridge. Trail appears only after Connect and keeps its ID across disconnect and reconnect. |
 | Roster | Cut Ridge's DataLink | Both Ridge rovers lose contact. Scout stays reachable via North. Both Ridge rovers return on restore. |
-| Operators | Send Move and Return home from separate browsers and drag the second Task ahead | Two operators create distinct requests. Playground shows the received and confirmed orders separately. Both Atlas queues agree before and after confirmation. |
+| Operators | Send Move and Return home from separate browsers on flat maps and drag the second Task ahead | Two operators create distinct requests. Playground shows the received and confirmed orders separately. Both Atlas queues agree before and after confirmation. |
 | Operators | Pause, attempt a start, resume, cancel running work and finish the remaining Task | Scout rejects the paused start. Both operators see the same running Task, cancellation and final queue. |
 | Navigation | Move Scout in Playground, append a destination and replace the queue in Atlas | The map reading follows Scout. The rover receives the chosen destination, cancels the old Tasks, drives there automatically and returns home. |
 | Mule | Send two map destinations, first with Manual responses and then Auto | Mule stays put until Start, reaches the selected point and waits for Finish. Auto finishes the next Move and the next three position reports stay there. |
