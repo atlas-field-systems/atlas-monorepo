@@ -7,9 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { Gateway, Report, Work } from "@atlas-field-systems/gateway/sdk";
-import { isConfirmedQueue, isReport, isTaskUpdate } from "@atlas-field-systems/protocol";
-import { twoRovers, type AtRover, type RoverMessage, type RoverRequest } from "../model.ts";
+import { isConfirmedQueue, isReport, isTaskUpdate, type Availability } from "@atlas-field-systems/protocol";
+import { twoRovers, type AtRover, type Rover, type RoverMessage, type RoverRequest } from "../model.ts";
 import { createRover } from "../rover/behavior.ts";
+import { declaration } from "../rover/devices.ts";
 
 const [scout, mule] = twoRovers.rovers;
 const assignment = { run: "first", assetId: "A1", lastThread: 0 };
@@ -22,7 +23,15 @@ const work: Work = { tasks: [move, home], cancellations: [], requestedSettings: 
 function manual(config = scout) {
   const reports: Report[] = [];
   let state: AtRover;
-  const link = { assignment, nextThread: () => assert.fail("Unexpected observation"), availability: () => assert.fail("Unexpected flight") };
+  let available = declaration(config).availableCommands;
+  const link = {
+    assignment,
+    nextThread: () => assert.fail("Unexpected observation"),
+    availability(commands: Availability) {
+      assert.equal(config.type, "quadcopter");
+      available = commands;
+    },
+  };
   const driver = createRover({ ...config, mode: "manual" }, link, (next, report) => {
     state = next;
     if (!report) return;
@@ -32,7 +41,105 @@ function manual(config = scout) {
     reports.push(report);
   });
   driver.measure();
-  return { ...driver, reports, state: () => state };
+  return { ...driver, reports, state: () => state, available: () => available };
+}
+
+const pilot: Rover = { ...mule, key: "pilot", name: "Pilot", type: "quadcopter", route: [{ ...mule.route[0], altitude: 100 }] };
+const takeoff = { id: "T1", action: { command: "takeoff" } } as const;
+const land = { id: "T2", action: { command: "land" } } as const;
+const flying = ["move-to", "return-home", "land"];
+
+function startTakeoff(tasks: Work["tasks"] = [takeoff]) {
+  const driver = manual(pilot);
+  const rover = pilot.key;
+  driver.receive({ ...work, tasks });
+  driver.step({ kind: "confirm", rover, order: tasks.map(t => t.id) });
+  driver.step({ kind: "start", rover, task: "T1" });
+  return driver;
+}
+
+test("Takeoff uses the requested altitude above sea level", () => {
+  const { state, step } = startTakeoff([{ id: "T1", action: { command: "takeoff", altitude: 220 } }]);
+  step({ kind: "finish", rover: pilot.key, task: "T1" });
+  assert.equal(state().latest[0].state, "done");
+  assert.equal(state().position.altitude, 220);
+});
+
+test("cancelling Takeoff during the climb leaves Pilot airborne", () => {
+  const { state, receive, tick, available } = startTakeoff();
+  tick();
+  receive({ ...work, tasks: [], cancellations: ["T1"] });
+  assert.equal(state().latest[0].state, "cancelled");
+  assert.equal(state().position.altitude, 120);
+  assert.equal(state().airborne, true);
+  assert.deepEqual(available(), flying);
+});
+
+test("failing Takeoff at the default altitude leaves Pilot airborne", () => {
+  const { state, step, tick, available } = startTakeoff();
+  for (let i = 0; i < 3; i++) tick();
+  step({ kind: "fail", rover: pilot.key, task: "T1", reason: "Motor warning" });
+  assert.equal(state().latest[0].state, "failed");
+  assert.equal(state().position.altitude, 160);
+  assert.equal(state().airborne, true);
+  assert.deepEqual(available(), flying);
+});
+
+test("Pilot can take off after Land fails on the ground", () => {
+  const { state, step, tick, available } = startTakeoff([takeoff, land]);
+  const rover = pilot.key;
+  step({ kind: "finish", rover, task: "T1" });
+  assert.deepEqual(available(), flying);
+  step({ kind: "start", rover, task: "T2" });
+  for (let i = 0; i < 3; i++) tick();
+  step({ kind: "fail", rover, task: "T2", reason: "Gear fault" });
+  assert.equal(state().latest[1].state, "failed");
+  assert.equal(state().position.altitude, 100);
+  assert.equal(state().airborne, false);
+  assert.deepEqual(available(), ["takeoff"]);
+});
+
+test("a queued Move after Land changes flight status as Pilot climbs", () => {
+  const { state, receive, step, tick, available } = manual(pilot);
+  const rover = pilot.key;
+  step({ kind: "mode", rover, mode: "auto" });
+  const position = { ...destination, altitude: 210 };
+  receive({ ...work, tasks: [takeoff, land, { id: "T3", action: { command: "move-to", position } }] });
+  for (let i = 0; i < 6; i++) tick();
+  assert.equal(state().position.altitude, 100);
+  assert.deepEqual(available(), ["takeoff"]);
+  tick();
+  assert.equal(state().airborne, true);
+  assert.deepEqual(available(), flying);
+  tick();
+  tick();
+  assert.deepEqual(state().position, position);
+});
+
+test("moving Pilot directly in Playground updates the available commands", () => {
+  const { state, step, available } = manual(pilot);
+  const rover = pilot.key;
+  step({ kind: "move", rover, position: { ...destination, altitude: 150 } });
+  assert.equal(state().airborne, true);
+  assert.deepEqual(available(), flying);
+  step({ kind: "move", rover, position: { ...destination, altitude: 100 } });
+  assert.equal(state().airborne, false);
+  assert.deepEqual(available(), ["takeoff"]);
+});
+
+for (const longitude of [179.999, -179.999]) {
+  test("Move crosses the date line directly from " + longitude, () => {
+    const { state, step, receive, tick } = manual({ ...mule, route: [{ latitude: 0, longitude }] });
+    step({ kind: "mode", rover: mule.key, mode: "auto" });
+    const position = { latitude: 0, longitude: -longitude };
+    receive({ ...work, tasks: [{ id: "T1", action: { command: "move-to", position } }] });
+    for (let i = 0; i < 2; i++) {
+      tick();
+      assert.ok(Math.abs(state().position.longitude) > 179.999);
+    }
+    tick();
+    assert.deepEqual(state().position, position);
+  });
 }
 
 test("Scout yields patrol to manual work and holds the destination until Finish", () => {
