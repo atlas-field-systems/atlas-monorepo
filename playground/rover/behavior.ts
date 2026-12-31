@@ -174,6 +174,11 @@ export function createRover(
         if (running) return "A Task is already running";
         const task = state.received?.tasks.find(task => task.id === action.task);
         if (!task || state.queue[0] !== task.id) return "Start the first Task in the confirmed queue";
+        if (task.action.command === "takeoff" && task.action.altitude !== undefined && task.action.altitude <= route[0].altitude!) {
+          update({ taskId: task.id, state: "failed", eventTime: now(), reason: "Takeoff altitude must be above ground" });
+          reportQueue();
+          return;
+        }
         running = task;
         taskSteps = 3;
         update({ taskId: task.id, state: "running", eventTime: now() });

@@ -80,7 +80,7 @@ export function mount(client: Playground): void {
     const lost = cut(frame, link);
     get("#sensor").hidden = rover.type !== "sensor";
     get("#tasks").hidden = rover.type === "sensor";
-    get("#telemetry").hidden = !local?.assignment;
+    get("#telemetry").hidden = !local?.assignment && !local?.awaitingReassignment;
     get("#assignment").textContent = assetType(rover) + " " + (local?.assignment?.assetId ?? "");
     get("#activity").textContent = activity(rover, local);
     get("#name").textContent = name;

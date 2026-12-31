@@ -18,6 +18,16 @@ function initial(rover: Rover): AtRover {
   return { key: rover.key, enabled: !rover.staged, position: rover.route[0], queue: [], latest: [] };
 }
 
+function withoutWork(rover: AtRover): AtRover {
+  const { key, enabled, position, airborne, battery, elevation } = rover;
+  return {
+    key, enabled, position, airborne, battery, elevation,
+    awaitingReassignment: Boolean(rover.assignment || rover.awaitingReassignment),
+    queue: [],
+    latest: [],
+  };
+}
+
 function world(setup: Setup, interfaceUrl: string) {
   const frame: Frame = {
     run: "",
@@ -51,14 +61,7 @@ function world(setup: Setup, interfaceUrl: string) {
       if (frame.run !== message.run) {
         frame.recent = [];
         frame.handoffs = [];
-        frame.rovers = frame.rovers.map(({ key, enabled, position, airborne }) => ({
-          key,
-          enabled,
-          position,
-          airborne,
-          queue: [],
-          latest: [],
-        }));
+        frame.rovers = frame.rovers.map(withoutWork);
       }
       const before = frame.core.picture;
       frame.run = message.run;
@@ -77,10 +80,14 @@ function world(setup: Setup, interfaceUrl: string) {
     else if ("measurements" in message) frame.measurements = message.measurements;
     else if ("state" in message) {
       const { assignment, key } = message.state;
-      if (assignment?.run !== frame.run) return;
       const index = frame.rovers.findIndex((r) => r.key === key);
       const previous = frame.rovers[index];
-      frame.rovers[index] = { ...message.state, enabled: previous.enabled };
+      const local = { ...message.state, enabled: previous.enabled };
+      if (assignment?.run !== frame.run) {
+        frame.rovers[index] = withoutWork(local);
+        return;
+      }
+      frame.rovers[index] = local;
       if (assignment.assetId !== previous.assignment?.assetId) {
         const asset = frame.core.picture.assets.find((a) => a.id === assignment.assetId);
         if (asset) trace({ source: "core", key, contact: asset.contact.status });
@@ -180,16 +187,16 @@ export async function open(setup: Setup, mapFetch: MapFetch = fetch) {
       const result = serial.then(async () => {
         const { frame } = active;
         if (run !== frame.run) return reject("Run changed. Read the current frame first.");
-        if ("rover" in action && typeof action.rover === "string") {
-          const local = frame.rovers.find((r) => r.key === action.rover);
-          if (!local) return reject("Unknown rover");
-          if (!local.assignment && action.kind !== "connect" && action.kind !== "disconnect") {
-            const rover = frame.setup.rovers.find((r) => r.key === local.key)!;
-            if (!rover.staged) return reject("Wait for the rover to register in this Run.");
-          }
-        }
         let receipt: Receipt;
         try {
+          if ("rover" in action && typeof action.rover === "string") {
+            const local = frame.rovers.find((r) => r.key === action.rover);
+            if (!local) throw Error("Unknown rover");
+            if (local.awaitingReassignment && ("task" in action || action.kind === "confirm"))
+              return reject("Wait for the rover to register in this Run.");
+            if (local.awaitingReassignment && action.kind === "recall")
+              throw Error("Wait for the rover to register in this Run.");
+          }
           await apply(id, action);
           receipt = { actor, id, at: new Date().toISOString(), applied: true };
         } catch (error) {

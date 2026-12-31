@@ -51,7 +51,7 @@ Bind the actor label once at attach. A single `GET /events` sends an initial fra
 | North | Show the last confirmed handoff. Standard Gateway logs supply receipt and forwarding times when Core replies. Fill in the earlier time on arrival. |
 | Core | Show contact, last known execution, stale work and catch-up as observed. A packet drop alone proves nothing about missing reports. |
 
-Match diagnostics by report ID and Tasks by Run and Task ID. The waiting count in the layout study was illustrative. Omit counts without a supported source.
+Match a Gateway receipt to its Fieldlink by Asset ID and to the original report by report ID. Match Tasks by Run and Task ID. A rover awaiting reassignment keeps its local readings and controls. Its old Tasks stay out of the new Run.
 
 ## Session lifetime
 

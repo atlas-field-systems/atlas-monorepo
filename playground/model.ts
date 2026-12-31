@@ -46,6 +46,7 @@ export type Desk = Awaited<ReturnType<typeof connect>>;
 export type AtRover = {
   key: Key;
   assignment?: Assignment;
+  awaitingReassignment?: boolean;
   position: Position;
   enabled: boolean;
   airborne?: boolean;
