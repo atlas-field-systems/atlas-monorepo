@@ -98,6 +98,6 @@ Report IDs serve only to match log entries. They never determine acceptance, ord
 | [Atlas client](../../packages/atlas-client/README.md) | Shared browser and Node client library |
 | [Atlas Gateway](../../gateway/README.md) | Gateway, its CLI, the software rover, the Fieldlink SDK and the Fieldlinks maintained by Atlas |
 | [Atlas Interface](../../interface/README.md) | Operator workspace and the local Interface CLI |
-| [Atlas Simulator](../../simulator/README.md) | External test scenarios and evaluation evidence |
+| [Atlas Simulator](../../simulator/README.md) | Repeatable missions that test several parts of Atlas together |
 
 Keep each system in its own folder. Use the shared client to reach Core and avoid imports from another application’s internals. When the Atlas API changes, check its clients before releasing compatible versions.

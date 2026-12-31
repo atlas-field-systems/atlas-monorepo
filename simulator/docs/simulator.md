@@ -1,10 +1,12 @@
 # Atlas Simulator
 
-The Simulator lets us develop the Interface, exercise whole Atlas workflows and collect mission logs before we have field hardware. Real mission logs will help us improve the models over time.
+Simulator runs whole missions in a world as close to real life as we can make repeatable. The same mission plays out the same way every time. Atlas fails if it stops working, loses data, shows operators something false or makes an Asset do the wrong thing. A mission can add its own checks. Atlas can pass even if the drones never find the vehicle.
+
+[Playground](../../playground/README.md) is for exploring by hand. Simulator is for automated tests that run several parts of Atlas together. Real mission logs will help us improve the models over time.
 
 ## Agreed design
 
-One TypeScript application runs a scenario from start to finish. Core, the Gateway and the Interface run as separate systems. The operator is always automated. The Simulator can run without an eval harness.
+One TypeScript application runs a scenario from start to finish. Core, the Gateway and the Interface run as separate systems. The operator is always automated.
 
 A TypeScript scenario defines the starting world, timed events, operator instructions and when to stop. For example, a vehicle enters a valley at minute two. The operator sends two drones to search the valley. The scenario ends after both return or 30 simulated minutes pass. Reusing the seed repeats the scenario’s events and sensor variation.
 
@@ -16,6 +18,7 @@ A TypeScript scenario defines the starting world, timed events, operator instruc
 - **Simulated Assets** own their Task queues and decide how to move, sense and report. Like physical Assets, they declare [Protocol capabilities and limits](../../protocol/README.md#asset-description) once per Run through the same Fieldlink and Gateway. They can change Command availability as the scenario unfolds.
 - **Automated operator** follows the same instructions either through the browser Interface or through the [shared client](../../packages/atlas-client/README.md) connected to Core. Direct runs skip the Interface. Both use the real Gateway.
 - **Recorder** keeps a ground-truth log of what happened in the world, separate from what Atlas observed.
+- **Checks** compare the ground-truth log with what Atlas did and decide whether Atlas passed. The same checks run on every mission, along with any the scenario adds.
 
 Start with simple movement rules per Asset type. Simulated cameras report detections as [Observations](../../protocol/README.md#observation) without rendering images. Range, direction and terrain determine visibility. Sensors are accurate by default, with configurable errors and missed detections.
 
@@ -49,14 +52,12 @@ Real-time runs should also flag when Atlas falls behind, even if waiting lets th
 
 Each run leaves one folder containing
 
-- The scenario, seed, software versions and execution result
+- The scenario, seed, software versions and whether Atlas passed, with the reason for any failure
 - The ground-truth log, operator actions and mission artifacts
 - Logs from Core, the Gateway and each Asset
 - Interface logs and screenshots when the operator used the browser
 
-The Simulator reports whether it could execute the scenario. A required button that the operator cannot click breaks the run. The scenario can finish successfully even if neither drone finds the vehicle.
-
-A separate eval harness judges mission performance. Once Core supports fusion, the harness can compare Core's Tracks with ground truth to see whether Core recognized two sightings as one vehicle.
+A required button that the operator cannot click is a failure. An old Position marked stale during an outage is not.
 
 ## How Core keeps mission time
 
@@ -65,3 +66,4 @@ A separate eval harness judges mission performance. Once Core supports fusion, t
 ## Open questions
 
 - How should the systems share time and signal that they have caught up?
+- How late or inexact can the picture be before it counts as false? Once Core supports fusion, this includes Tracks.
