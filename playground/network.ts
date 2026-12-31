@@ -1,0 +1,124 @@
+import { execFileSync } from "node:child_process";
+import { readlinkSync } from "node:fs";
+import { clear, sameLink, type Conditions, type Link, type Measurement, type Profile } from "./model.ts";
+
+type Counters = { bytes: number; drops: number };
+type Direction = Counters & { id: string };
+type Connection = {
+  profile: Profile;
+  cut: boolean;
+  up: Direction;
+  down: Direction;
+  sampledAt: number;
+};
+
+function tc(command: string) {
+  return execFileSync("tc", command.split(" "), { encoding: "utf8" });
+}
+
+function shape(id: string, { delayMs, jitterMs, lossPercent, rateKbps }: Conditions) {
+  // netem ignores jitter at exactly zero delay. Explicit zero rate clears an earlier cap.
+  const delay = jitterMs && !delayMs ? "1us" : `${delayMs}ms`;
+  tc(`qdisc replace dev lo parent ${id} netem delay ${delay} ${jitterMs}ms loss ${lossPercent}% rate ${rateKbps}kbit`);
+}
+
+export class Network {
+  #links: Connection[] = [];
+  #rovers = new Map<string, { address: string; handle: number }>();
+
+  constructor(parentNet: string) {
+    if (!parentNet || readlinkSync("/proc/self/ns/net") === parentNet)
+      throw Error("Playground requires a private network namespace");
+    tc("qdisc add dev lo root handle 1: htb");
+    tc("qdisc add dev lo clsact");
+  }
+
+  #add(link: Link, up: string, down: string) {
+    // Classify by rover before relay port. Unmatched traffic goes directly to loopback.
+    const pref = link.kind === "field" ? 1 : 2;
+    let next = this.#links.length * 2;
+    function direction(match: string): Direction {
+      const id = "1:" + (++next).toString(16);
+      // HTB schedules each queue independently. Leave capacity control to netem.
+      tc(`class add dev lo parent 1: classid ${id} htb rate 1tbit quantum 65536`);
+      tc(`qdisc add dev lo parent ${id} netem`);
+      tc(`filter add dev lo parent 1: protocol ip pref ${pref} flower ${match} classid ${id}`);
+      return { id, bytes: 0, drops: 0 };
+    }
+    this.#links.push({
+      profile: { link, up: clear, down: clear },
+      cut: false,
+      up: direction(up),
+      down: direction(down),
+      sampledAt: performance.now(),
+    });
+  }
+
+  gateway(key: string, relayPort: number) {
+    this.#add({ kind: "uplink", gateway: key }, `ip_proto tcp dst_port ${relayPort}`, `ip_proto tcp src_port ${relayPort}`);
+  }
+
+  rover(key: string): string {
+    const existing = this.#rovers.get(key);
+    if (existing) return existing.address;
+    const handle = this.#rovers.size + 2;
+    const address = `127.0.${Math.floor(handle / 256)}.${handle % 256}`;
+    execFileSync("ip", ["addr", "add", address + "/32", "dev", "lo"]);
+    // Discovery replies must advertise the address that accepts the TLS connection.
+    execFileSync("ip", ["route", "replace", "local", address + "/32", "dev", "lo", "src", "127.0.0.1", "table", "local"]);
+    this.#add({ kind: "field", rover: key }, `src_ip ${address}`, `dst_ip ${address}`);
+    this.#rovers.set(key, { address, handle });
+    return address;
+  }
+
+  disconnect(key: string, blocked: boolean) {
+    const { address, handle } = this.#rovers.get(key)!;
+    tc(`filter replace dev lo egress protocol ip pref 1 handle ${handle} flower src_ip ${address} ` +
+      `ip_proto udp dst_port 42310 action ${blocked ? "drop" : "pass"}`);
+    if (blocked) execFileSync("ss", ["-4tK", "state", "established", "src", address, "dst", "127.0.0.1"]);
+  }
+
+  #connection(link: Link) {
+    const connection = this.#links.find((c) => sameLink(c.profile.link, link));
+    if (!connection) throw Error("Unknown Playground link");
+    return connection;
+  }
+
+  profile(profile: Profile) {
+    const connection = this.#connection(profile.link);
+    if (!connection.cut) {
+      shape(connection.up.id, profile.up);
+      shape(connection.down.id, profile.down);
+    }
+    connection.profile = profile;
+  }
+
+  cut(link: Link, blocked: boolean) {
+    const connection = this.#connection(link);
+    connection.cut = blocked;
+    if (!blocked) return this.profile(connection.profile);
+    // Replacing the queue also discards packets still waiting out a delay.
+    for (const { id } of [connection.up, connection.down])
+      tc(`qdisc replace dev lo parent ${id} pfifo limit 0`);
+  }
+
+  sample(): Measurement[] {
+    // Class counters survive changes to the queue below them, including cuts.
+    const classes: { handle: string; stats: Counters }[] = JSON.parse(tc("-j -s class show dev lo"));
+    const counters = new Map(classes.map(({ handle, stats }) => [handle, stats]));
+    const now = performance.now();
+    return this.#links.map((connection) => {
+      const intervalMs = Math.round(now - connection.sampledAt);
+      connection.sampledAt = now;
+      function read(direction: Direction) {
+        const { bytes, drops } = counters.get(direction.id)!;
+        const bytesPerSecond = Math.round((bytes - direction.bytes) * 1000 / intervalMs);
+        const dropped = drops - direction.drops;
+        direction.bytes = bytes;
+        direction.drops = drops;
+        return { bytesPerSecond, dropped };
+      }
+      return { link: connection.profile.link, intervalMs, up: read(connection.up), down: read(connection.down) };
+    });
+  }
+}
