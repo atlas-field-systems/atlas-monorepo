@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { version } from "@atlas-field-systems/api";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 export const current = new AsyncLocalStorage();
@@ -22,7 +23,7 @@ export function evidence(plan) {
   }
   const replay = "npm run simulator -- --replay " + join(dir, "plan.json");
   save("plan.json", plan);
-  record("scenario", { revision, node: process.version, platform: process.platform, plan });
+  record("scenario", { revision, api: version, node: process.version, platform: process.platform, plan });
   return { dir, record, save, replay, plan, pages: [], errors: [] };
 }
 
@@ -57,12 +58,17 @@ export async function attempt(plan, run, deadline) {
           await page.screenshot({ path: join(dir, "screen-" + index + ".png"), timeout: 5000 });
         } catch (error) { record("screenshot", error.message); }
       }));
+      function result(error) {
+        save("result.json", { revision, scenario: plan.name, replay, passed: !error,
+          expected: error?.expected ?? (error && "All scenario checks pass"),
+          actual: error?.actual ?? error?.message, error: error?.stack });
+      }
+      failure ??= proof.errors[0];
+      const beforeClose = failure;
+      if (beforeClose) result(beforeClose);
       try { await proof.close?.(); } catch (error) { failure ??= error; }
       failure ??= proof.errors[0];
-      const result = { revision, scenario: plan.name, replay, passed: !failure,
-        expected: failure?.expected ?? (failure && "All scenario checks pass"),
-        actual: failure?.actual ?? failure?.message, error: failure?.stack };
-      save("result.json", result);
+      if (!beforeClose) result(failure);
       console.log(plan.name, failure ? "FAIL" : "PASS", dir);
       if (failure) {
         console.error(replay);

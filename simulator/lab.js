@@ -50,7 +50,7 @@ export async function lab(t, { initialAdmin } = {}) {
   const { record, errors, pages } = proof;
   const front = await bridge(await maps());
   let browser, desk, field, id = 0;
-  const screens = [], viewers = [], log = [], locals = new Map();
+  const screens = [], viewers = [], clients = [], log = [], locals = new Map();
   const observer = monitor(proof);
   const url = front.origin;
   function diagnostics() {
@@ -93,6 +93,7 @@ export async function lab(t, { initialAdmin } = {}) {
     ? await resume(url, "Recorder", await login(url, initialAdmin.username, initialAdmin.password))
     : await connect(url, { kind: "interface", name: "Recorder", deviceId: "recorder" });
   function observe(name, client) {
+    if (client !== desk) clients.push(name);
     const request = client.request;
     client.request = async input => {
       const run = client.run;
@@ -108,7 +109,9 @@ export async function lab(t, { initialAdmin } = {}) {
     client.watchPicture(() => observer.picture(name, client.run, client.picture()));
   }
   observe("client", desk);
-  const checkpoint = () => observer.checkpoint(desk, diagnostics, viewers);
+  const checkpoint = () => observer.checkpoint(desk, diagnostics, () => [
+    ...clients, ...viewers.filter(v => v.screen.connected && !v.page.isClosed()).map(v => v.source),
+  ]);
   proof.check = checkpoint;
   async function act(action) {
     if (errors.length) throw errors[0];

@@ -10,7 +10,7 @@ export function monitor({ record, errors }) {
   const tasks = new Map(), work = new Map(), live = new Map();
   const packets = new Map(), wire = new Map(), forwarded = new Map(), receipts = new Map();
   const offline = new Set(), timings = [], screens = new Map();
-  const declarations = new Map(), approvals = new Map();
+  const declarations = new Map(), approvals = new Map(), firstWork = new Map();
   function accept(run, input, reply) {
     if (input?.type !== "command" || reply.type !== "accepted") return;
     const id = key(run, reply.taskId);
@@ -41,7 +41,11 @@ export function monitor({ record, errors }) {
   function asset({ state, work, packet, sentAt }) {
     const { assignment, key: name } = state;
     if (!assignment) return;
-    for (const { id, action } of work?.tasks ?? []) delivered(assignment, id, action);
+    for (const { id, action } of work?.tasks ?? []) {
+      const task = key(assignment.run, id);
+      if (!firstWork.has(task)) firstWork.set(task, offline.size ? undefined : Date.now());
+      delivered(assignment, id, action);
+    }
     for (const id of work?.cancellations ?? []) delivered(assignment, id);
     if (!packet) return;
     if (packet.update) delivered(assignment, packet.update.taskId);
@@ -49,7 +53,7 @@ export function monitor({ record, errors }) {
     packets.set(packet.reportId, { ...assignment, name, packet, at: sentAt, healthy: !offline.size && live.get(key(assignment.run, assignment.assetId))?.contact.status === "yes" });
   }
   function picture(source, run, records) {
-    if (source === "client" || source === "west") {
+    if (!source.startsWith("Chrome")) {
       const changes = records.tasks?.filter(t => screens.get(source)?.get(key(run, t.id)) !== t);
       record(source, { run, records: { ...records, tasks: changes } });
     }
@@ -58,8 +62,17 @@ export function monitor({ record, errors }) {
     for (const task of records.tasks ?? []) {
       const id = key(run, task.id);
       if (seen.get(id) === task) continue;
+      const spec = live.get(key(run, task.assetId))?.description;
+      if (spec) {
+        const { command, position, altitude } = task.action;
+        compare("Command not declared " + id, spec.commands.includes(command), true);
+        const limit = spec.limits.maxAltitude;
+        if (limit !== undefined && (position?.altitude ?? altitude) > limit)
+          compare("Altitude exceeds Asset limit", position?.altitude ?? altitude, limit);
+      }
       if (source === "client") {
         const original = tasks.get(id);
+        if (!original && offline.size) firstWork.set(id, undefined);
         if (original) {
           compare("Task reassigned " + id, task.assetId, original.assetId);
           compare("Task action changed " + id, task.action, original.action);
@@ -67,6 +80,8 @@ export function monitor({ record, errors }) {
         tasks.set(id, task);
         match(id);
       }
+      if (!offline.size && task.execution?.eventTime !== seen.get(id)?.execution?.eventTime)
+        timings.push({ source, handoff: key(run, task.assetId, task.id, task.execution.eventTime), observed: Date.now() });
       seen.set(id, task);
     }
     for (const a of records.assets ?? []) {
@@ -104,6 +119,7 @@ export function monitor({ record, errors }) {
     if (["cut", "detach", "disconnect", "stopGateway", "stopCore"].includes(kind)) {
       offline.add(name);
       for (const [id, p] of packets) if (!forwarded.has(id)) p.healthy = false;
+      for (const id of tasks.keys()) if (!firstWork.has(id)) firstWork.set(id, undefined);
     }
     if (["restore", "attach", "connect", "startGateway", "startCore"].includes(kind)) offline.delete(name);
     if (kind === "restart") {
@@ -131,7 +147,7 @@ export function monitor({ record, errors }) {
         const { reportId: id, measurement, update, queue } = packet;
         const hop = forwarded.get(id), receipt = receipts.get(id);
         if (!wire.has(id) || !hop || !receipt) {
-          missing.push({ id, assetId, last: hop ? "Gateway forwarded" : wire.has(id) ? "Gateway received" : "Asset" });
+          missing.push({ id, assetId, report: measurement?.report ?? (queue ? "queue" : "task"), last: hop ? "Gateway forwarded" : wire.has(id) ? "Gateway received" : "Asset" });
           continue;
         }
         compare("IP report " + id, wire.get(id), packet);
@@ -143,12 +159,12 @@ export function monitor({ record, errors }) {
         if (healthy && receipt.receivedAt >= hop.forwardedAt && !verified.has(id)) {
           verified.add(id);
           const received = Date.parse(hop.receivedAt);
-          timings.push({ id, handoff: key(run, assetId, measurement?.measuredAt), toGatewayMs: received - at,
+          const handoff = update ? key(run, assetId, update.taskId, update.eventTime) : key(run, assetId, measurement?.measuredAt);
+          timings.push({ id, handoff, toGatewayMs: received - at,
             gatewayMs: Date.parse(hop.forwardedAt) - received, toCoreMs: Date.parse(receipt.receivedAt) - Date.parse(hop.forwardedAt), at });
         }
       }
-      for (const { source, screen, page } of viewers) {
-        if (!screen.connected || page.isClosed()) continue;
+      for (const source of viewers()) {
         const seen = screens.get(source);
         for (const item of [...desk.picture().assets, ...desk.picture().tasks ?? []]) {
           if (!isDeepStrictEqual(seen?.get(key(desk.run, item.id)), item)) missing.push({ source, stale: item.id });
@@ -184,13 +200,12 @@ export function monitor({ record, errors }) {
         if (Date.parse(m.measuredAt) <= Date.now() && (!current || m.measuredAt > current.measuredAt))
           compare("Missing live report " + id, current, m);
       }
-      for (const task of desk.picture().tasks?.filter(t => t.assetId === asset.id) ?? []) {
-        const { command, position, altitude } = task.action;
-        compare("Command not declared " + task.id, asset.description.commands.includes(command), true);
-        const limit = asset.description.limits.maxAltitude;
-        if (limit !== undefined && (position?.altitude ?? altitude) > limit)
-          compare("Altitude exceeds Asset limit", position?.altitude ?? altitude, limit);
-      }
+    }
+    for (const [task, at] of firstWork) {
+      if (!at) continue;
+      const created = tasks.get(task)?.attribution.createdAt;
+      if (created) record("work timing", { task, fromCoreMs: at - Date.parse(created) });
+      firstWork.set(task, undefined);
     }
     const starts = new Map(timings.filter(t => t.id).map(t => [t.handoff, t.at]));
     record("healthy timing", timings.flatMap(t => t.id ? [t] : starts.has(t.handoff)

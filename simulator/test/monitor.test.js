@@ -34,3 +34,12 @@ test("confirmation on the wrong Asset fails even before the operator gets the re
   check.picture("client", "a", { tasks: [task] });
   assert.match(check.errors[0].message, /wrong Asset/);
 });
+
+test("a Task over the declared altitude limit fails when it appears, even if later removed", () => {
+  const check = observe();
+  const description = { reports: [], commands: ["takeoff"], limits: { maxAltitude: 250 } };
+  check.picture("client", "a", { assets: [{ id: "A1", description, reports: [] }] });
+  check.picture("client", "a", { tasks: [{ ...task, action: { command: "takeoff", altitude: 251 } }] });
+  check.picture("client", "a", { tasks: [] });
+  assert.match(check.errors[0].message, /Altitude/);
+});
