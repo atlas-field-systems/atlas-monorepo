@@ -1,6 +1,6 @@
 import test from "node:test";
 import { lab, expect, same } from "./lab.js";
-import { browsers, button, draft, drag, history, map, operatorMaps, order, panel, parity, queue, reading, sendTogether, visible } from "./parity.js";
+import { browsers, button, clickButton, draft, drag, history, map, operatorMaps, order, panel, parity, queue, reading, sendTogether, visible } from "./parity.js";
 
 const outage = page => page.locator(".notices > div").filter({ hasText: "Core back after" });
 const missed = page => page.locator(".pane:first-child .event-row span").allTextContents();
@@ -42,7 +42,7 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
     await history(page).getByText(/queue reordered by Linux PC/i).waitFor();
   }
 
-  await button(a, "Pause").click();
+  await clickButton(button(a, "Pause"));
   await expect("pause delivered", () => scout.work.requestedSettings.pause, true);
   await visible(b.locator(".commands"), "Awaiting Asset");
   await draft(b, "Scout");
@@ -58,17 +58,17 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   await a.getByText(/Core lost/).waitFor();
   await expect("offline controls disabled", () => button(a, "Resume").isDisabled(), true);
   await expect("offline cancellation disabled", () => button(a, "Cancel").first().isDisabled(), true);
-  await button(b, "Resume").click();
+  await clickButton(button(b, "Resume"));
   await expect("resume delivered", () => scout.work.requestedSettings.pause, false);
   await visible(editor, "Replace queue cancels 2 Tasks. Resume requested.");
   await reading(b, "Pause", "On");
   await scout.do("apply");
   await reading(b, "Pause", "Off");
   await visible(editor, "Do it now cancels 2 Tasks.");
-  await button(editor, "Cancel").click();
+  await clickButton(button(editor, "Cancel"));
   await scout.do("start");
   await reading(b, "Task", (tasks[1].action.command === "move-to" ? "Move" : "Return home") + " T2");
-  await button(b, "Cancel").first().click();
+  await clickButton(button(b, "Cancel").first());
   await order(scout, wantedQueue, ["T2"]);
   await visible(b.locator(".task"), "Cancel requested");
   await scout.do("cancel");
@@ -91,7 +91,7 @@ test("Two operators share the queue, pause, reorder and recover the missed work"
   await expect("exactly what was missed", () => missed(a), ["Scout cancelled " + what, `Cancel sent to Scout for ${what} by Linux PC`,
     "Scout started " + what, "Scout resumed", "Resume requested for Scout by Linux PC"]);
   same("notice dealt with", await outage(a).count(), 0);
-  await button(a, "Show all").click();
+  await clickButton(button(a, "Show all"));
   await expect("the rest is back", async () => (await missed(a)).at(-1), "Run started");
   same("no replay", desk.picture().tasks.map(t => [t.id, t.execution.state]), [["T1", "done"], ["T2", "cancelled"]]);
   const events = await desk.activity();
@@ -116,7 +116,7 @@ test("A queue change under the pointer keeps Send on Add to queue", async t => {
   const cancelBox = await cancel.boundingBox();
   // The top right of Send used to become Do it now, cancelling the other operator's Task.
   await move.mouse.move(box.x + box.width * 0.85, box.y + 6);
-  await button(home, "Return home").click();
+  await clickButton(button(home, "Return home"));
   await button(move, "Add to queue").waitFor();
   same("Cancel stays in place", await cancel.boundingBox(), cancelBox);
   await move.mouse.down();
@@ -166,7 +166,7 @@ test("The outage notice turns red for what failed and is still wrong", async t =
   const screen = await field.open();
   const { page } = screen;
   await map(page, "Scout");
-  await button(page, "Return home").click();
+  await clickButton(button(page, "Return home"));
   await order(scout, ["T1"]);
   await scout.do("confirm");
   await queue(page, ["T1"]);
@@ -325,7 +325,7 @@ test("Only letting go of a Task changes the order, and only while Core is live",
   const scout = await field.asset("Scout");
   await Promise.all([map(a, "Scout"), map(b, "Scout")]);
   for (const ids of [["T1"], ["T1", "T2"], ["T1", "T2", "T3"]]) {
-    await button(b, "Return home").click();
+    await clickButton(button(b, "Return home"));
     await order(scout, ids);
   }
   await scout.do("confirm");
@@ -417,7 +417,7 @@ test("A cancellation reaches Core after another operator or the rover got there 
     ["T1", "Someone has already requested cancellation."],
     ["T2", "Choose a Task that is still in progress or waiting."],
   ]) {
-    await button(fast.page, "Return home").click();
+    await clickButton(button(fast.page, "Return home"));
     await order(scout, [task]);
     await scout.do("confirm");
     await queue(slow.page, [task]);
@@ -425,9 +425,9 @@ test("A cancellation reaches Core after another operator or the rover got there 
     await reading(slow.page, "Task", "Return home " + task);
     // Hold the click in transit while the other participant acts.
     slow.hold();
-    await button(slow.page, "Cancel").click();
+    await clickButton(button(slow.page, "Cancel"));
     if (task === "T1") {
-      await button(fast.page, "Cancel").click();
+      await clickButton(button(fast.page, "Cancel"));
       await order(scout, [task], [task]);
     } else {
       await scout.do("finish");
@@ -448,7 +448,7 @@ test("Scout receives waiting work and a cancellation while T1 awaits its outcome
   const { page } = await field.open();
   const scout = await field.asset("Scout");
   await map(page, "Scout");
-  for (let i = 0; i < 3; i++) await button(page, "Return home").click();
+  for (let i = 0; i < 3; i++) await clickButton(button(page, "Return home"));
   await order(scout, ["T1", "T2", "T3"]);
   await scout.do("confirm");
   await scout.do("start");
@@ -462,7 +462,7 @@ test("Scout receives waiting work and a cancellation while T1 awaits its outcome
   same("T1 cannot move", await button(page, "Reorder Return home T1").count(), 0);
   await drag(page, "T3", "T2");
   await order(scout, ["T3", "T2"]);
-  await button(page.locator('[data-task="T1"]'), "Cancel").click();
+  await clickButton(button(page.locator('[data-task="T1"]'), "Cancel"));
   await order(scout, ["T3", "T2"], ["T1"]);
   await scout.do("cancel");
   await queue(page, ["T3", "T2"]);
@@ -477,7 +477,7 @@ test("Unresolved work stays off both queues but remains on System through a rest
   const scout = await field.asset("Scout");
   const { page } = first;
   await map(page, "Scout");
-  const send = () => button(page, "Return home").click();
+  const send = () => clickButton(button(page, "Return home"));
   await send();
   await send();
   await order(scout, ["T1", "T2"]);
@@ -495,7 +495,7 @@ test("Unresolved work stays off both queues but remains on System through a rest
   await scout.receipt();
   await scout.do("disconnect");
   await reading(page, "Contact", "Lost");
-  await button(row, "Cancel").click();
+  await clickButton(button(row, "Cancel"));
   await visible(row, "Cancelling");
   await field.restartCore();
   same("stale pending outcome", desk.asset(scout.id).staleWork, { queues: true, taskIds: ["T1"] });
@@ -528,7 +528,7 @@ test("Double-clicking Send and Return home submits each command once", async t =
   operator.hold();
   await button(page, "Send").dblclick();
   await button(page, "Return home").dblclick();
-  await button(page, "Pause").click();
+  await clickButton(button(page, "Pause"));
   operator.release();
   await expect("all requests reached Scout", () => scout.work.requestedSettings.pause, true);
   same("commands at Core", field.desk.picture().tasks.map(t => t.action.command), ["move-to", "return-home"]);
@@ -545,7 +545,7 @@ test("An unanswered Move warns the operator and is never replayed", async t => {
   await map(page, "Scout");
   await draft(page, "Scout");
   operator.hold();
-  await button(page, "Send").click();
+  await clickButton(button(page, "Send"));
   operator.down();
   const notice = page.getByRole("status");
   await Promise.all([
@@ -556,7 +556,7 @@ test("An unanswered Move warns the operator and is never replayed", async t => {
   operator.up();
   await page.locator('.bar[data-status="live"]').waitFor();
   same("draft closed", await page.locator(".send").count(), 0);
-  await button(page, "Return home").click();
+  await clickButton(button(page, "Return home"));
   await order(scout, ["T1"]);
   same("no replay", field.desk.task("T1").action.command, "return-home");
 });
@@ -567,12 +567,12 @@ test("A late start fills in pinned History without reopening the Task or announc
   const scout = await field.asset("Scout");
   const { page } = await field.open();
   await map(page, "Scout");
-  await button(page, "Return home").click();
+  await clickButton(button(page, "Return home"));
   await order(scout, ["T1"]);
   await scout.do("confirm");
   await queue(page, ["T1"]);
   const eventTime = field.desk.task("T1").execution.eventTime;
-  await button(page, "Pause").click();
+  await clickButton(button(page, "Pause"));
   const pin = history(page).getByRole("button", { name: /Pause requested by/ });
   await pin.click();
   await reading(page, "Task", "None", true);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import { expect, lab, same } from "./lab.js";
-import { browsers, button, draft, history, map, order, panel, parity, place, queue, reading, tab, visible } from "./parity.js";
+import { browsers, button, clickButton, draft, history, map, order, panel, parity, place, queue, reading, tab, visible } from "./parity.js";
 
 test("Fly, refuse a high move, replace the queue, return and land", async t => {
   const field = await lab(t);
@@ -15,7 +15,7 @@ test("Fly, refuse a high move, replace the queue, return and land", async t => {
   await map(page, "Pilot");
   await reading(page, "Altitude", "100 m");
   await reading(page, "Battery", "78%");
-  const send = name => button(page, name).click();
+  const send = name => clickButton(button(page, name));
   const state = (task, wanted) => expect(task, () => desk.task(task)?.execution.state, wanted);
   async function run(task) {
     await order(pilot, [task]);
@@ -42,7 +42,7 @@ test("Fly, refuse a high move, replace the queue, return and land", async t => {
     await send(action);
     await visible(page.locator(".send"), reason);
     await visible(history(page), "Command refused. " + reason);
-    await button(page.locator(".send"), "Cancel").click();
+    await clickButton(button(page.locator(".send"), "Cancel"));
     same("refusal left Tasks untouched", desk.picture().tasks, before.tasks);
     same("refusal left queues untouched", desk.asset(id), before.assets[0]);
   }
@@ -90,9 +90,9 @@ test("Fly, refuse a high move, replace the queue, return and land", async t => {
   await run("T6");
   await reading(late.page, "Position", "35.90000, -81.88000");
   await send("Land");
-  await button(page.getByRole("alertdialog"), "Cancel").click();
+  await clickButton(button(page.getByRole("alertdialog"), "Cancel"));
   await send("Land");
-  await button(page.getByRole("alertdialog"), "Land").click();
+  await clickButton(button(page.getByRole("alertdialog"), "Land"));
   await run("T7");
   await reading(late.page, "Altitude", "100 m");
   await expect("landed availability", () => desk.asset(id).availability, ["takeoff"]);
