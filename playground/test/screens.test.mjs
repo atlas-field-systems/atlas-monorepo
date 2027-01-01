@@ -63,6 +63,8 @@ test("Setup: find Scout, save a custom Fieldlink and finish work after reload", 
   await wait(async () => assert.equal((await current()).core.picture.assets.length, 2));
   await desk.getByText("In contact", { exact: true }).first().waitFor();
   assert.deepEqual((await current()).setup, setup);
+  // Mule can inherit Scout's old button. Wait for Atlas to reopen the list in the new Run.
+  await visible(atlas.locator(".pane:not([inert]) .tab"), "Scout");
   await select(atlas, "Scout");
   await reading(atlas, "Contact", "Via North");
   await queue(atlas, []);

@@ -160,7 +160,11 @@ test("an agent compares both cuts against the public Atlas API and replaces the 
     const failure = frame!.recent.findLast((e) => e.item.source === "rover" && e.item.update?.taskId === task);
     assert.ok(failure?.item.source === "rover");
     const { reportId } = failure.item;
+    // The first patrol step can coincide with Fail. Keep the cut through a
+    // full step so the delayed Fieldlink can deliver both reports to North.
     await wait(() => assert.notDeepEqual(local(rover).position, position));
+    const firstStep = local(rover).position;
+    await wait(() => assert.notDeepEqual(local(rover).position, firstStep));
     assert.equal(desk.task(task)?.execution.state, "running");
     assert.equal((await trail(scout)).length, prior);
     if (shared) assert.equal((await trail(mule)).length, other);
