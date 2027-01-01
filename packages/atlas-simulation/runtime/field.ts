@@ -13,6 +13,7 @@ export type Options = {
   screens: string[];
   initialAdmin?: { username: string; password: string };
   wire?: string;
+  gatewayProbe?: string;
 };
 export type Log = { source: string; at: string; entry: unknown };
 export type Request = { run: string; id: number; action: Command };
@@ -86,12 +87,15 @@ export async function launch(
     pending?.reject(error);
     fail(error);
   });
-  async function close() {
+  async function close(timeoutMs?: number) {
     stopping = true;
     // Keep the pipe open until the supervisor has stopped publishing measurements.
     const requested = guest.connected;
     if (requested) guest.send("stop");
+    // unshare --kill-child tears down the isolated PID namespace with its supervisor.
+    const timer = timeoutMs === undefined ? undefined : setTimeout(() => guest.kill("SIGKILL"), timeoutMs);
     const [code, signal] = await closed;
+    clearTimeout(timer);
     rmSync(data, { recursive: true, force: true });
     if (requested && code !== 0) throw Error("Field shutdown failed (" + (signal ?? code) + ")");
   }

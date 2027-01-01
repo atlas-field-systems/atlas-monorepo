@@ -51,7 +51,8 @@ async function round(field, fleet, operators, choice) {
   }
   if (outage) await expect("Contact lost", () => live().contact.status, "no");
   await scout.do(outcome, "Wheel stuck");
-  const fix = scout.state.position;
+  const fix = outcome === "finish" ? action.position ?? scout.home : readings.at(-1);
+  same("Task ended at the expected Position", scout.state.position, fix);
   if (outage) {
     same("Failure or completion still local", desk.task(id).execution.state, "running");
     await act({ kind: "restore", link });
@@ -102,6 +103,7 @@ export async function batch(kind, seconds, seed) {
   do {
     const started = performance.now();
     const { plan, next } = generate(kind, seed);
+    plan.budgetMs = Math.round(deadline - started);
     plan.rounds.push(next());
     await attempt(plan, () => exercise(plan, next, deadline), deadline);
     count++;
@@ -113,5 +115,5 @@ export async function batch(kind, seconds, seed) {
 
 export function replay(plan) {
   if (!["random", "endurance"].includes(plan.kind) || !plan.rounds.length) throw Error("Invalid recorded scenario");
-  return attempt(plan, () => exercise(plan));
+  return attempt(plan, () => exercise(plan), plan.budgetMs && performance.now() + plan.budgetMs);
 }

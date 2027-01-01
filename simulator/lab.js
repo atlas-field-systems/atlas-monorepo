@@ -62,10 +62,13 @@ export async function lab(t, { initialAdmin } = {}) {
     desk?.close();
     await browser?.close();
     for (const cable of screens) cable.close();
-    try { await field?.close(); } finally { front.close(); }
+    try { await field?.close(Math.min(5000, proof.deadline - performance.now())); } finally { front.close(); }
   };
   if (proof.plan.kind === "fixed") screens.push(await screen(url), await screen(url));
-  const options = { screens: screens.map(s => s.url), initialAdmin, wire: resolve("gateway/test/wire.js") };
+  const options = { screens: screens.map(s => s.url), initialAdmin,
+    wire: resolve(import.meta.dirname, "../gateway/test/wire.js"),
+    gatewayProbe: resolve(import.meta.dirname, "gateway.js"),
+  };
   record("setup", { ...options, mode: initialAdmin ? "normal" : "open", terrain: 100, setup: empty });
   function update(event) {
     record("field", event);
@@ -83,6 +86,7 @@ export async function lab(t, { initialAdmin } = {}) {
     record(source, { at, entry });
     if (source === "stderr") errors.push(Error(entry));
     if (source === "north") {
+      if (entry.event === "picture") return observer.picture("North", entry.run, entry.records);
       log.push(entry);
       observer.gateway(entry);
     } else if (locals.has(source)) locals.get(source).wire.push(entry);
@@ -119,7 +123,7 @@ export async function lab(t, { initialAdmin } = {}) {
     record("control", control);
     await field.act(control);
     record("applied", { id: control.id });
-    observer.control(action);
+    observer.control(action, control.run);
   }
 
   let started = false;
@@ -139,7 +143,7 @@ export async function lab(t, { initialAdmin } = {}) {
     const assigned = () => expect(name + " assignment", () => !!local.state?.assignment, true);
     await assigned();
     return {
-      name, key: rover.key, record: local.record,
+      name, key: rover.key, home: rover.route[0], record: local.record,
       get id() { return local.state.assignment.assetId; },
       get work() { return local.state.received; },
       get state() { return local.state; },

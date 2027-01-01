@@ -43,3 +43,28 @@ test("a Task over the declared altitude limit fails when it appears, even if lat
   check.picture("client", "a", { tasks: [] });
   assert.match(check.errors[0].message, /Altitude/);
 });
+
+test("a changed live failure reason or Position disagrees with Scout even if all viewers agree", () => {
+  const state = { key: "scout", assignment: { run: "a", assetId: "A1" } };
+  const update = { taskId: "T1", eventTime: "01", state: "failed", reason: "Wheel stuck" };
+  const measurement = { report: "position", measuredAt: "02", position: { longitude: -81.88 } };
+  for (const source of ["client", "North", "Chrome 0"]) {
+    const check = observe();
+    check.asset({ state, packet: { reportId: "1", update } });
+    check.picture(source, "a", { tasks: [{ ...task, execution: { ...update, reason: "Unknown" } }] });
+    assert.equal(check.errors[0].expected.reason, "Wheel stuck");
+    const map = observe();
+    map.asset({ state, packet: { reportId: "2", measurement } });
+    map.picture(source, "a", { assets: [{ id: "A1", description: { reports: ["position"] },
+      reports: [{ ...measurement, position: { longitude: -81.78 } }] }] });
+    assert.deepEqual(map.errors[0].expected, measurement.position);
+  }
+});
+
+test("a transient change of Task owner fails on the first incorrect view", () => {
+  const check = observe();
+  check.picture("client", "a", { tasks: [task] });
+  check.picture("west", "a", { tasks: [{ ...task, assetId: "A2" }] });
+  check.picture("west", "a", { tasks: [task] });
+  assert.match(check.errors[0].message, /reassigned/);
+});

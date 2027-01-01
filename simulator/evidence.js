@@ -29,6 +29,7 @@ export function evidence(plan) {
 
 export async function attempt(plan, run, deadline) {
   const proof = evidence(plan);
+  proof.deadline = deadline ?? Infinity;
   const { pages, dir, record, save, replay } = proof;
   return current.run(proof, async () => {
     let failure, timer;

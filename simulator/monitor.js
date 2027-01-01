@@ -5,8 +5,26 @@ import { setTimeout as delay } from "node:timers/promises";
 const key = (...ids) => JSON.stringify(ids);
 const position = asset => asset.reports.find(r => r.report === "position");
 
+// The Gateway receives operational records without operator attribution.
+function operational(item) {
+  if (item.action) {
+    const { id, assetId, action, execution } = item;
+    return { id, assetId, action, execution };
+  }
+  const { id, name, description, contact, catchingUp, availability, requestedSettings,
+    reports, wantedQueue, queue, running, routeOriginSince, staleWork } = item;
+  return { id, name, description, contact, catchingUp, availability, requestedSettings,
+    reports, wantedQueue, queue, running, routeOriginSince, staleWork };
+}
+
 // Keep source order within a participant. Across pipes, either side of a handoff can arrive first.
 export function monitor({ record, errors }) {
+  const reported = new Map(), pending = [], trails = new Map(), devices = new Map();
+  const connected = name => !offline.has("core") && !offline.has("north") && !offline.has(name);
+  function observe(source, id, value) {
+    if (reported.has(id)) compare(source + " disagrees with Asset " + id, value, reported.get(id));
+    else pending.push({ source, id, value });
+  }
   const tasks = new Map(), work = new Map(), live = new Map();
   const packets = new Map(), wire = new Map(), forwarded = new Map(), receipts = new Map();
   const offline = new Set(), timings = [], screens = new Map();
@@ -41,19 +59,27 @@ export function monitor({ record, errors }) {
   function asset({ state, work, packet, sentAt }) {
     const { assignment, key: name } = state;
     if (!assignment) return;
+    devices.set(key(assignment.run, assignment.assetId), name);
     for (const { id, action } of work?.tasks ?? []) {
       const task = key(assignment.run, id);
-      if (!firstWork.has(task)) firstWork.set(task, offline.size ? undefined : Date.now());
+      if (!firstWork.has(task)) firstWork.set(task, connected(name) ? Date.now() : undefined);
       delivered(assignment, id, action);
     }
     for (const id of work?.cancellations ?? []) delivered(assignment, id);
     if (!packet) return;
-    if (packet.update) delivered(assignment, packet.update.taskId);
+    const { run, assetId } = assignment;
+    if (packet.update) {
+      const { taskId, eventTime, state, reason } = packet.update;
+      delivered(assignment, taskId);
+      reported.set(key(run, assetId, taskId, eventTime, state), { state, reason });
+    }
+    if (packet.measurement?.report === "position")
+      reported.set(key(run, assetId, packet.measurement.measuredAt), packet.measurement.position);
     for (const id of packet.queue?.taskIds ?? []) delivered(assignment, id);
-    packets.set(packet.reportId, { ...assignment, name, packet, at: sentAt, healthy: !offline.size && live.get(key(assignment.run, assignment.assetId))?.contact.status === "yes" });
+    packets.set(packet.reportId, { ...assignment, name, packet, at: sentAt, healthy: connected(name) && live.get(key(assignment.run, assignment.assetId))?.contact.status === "yes" });
   }
   function picture(source, run, records) {
-    if (!source.startsWith("Chrome")) {
+    if (!source.startsWith("Chrome") && source !== "North") {
       const changes = records.tasks?.filter(t => screens.get(source)?.get(key(run, t.id)) !== t);
       record(source, { run, records: { ...records, tasks: changes } });
     }
@@ -70,17 +96,21 @@ export function monitor({ record, errors }) {
         if (limit !== undefined && (position?.altitude ?? altitude) > limit)
           compare("Altitude exceeds Asset limit", position?.altitude ?? altitude, limit);
       }
+      const original = seen.get(id) ?? tasks.get(id);
+      if (original) {
+        compare(source + " Task reassigned " + id, task.assetId, original.assetId);
+        compare(source + " Task action changed " + id, task.action, original.action);
+      }
+      const { state, reason, eventTime } = task.execution ?? {};
+      if (["running", "done", "failed"].includes(state) || task.cancellation?.confirmedBy === task.assetId)
+        observe(source, key(run, task.assetId, task.id, eventTime, state), { state, reason });
+      const healthy = connected(devices.get(key(run, task.assetId)));
       if (source === "client") {
-        const original = tasks.get(id);
-        if (!original && offline.size) firstWork.set(id, undefined);
-        if (original) {
-          compare("Task reassigned " + id, task.assetId, original.assetId);
-          compare("Task action changed " + id, task.action, original.action);
-        }
+        if (!original && !healthy) firstWork.set(id, undefined);
         tasks.set(id, task);
         match(id);
       }
-      if (!offline.size && task.execution?.eventTime !== seen.get(id)?.execution?.eventTime)
+      if (healthy && eventTime && eventTime !== seen.get(id)?.execution?.eventTime)
         timings.push({ source, handoff: key(run, task.assetId, task.id, task.execution.eventTime), observed: Date.now() });
       seen.set(id, task);
     }
@@ -99,7 +129,8 @@ export function monitor({ record, errors }) {
       seen.set(id, a);
       if (fix && !isDeepStrictEqual(before, fix)) {
         const handoff = key(run, a.id, fix.measuredAt);
-        if (!offline.size) timings.push({ source, handoff, observed: Date.now() });
+        observe(source, handoff, fix.position);
+        if (connected(devices.get(id))) timings.push({ source, handoff, observed: Date.now() });
       }
     }
   }
@@ -112,14 +143,17 @@ export function monitor({ record, errors }) {
     }
     if (entry.reportId && ["confirmed", "forwarded"].includes(entry.event)) forwarded.set(entry.reportId, entry);
   }
-  function control(action) {
+  function control(action, run) {
     const { kind, link, rover } = action;
     if (kind === "addRover") declarations.set(rover.name, rover.description);
-    const name = link?.rover ?? rover ?? "north";
+    const name = kind === "stopCore" || kind === "startCore" ? "core" : link?.rover ?? rover ?? "north";
     if (["cut", "detach", "disconnect", "stopGateway", "stopCore"].includes(kind)) {
       offline.add(name);
-      for (const [id, p] of packets) if (!forwarded.has(id)) p.healthy = false;
-      for (const id of tasks.keys()) if (!firstWork.has(id)) firstWork.set(id, undefined);
+      for (const [id, p] of packets) if (!connected(p.name) && !forwarded.has(id)) p.healthy = false;
+      for (const [id, task] of tasks) {
+        const device = devices.get(key(run, task.assetId));
+        if (!firstWork.has(id) && !connected(device)) firstWork.set(id, undefined);
+      }
     }
     if (["restore", "attach", "connect", "startGateway", "startCore"].includes(kind)) offline.delete(name);
     if (kind === "restart") {
@@ -132,7 +166,7 @@ export function monitor({ record, errors }) {
   async function checkpoint(desk, diagnostics, viewers) {
     const deadline = performance.now() + 20000;
     const verified = new Set();
-    const owed = [...packets.values()].filter(p => p.run === desk.run && !offline.has(p.name) && !offline.has("north"));
+    const owed = [...packets.values()].filter(p => p.run === desk.run && connected(p.name));
     for (;;) {
       if (errors.length) throw errors[0];
       for (const receipt of diagnostics()) {
@@ -164,10 +198,14 @@ export function monitor({ record, errors }) {
             gatewayMs: Date.parse(hop.forwardedAt) - received, toCoreMs: Date.parse(receipt.receivedAt) - Date.parse(hop.forwardedAt), at });
         }
       }
-      for (const source of viewers()) {
+      const sources = viewers();
+      if (connected("north") && desk.picture().gateways.length) sources.push("North");
+      for (const source of sources) {
         const seen = screens.get(source);
         for (const item of [...desk.picture().assets, ...desk.picture().tasks ?? []]) {
-          if (!isDeepStrictEqual(seen?.get(key(desk.run, item.id)), item)) missing.push({ source, stale: item.id });
+          const other = seen?.get(key(desk.run, item.id));
+          const view = source === "North" ? operational : value => value;
+          if (!other || !isDeepStrictEqual(view(other), view(item))) missing.push({ source, stale: item.id });
         }
       }
       if (!missing.length && !work.size) break;
@@ -175,12 +213,18 @@ export function monitor({ record, errors }) {
         assert.deepEqual([...missing, ...work.keys()], [], "Missing handoffs or authorization at recovery deadline");
       await delay(50);
     }
+    for (const { source, id, value } of pending)
+      compare(source + " disagrees with Asset " + id, value, reported.get(id));
+    pending.length = 0;
     for (const asset of desk.picture().assets) {
       const id = key(desk.run, asset.id);
       const reports = owed.filter(p => p.assetId === asset.id).map(p => p.packet);
-      if (!reports.length) continue;
-      const fixes = reports.map(r => r.measurement).filter(m => m?.report === "position")
-        .sort((a, b) => a.measuredAt.localeCompare(b.measuredAt));
+      // Recheck the entire Run, including fixes verified before the last outage.
+      if (!trails.has(id)) trails.set(id, []);
+      const fixes = trails.get(id);
+      for (const { measurement } of reports)
+        if (measurement?.report === "position") fixes.push(measurement);
+      if (!fixes.length && !reports.length) continue;
       const trail = (await desk.trail(asset.id)).points.map(p => p.measurement);
       const byTime = Map.groupBy(trail, m => m.measuredAt);
       for (const fix of fixes) {

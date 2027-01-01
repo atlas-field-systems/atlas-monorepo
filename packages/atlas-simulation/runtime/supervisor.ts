@@ -122,7 +122,7 @@ function startGateway(key: string) {
   const child = spawn(
     process.execPath,
     [
-      ...preloads, cli,
+      ...preloads, ...(options?.gatewayProbe ? ["--import", options.gatewayProbe] : []), cli,
       "start",
       "--fieldlink",
       "ip",
