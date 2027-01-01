@@ -9,5 +9,6 @@
     "noEmit": true,
     "types": ["node"],
     "skipLibCheck": true
-  }
+  },
+  "include": ["**/*.ts", "../packages/atlas-simulation/**/*.ts"]
 }

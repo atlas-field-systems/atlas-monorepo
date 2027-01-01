@@ -16,7 +16,7 @@ await build({
   outfile: "dist/package/atlas-gateway.mjs",
 });
 await build({
-  entryPoints: ["dist/rover/index.js"],
+  entryPoints: ["rover/index.ts"],
   platform: "node",
   format: "esm",
   bundle: true,

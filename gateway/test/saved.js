@@ -30,7 +30,7 @@ export async function saved(t, normal = false, options = {}) {
   }
   function scout(file = f.file) {
     return launch(t, "--import", "./test/drive.js", "--import", "./test/wire.js",
-      "dist/rover/index.js", "--file", file);
+      "dist/atlas-rover.mjs", "--file", file);
   }
   async function command(assetId = "A1", action = move) {
     const reply = await desk.request({ type: "command", requestId: crypto.randomUUID(), assetId, action });

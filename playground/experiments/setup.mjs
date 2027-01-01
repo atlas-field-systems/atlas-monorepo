@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { writeFileSync, readFileSync, rmSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { lab, expect } from "../../test/integration/lab.js";
+import { lab, expect } from "../../simulator/lab.js";
 import { order, parity } from "../../test/integration/parity.js";
 
 test("Load the same two-rover setup into fresh Runs with different registration order", async (t) => {

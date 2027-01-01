@@ -32,7 +32,7 @@ Scout and Mule → IP Fieldlink → North → relay ─────┘
 
 ## Control contract
 
-[model.ts](model.ts) defines the setup, actions, frames and trace. [setup.ts](setup.ts) validates incoming JSON. The [host](session.ts) accepts one action at a time so it can reject an old Run before dispatch. The [supervisor](runtime/supervisor.ts) sends observations independently. Its shared client connects directly to Core. The [bridge](runtime/bridge.ts) forwards the built Interface's requests through a private socket.
+[model.ts](../packages/atlas-simulation/model.ts) defines the setup, actions, frames and trace. [setup.ts](setup.ts) validates incoming JSON. The [host](session.ts) accepts one action at a time so it can reject an old Run before dispatch. The [supervisor](../packages/atlas-simulation/runtime/supervisor.ts) sends observations independently. Its shared client connects directly to Core. The [bridge](../packages/atlas-simulation/runtime/bridge.ts) forwards the built Interface's requests through a private socket.
 
 Bind the actor label once at attach. A single `GET /events` sends an initial frame and subsequent frames as server-sent events. Each carries current state and recent trace entries. Use the sequence for presentation order. Preserve source times for measurements. For two rovers, full frames keep browsers and scripts free of merge logic.
 

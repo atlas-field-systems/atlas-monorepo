@@ -9,8 +9,7 @@ import test from "node:test";
 import type { Gateway, Report, Work } from "@atlas-field-systems/gateway/sdk";
 import { isConfirmedQueue, isReport, isTaskUpdate, type Availability } from "@atlas-field-systems/protocol";
 import { twoRovers, type AtRover, type Rover, type RoverMessage, type RoverRequest } from "../model.ts";
-import { createRover } from "../rover/behavior.ts";
-import { declaration } from "../rover/devices.ts";
+import { assetProcess, createRover, declaration } from "@atlas-field-systems/simulation/asset";
 
 const [scout, mule] = twoRovers.rovers;
 const assignment = { run: "first", assetId: "A1", lastThread: 0 };
@@ -341,7 +340,7 @@ test("forked rovers patrol over IP, then deliver a manual failure after reconnec
   };
   await link.start(gateway);
   const children = [scout, mule].map((config, i) => {
-    const child = fork(new URL("../rover/index.ts", import.meta.url), [
+    const child = fork(assetProcess, [
       join(folder, config.key), JSON.stringify(config),
     ], { env: { ...process.env, ATLAS_IP_INTERFACE: "127.0.0." + (i + 2) } });
     const messages: RoverMessage[] = [];
@@ -413,4 +412,20 @@ test("forked rovers patrol over IP, then deliver a manual failure after reconnec
       assert.ok(last && "queue" in last && !last.queue.taskIds.length);
     }
   });
+});
+
+test("explicit readings hold Task, cancellation and setting reports until requested", () => {
+  const reports: Report[] = [];
+  const driver = createRover({ ...scout, mode: "manual", explicit: true }, {
+    assignment, nextThread: () => 1, availability() {},
+  }, (_, report) => { if (report) reports.push(report); });
+  driver.receive(work);
+  driver.step({ kind: "confirm", rover, order: ["T1", "T2"] });
+  driver.step({ kind: "start", rover, task: "T1" });
+  driver.receive({ ...work, cancellations: ["T1"], requestedSettings: { pause: true } });
+  assert.equal(reports.length, 2);
+  driver.step({ kind: "apply", rover });
+  driver.step({ kind: "cancel", rover });
+  assert.deepEqual(reports.map(r => "queue" in r ? r.queue.taskIds : "update" in r ? r.update.state :
+    "measurement" in r ? r.measurement.report : null), [["T1", "T2"], "running", "setting", "cancelled", ["T2"]]);
 });

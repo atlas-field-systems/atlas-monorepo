@@ -15,10 +15,10 @@ async function refused(rover, reason) {
 test("A missing or damaged rover file never registers an Asset", async t => {
   const { desk, dir } = await field(t);
   const east = await desk("east");
-  await refused(launch(t, "dist/rover/index.js"), /required/);
+  await refused(launch(t, "dist/atlas-rover.mjs"), /required/);
   const file = join(dir, "damaged");
   writeFileSync(file, '{"key":"private-but-truncated', { mode: 0o600 });
-  const rover = launch(t, "dist/rover/index.js", "--file", file);
+  const rover = launch(t, "dist/atlas-rover.mjs", "--file", file);
   await refused(rover, /damaged/i);
   assert.ok(!JSON.stringify(rover.log).includes("private-but-truncated"));
   assert.deepEqual(east.picture().assets, []);
@@ -29,7 +29,7 @@ test("A changed local ID damages the copy even when the file is valid JSON", asy
   const changed = join(dir, "changed");
   const original = JSON.parse(readFileSync(file, "utf8"));
   writeFileSync(changed, JSON.stringify({ ...original, localId: "another" }), { mode: 0o600 });
-  const rover = launch(t, "dist/rover/index.js", "--file", changed);
+  const rover = launch(t, "dist/atlas-rover.mjs", "--file", changed);
   assert.equal((await rover.wait("looking", "refused")).event, "refused");
   await refused(rover, /damaged/i);
 });
@@ -39,7 +39,7 @@ test("A foreign file keeps looking without registering or revealing its contents
   const east = await desk("east");
   const foreign = join(dir, "foreign");
   issue(join(dir, "south"), foreign, "rover-1");
-  const rover = launch(t, "--import", "./test/drive.js", "dist/rover/index.js", "--file", foreign);
+  const rover = launch(t, "--import", "./test/drive.js", "dist/atlas-rover.mjs", "--file", foreign);
   for (let i = 0; i < 2; i++) {
     if (i) rover.child.stdin.write("step");
     assert.match((await rover.wait("refused")).reason, /verify Gateway/);
@@ -49,17 +49,17 @@ test("A foreign file keeps looking without registering or revealing its contents
   const { localId, key } = JSON.parse(readFileSync(foreign, "utf8"));
   assert.ok(!logs.includes(key) && !logs.includes(localId));
   assert.deepEqual(east.picture().assets, []);
-  const known = launch(t, "dist/rover/index.js", "--file", file);
+  const known = launch(t, "dist/atlas-rover.mjs", "--file", file);
   assert.equal((await known.wait("assigned")).assetId, "A1");
 });
 
 test("A second name and address cannot take over a live local ID", async t => {
   const { desk, gateway, file } = await field(t);
   const east = await desk("east");
-  const first = launch(t, "--import", "./test/drive.js", "dist/rover/index.js", "--file", file);
+  const first = launch(t, "--import", "./test/drive.js", "dist/atlas-rover.mjs", "--file", file);
   await first.wait("assigned");
   await gateway.wait("forwarded");
-  const other = () => launchFrom(t, "127.0.0.2", "dist/rover/index.js", "--file", file, "--name", "Robin");
+  const other = () => launchFrom(t, "127.0.0.2", "dist/atlas-rover.mjs", "--file", file, "--name", "Robin");
   const copy = other();
   await refused(copy, /already connected/);
   await gateway.wait(row => row.reason?.includes("already connected"));
@@ -76,12 +76,12 @@ test("A second name and address cannot take over a live local ID", async t => {
 test("A newly issued file works while the first rover keeps moving", async t => {
   const { desk, dir, file, gateway, trust } = await field(t);
   const east = await desk("east");
-  const first = launch(t, "--import", "./test/drive.js", "dist/rover/index.js", "--file", file);
+  const first = launch(t, "--import", "./test/drive.js", "dist/atlas-rover.mjs", "--file", file);
   await first.wait("assigned");
   await gateway.wait("forwarded");
   const second = join(dir, "second");
   issue(trust, second, "rover-2");
-  const robin = launch(t, "dist/rover/index.js", "--file", second, "--name", "Robin");
+  const robin = launch(t, "dist/atlas-rover.mjs", "--file", second, "--name", "Robin");
   assert.equal((await robin.wait("assigned")).assetId, "A2");
   await gateway.wait("forwarded");
   const moved = new Promise(resolve => east.watchAsset("A1", resolve));
@@ -93,7 +93,7 @@ test("A newly issued file works while the first rover keeps moving", async t => 
 test("A rejected declaration reaches its rover and leaves Scout driving", async t => {
   const { desk, dir, file, gateway, trust } = await field(t);
   const east = await desk("east");
-  const scout = launch(t, "--import", "./test/drive.js", "dist/rover/index.js", "--file", file);
+  const scout = launch(t, "--import", "./test/drive.js", "dist/atlas-rover.mjs", "--file", file);
   await gateway.wait("forwarded");
   const visitor = join(dir, "visitor");
   issue(trust, visitor, "guest");
@@ -111,7 +111,7 @@ test("A rover dropping before its declaration frees its connection for a new att
   const dropped = launch(t, "test/visitor.js", file, "drop");
   assert.equal((await dropped.closed)[0], 0);
   await gateway.wait(row => /before.*declaration/.test(row.reason));
-  const rover = launch(t, "dist/rover/index.js", "--file", file);
+  const rover = launch(t, "dist/atlas-rover.mjs", "--file", file);
   assert.equal((await rover.wait("assigned")).assetId, "A1");
 });
 
@@ -119,12 +119,12 @@ test("Replacing a local ID's file allows only the new copy to join", async t => 
   const { file, gateway, dir, trust } = await field(t);
   const replacement = join(dir, "replacement");
   issue(trust, replacement, "rover-1");
-  const current = launch(t, "dist/rover/index.js", "--file", replacement);
+  const current = launch(t, "dist/atlas-rover.mjs", "--file", replacement);
   await current.wait("assigned");
   await gateway.wait("forwarded");
   current.child.kill();
   await current.closed;
-  const old = launch(t, "dist/rover/index.js", "--file", file);
+  const old = launch(t, "dist/atlas-rover.mjs", "--file", file);
   const result = await gateway.wait("refused", "forwarded");
   assert.match(result.reason, /verify rover/);
   assert.match((await old.wait("refused")).reason, /verify Gateway/);

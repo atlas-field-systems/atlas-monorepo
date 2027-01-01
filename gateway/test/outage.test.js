@@ -8,7 +8,7 @@ import { relay } from "./core-relay.js";
 
 function drive(t, file) {
   return launch(t, "--import", "./test/wire.js", "--import", "./test/drive.js",
-    "dist/rover/index.js", "--file", file);
+    "dist/atlas-rover.mjs", "--file", file);
 }
 
 test("Two rovers finish while Core is down and recover their own backlogs", async t => {
@@ -365,7 +365,7 @@ test("Scout keeps recording if Core disappears during re-registration", async t 
   const gateway = await startGateway("North", trust, network.url);
   const east = await desk("east");
   const rover = launch(t, "--import", "./test/drive.js", "--import", "./test/relay.js",
-    "--import", "./test/wire.js", "dist/rover/index.js", "--file", file);
+    "--import", "./test/wire.js", "dist/atlas-rover.mjs", "--file", file);
   const { assetId } = await rover.wait("assigned");
   await rover.wait(r => r.frame?.received === 2);
   await gateway.wait("forwarded");

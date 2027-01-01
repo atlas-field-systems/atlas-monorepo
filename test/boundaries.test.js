@@ -7,7 +7,7 @@ import { API } from "typescript/sync";
 test("production imports stay inside their component or use package exports", t => {
   const ts = new API();
   t.after(() => ts.close());
-  const roots = ["core", "gateway", "interface", "playground", "protocol", "packages/atlas-api", "packages/atlas-client"];
+  const roots = ["core", "gateway", "interface", "playground", "protocol", "packages/atlas-api", "packages/atlas-client", "packages/atlas-simulation", "simulator"];
   for (const root of roots) {
     const files = globSync(root + "/**/*.{js,mjs,ts,tsx}", {
       exclude: ["**/node_modules", "**/dist", "**/test", "**/dev", "**/experiments"],

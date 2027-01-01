@@ -2,9 +2,20 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, readlinkSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { Action, Measurement, Reply, RoverEvent, Setup, Snapshot, TraceItem } from "../model.ts";
+import type { Action, DeviceAction, Measurement, Reply, RoverEvent, Setup, Snapshot, TraceItem } from "../model.ts";
 
-export type Command = Exclude<Action, { kind: "load" }>;
+export type Command = Exclude<Action, { kind: "load" }> | DeviceAction
+  | { kind: "stopCore" | "startCore" }
+  | { kind: "stopGateway" | "startGateway" | "detach" | "attach"; key: string }
+  | { kind: "restart"; key: string };
+
+export type Options = {
+  screens: string[];
+  initialAdmin?: { username: string; password: string };
+  wire?: string;
+  gatewayProbe?: string;
+};
+export type Log = { source: string; at: string; entry: unknown };
 export type Request = { run: string; id: number; action: Command };
 export type Update =
   | RoverEvent
@@ -14,7 +25,7 @@ export type Update =
   | { measurements: Measurement[] }
   | { gateway: string; gatewayId: string }
   | { run: string; trace: TraceItem };
-export type Message = Update | Reply | { ready: true };
+export type Message = { log: Log } | Update | Reply | { ready: true };
 export type Field = Awaited<ReturnType<typeof launch>>;
 
 export async function launch(
@@ -23,6 +34,8 @@ export async function launch(
   setup: Setup,
   update: (event: Update) => void,
   fail: (error: Error) => void,
+  options?: Options,
+  log?: (event: Log) => void,
 ) {
   const data = mkdtempSync(join(home, "field-"));
   const parentNet = readlinkSync("/proc/self/ns/net");
@@ -48,17 +61,19 @@ export async function launch(
     ],
     {
       detached: true,
-      stdio: ["ignore", "inherit", "inherit", "ipc"],
+      stdio: ["ignore", "inherit", options ? "pipe" : "inherit", "ipc"],
       env: { ...process.env, ATLAS_HOME: data, TMPDIR: data, ATLAS_IP_INTERFACE: "127.0.0.1" },
     },
   );
+  guest.stderr?.on("data", bytes => log?.({ source: "stderr", at: new Date().toISOString(), entry: String(bytes) }));
   const ready = Promise.withResolvers<void>();
   let pending: PromiseWithResolvers<void> | undefined;
   let stopping = false;
   const closed = once(guest, "exit");
   guest.on("message", (message: Message) => {
     if (stopping) return;
-    if ("ready" in message) ready.resolve();
+    if ("log" in message) log?.(message.log);
+    else if ("ready" in message) ready.resolve();
     else if ("id" in message) {
       if (message.error) pending!.reject(Error(message.error));
       else pending!.resolve();
@@ -67,34 +82,42 @@ export async function launch(
   });
   closed.then(([code, signal]) => {
     if (stopping) return;
-    const error = Error("Field stopped (" + (signal ?? code) + "). Check the Playground terminal.");
+    const error = Error("Field stopped (" + (signal ?? code) + ").");
     ready.reject(error);
     pending?.reject(error);
     fail(error);
   });
-  async function close() {
+  async function close(timeoutMs?: number) {
     stopping = true;
     // Keep the pipe open until the supervisor has stopped publishing measurements.
     const requested = guest.connected;
     if (requested) guest.send("stop");
+    // unshare --kill-child tears down the isolated PID namespace with its supervisor.
+    const timer = timeoutMs === undefined ? undefined : setTimeout(() => guest.kill("SIGKILL"), timeoutMs);
     const [code, signal] = await closed;
+    clearTimeout(timer);
     rmSync(data, { recursive: true, force: true });
     if (requested && code !== 0) throw Error("Field shutdown failed (" + (signal ?? code) + ")");
   }
-  guest.send(setup);
+  guest.send({ setup, options });
   try {
     await ready.promise;
   } catch (error) {
     await close();
     throw error;
   }
+  let serial = Promise.resolve();
   return {
     data,
     close,
     act(request: Request) {
-      pending = Promise.withResolvers<void>();
-      guest.send(request);
-      return pending.promise;
+      const result = serial.then(() => {
+        pending = Promise.withResolvers<void>();
+        guest.send(request);
+        return pending.promise;
+      });
+      serial = result.catch(() => {});
+      return result;
     },
   };
 }

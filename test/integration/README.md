@@ -1,6 +1,6 @@
 # Testing Atlas together
 
-From the repository root, use Node 24.5 or newer, OpenSSL and Chrome. Set `CHROME_PATH` if Chrome is outside `/usr/bin/google-chrome-stable`. On a fresh checkout, install the dependencies once. Use `npm run build:integration` to build without running the suite.
+From the repository root, use Linux with unprivileged network namespaces, iproute2, Node 26, OpenSSL and Chrome. Set `CHROME_PATH` if Chrome is outside `/usr/bin/google-chrome-stable`. On a fresh checkout, install the dependencies once. Use `npm run build:integration` to build without running the suite.
 
 ```sh
 npm ci --prefix protocol
@@ -21,4 +21,6 @@ Set `PART=1/5` to repeat one CI shard. For a single scenario after building, use
 | Lose contact, restart or rejoin | [Recovery](recovery.test.js) | [Connection loss](../../core/test/loss.test.js), [Gateway switches](../../gateway/test/saved.test.js), [buffered reports](../../gateway/test/outage.test.js) |
 | Sign in, manage a Gateway, grant control or end a Run | [System](system.test.js) | [Roles](../../core/test/access.test.js), [Plugin Jobs](../../core/test/plugins.test.js), [maintenance](../../core/test/installer/maintenance.test.js) |
 
-The [lab](lab.js) runs on loopback with temporary certificates, separate Chrome profiles and [scripted Assets](asset.js). It uses flat terrain at 100 m and empty vector tiles. Only the sign-in scenario requires accounts. [Parity checks](parity.js) use the records behind rounded readings. The page exposes trail hit targets and ground area readings, but does not expose every painted polygon vertex.
+All 28 scenarios from the original lab keep their names and assertions in the same five files. Field now supplies dated readings and waits for the actual minute change. The shared launcher replaces the old process and socket controls. The added Recovery scenario checks Scout’s live marker, trail, queue and failure reason through a silent Fieldlink cut. See [Simulator](../../simulator/README.md) for evidence and replay.
+
+The [Simulator lab](../../simulator/lab.js) runs on loopback with temporary certificates, separate Chrome profiles and [scripted Assets](../../simulator/devices.js). It uses flat terrain at 100 m and empty vector tiles. Only the sign-in scenario requires accounts. [Parity checks](parity.js) use the records behind rounded readings. The page exposes trail hit targets and ground area readings, but does not expose every painted polygon vertex.

@@ -13,7 +13,7 @@ Give one private package, `packages/atlas-simulation`, two entry points.
 | `asset` | Declarations, movement, sensing, received work, confirmed queue and outcomes for one device | Standalone Scout and each managed Asset process |
 | `field` | Start and stop participants, control links and publish events | Playground and Simulator |
 
-Extract [Asset behavior](../../playground/rover/behavior.ts) and [device declarations](../../playground/rover/devices.ts). Automatic and manual control use the same Task transitions. A device can also wait for explicit actions between readings, as the [integration tests](../../test/integration/asset.js) need. Atlas clocks always keep running.
+Extract [Asset behavior](../../packages/atlas-simulation/rover/behavior.ts) and [device declarations](../../packages/atlas-simulation/rover/devices.ts). Automatic and manual control use the same Task transitions. A device can also wait for explicit actions between readings, as the [integration tests](../devices.js) need. Atlas clocks always keep running.
 
 The Asset process joins through the public IP Fieldlink, reads [AssetEnd.work](../../gateway/sdk/index.ts) continuously and records complete Reports before sending them. The Fieldlink owns offline buffering. Gateway owns registration and delivery. Core owns shared state. Operators and Plugins use the [shared client](../../packages/atlas-client/README.md). Browser scenarios drive the built Interface in Chrome.
 
@@ -25,7 +25,7 @@ Preserve [Scout's behavior](../../gateway/rover/index.ts) through configuration.
 
 ## Running a scenario
 
-Extract the [supervisor](../../playground/runtime/supervisor.ts) and [network controls](../../playground/network.ts) behind a small interface. Playground owns setup changes and its latest frame. Simulator owns a fresh setup per scenario, operators, browser actions, checks and evidence.
+Extract the [supervisor](../../packages/atlas-simulation/runtime/supervisor.ts) and [network controls](../../packages/atlas-simulation/network.ts) behind a small interface. Playground owns setup changes and its latest frame. Simulator owns a fresh setup per scenario, operators, browser actions, checks and evidence.
 
 The setup names each participant, its connections and the Run mode. Start only the named participants. Keep their private storage across requested restarts. Each field event identifies its source and time, with the original work, report, state change or control result.
 
@@ -47,7 +47,7 @@ type Field = {
 declare function launchField(setup: Setup, record: (event: FieldEvent) => void): Promise<Field>
 ```
 
-Use a private Linux network namespace for the fleet. Shape each Asset by address and each Gateway uplink by relay port. A cut silently drops traffic. Disconnect closes the Asset link and suspends discovery. Give each screen its own [connection to Core](../../test/integration/lab.js) through the [bridge](../../playground/runtime/bridge.ts) so a test can delay or drop one screen's traffic. Control pipes remain available during outages. A completed control confirms the local action only.
+Use a private Linux network namespace for the fleet. Shape each Asset by address and each Gateway uplink by relay port. A cut silently drops traffic. Disconnect closes the Asset link and suspends discovery. Give each screen its own [connection to Core](../lab.js) through the [bridge](../../packages/atlas-simulation/runtime/bridge.ts) so a test can delay or drop one screen's traffic. Control pipes remain available during outages. A completed control confirms the local action only.
 
 ### First scenario
 

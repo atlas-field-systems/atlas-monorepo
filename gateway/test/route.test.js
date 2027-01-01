@@ -13,7 +13,7 @@ test("A discovered rover registers, establishes contact and moves in an open Run
     contact.push(asset.contact.status);
     if (asset.reports.length) resolve(asset);
   }));
-  const rover = launch(t, "--import", "./test/drive.js", "dist/rover/index.js", "--file", file, "--name", "Scout");
+  const rover = launch(t, "--import", "./test/drive.js", "dist/atlas-rover.mjs", "--file", file, "--name", "Scout");
   const assigned = await rover.wait("assigned");
   assert.deepEqual([assigned.run, assigned.assetId, assigned.lastThread], [early.run, "A1", 0]);
   const scout = await moved;

@@ -8,24 +8,28 @@
   "workspaces": [
     "core",
     "packages/atlas-api",
-    "packages/atlas-client"
+    "packages/atlas-client",
+    "packages/atlas-simulation"
   ],
   "scripts": {
     "playground": "node playground/main.ts",
     "playground:setup": "npm ci --prefix protocol && npm ci && npm ci --prefix interface && npm ci --prefix playground && npm run build:integration",
     "build": "npm --prefix protocol run build && npm run build -w packages/atlas-api && npm run build -w packages/atlas-client && npm run build -w core",
     "build:integration": "npm run build && npm --prefix gateway run build && npm --prefix interface run build",
-    "test": "npm run build && tsc --strict --noEmit --module nodenext core/test/location.ts && node --test --test-timeout=15000 test/boundaries.test.js core/test/*.test.js",
+    "test": "npm run build && tsc --strict --noEmit --module nodenext core/test/location.ts && node --test --test-timeout=15000 test/boundaries.test.js simulator/test/*.test.js core/test/*.test.js",
     "exercise": "npm run build && ATLAS_EVIDENCE=core/dist/exercise node --test --test-timeout=15000 core/test/rover.test.js",
     "test:browser": "npm run build && node --test --test-timeout=30000 core/test/browser/*.test.js",
     "test:docker": "npm run build && node --test --test-timeout=90000 core/test/docker/*.test.js",
     "test:installer": "npm run build && node --test --test-timeout=90000 core/test/installer/*.test.js",
-    "test:integration": "npm run build:integration && node --test --test-concurrency=2 --test-shard=${PART:-1/1} --test-timeout=300000 test/integration/*.test.js"
+    "test:integration": "npm run build:integration && npm run simulator:fixed",
+    "simulator": "node simulator/run.js",
+    "simulator:fixed": "node --test --test-concurrency=2 --test-shard=${PART:-1/1} --test-timeout=300000 test/integration/*.test.js"
   },
   "devDependencies": {
     "@types/node": "^24",
     "esbuild": "^0.28.2",
     "playwright-core": "^1.66.1",
+    "sharp": "^0.35.6",
     "typescript": "^7.1.2"
   }
 }

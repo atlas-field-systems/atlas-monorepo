@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { basename, extname, join } from "node:path";
 import { buildSync } from "esbuild";
 import { ZodError } from "zod";
-import { host, type MapFetch } from "./runtime/bridge.ts";
+import { host, type MapFetch } from "@atlas-field-systems/simulation/field";
 import { open } from "./session.ts";
 import { request } from "./setup.ts";
 import { twoRovers, type Frame } from "./model.ts";

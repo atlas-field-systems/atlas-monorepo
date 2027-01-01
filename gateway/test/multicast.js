@@ -41,7 +41,7 @@ test(scenario, { timeout: 10000 }, async t => {
   const north = launchFrom(t, undefined, "dist/cli/index.js", "start", "--name", "North",
     "--fieldlink", "ip", "--core", f.url, "--ca", join(f.data, "cert"), "--trust", f.trust);
   await north.wait("listening");
-  const scout = launchProgram(t, undefined, "nsenter", ...enter, process.execPath, "dist/rover/index.js", "--file", f.file);
+  const scout = launchProgram(t, undefined, "nsenter", ...enter, process.execPath, "dist/atlas-rover.mjs", "--file", f.file);
   await scout.wait("looking");
   if (scenario === "on a second network added after startup") link(1);
   assert.equal((await scout.wait("assigned")).assetId, "A1");

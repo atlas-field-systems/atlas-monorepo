@@ -7,7 +7,7 @@ import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import test, { type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { clear, type Link } from "../model.ts";
-import { Network } from "../network.ts";
+import { Network } from "@atlas-field-systems/simulation/field";
 
 const local = "127.0.0.1";
 const namespace = readlinkSync("/proc/self/ns/net");

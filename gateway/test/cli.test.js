@@ -383,7 +383,7 @@ test("An Admin restarts the saved service and both settings follow it into the n
   await run(["start", "North"]);
   const pid = () => system("show", unit, "-p", "MainPID", "--value");
   const first = pid();
-  const rover = launch(t, "--import", "./test/wire.js", "dist/rover/index.js", "--file", f.file);
+  const rover = launch(t, "--import", "./test/wire.js", "dist/atlas-rover.mjs", "--file", f.file);
   await rover.wait("assigned");
   await desk.request({ type: "setting", requestId: "pause", assetId: "A1", setting: { setting: "pause", value: true } });
   await rover.wait("setting");

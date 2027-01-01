@@ -1,0 +1,58 @@
+name: Atlas overnight
+
+on:
+  schedule:
+    - cron: '0 5 * * *'
+      timezone: America/New_York
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [random, endurance]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/simulator
+      - name: One hour after setup
+        env:
+          ATLAS_EVIDENCE: evidence/${{ matrix.kind }}
+        run: npm run simulator -- --seconds 3600 ${{ matrix.kind == 'endurance' && '--endurance' || '' }}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: night-${{ github.run_attempt }}-${{ matrix.kind }}
+          path: evidence
+          retention-days: 1
+
+  handoff:
+    if: failure()
+    needs: run
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: night-${{ github.run_attempt }}-*
+          merge-multiple: true
+          path: dist/night
+      - run: node simulator/ci/night.js
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: overnight-failures
+          path: evidence
+          overwrite: true
+          if-no-files-found: error

@@ -30,7 +30,7 @@ test("The IP network goes up, down and up with a different address", { timeout: 
     await state("healthy");
     if (address === "10.9.0.1") ip("link del v0");
   }
-  const rover = launchFrom(t, undefined, "dist/rover/index.js", "--file", f.file);
+  const rover = launchFrom(t, undefined, "dist/atlas-rover.mjs", "--file", f.file);
   assert.equal((await rover.wait("assigned")).assetId, "A1");
 });
 
@@ -50,7 +50,7 @@ test("A foreground restart closes a rover still negotiating TLS", { timeout: 500
   await once(raw, "connect");
 
   // A later rover completes its handshake while the first connection is still open.
-  const scout = launchFrom(t, "127.0.0.1", "dist/rover/index.js", "--file", file);
+  const scout = launchFrom(t, "127.0.0.1", "dist/atlas-rover.mjs", "--file", file);
   await gateway.wait("forwarded");
   const { managementId } = await request(east, { type: "restart", target: "gateway" });
   assert.deepEqual(await result(east, managementId), { status: "succeeded" });
