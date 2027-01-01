@@ -34,6 +34,8 @@ test("Fly, refuse a high move, replace the queue, return and land", async t => {
 
   const reason = "Too high. The limit is 250 m above sea level.";
   async function refuse(action) {
+    // Finishing a Task can empty the displayed queue before Pilot's queue report arrives.
+    await expect("Core has Pilot's latest queue", () => desk.asset(id).queue, pilot.record.findLast(e => e.queue).queue);
     const before = desk.picture();
     await draft(page, "Pilot");
     const height = page.getByLabel("Above ground");
