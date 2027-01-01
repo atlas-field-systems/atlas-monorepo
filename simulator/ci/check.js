@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { github } from "./github.js";
-import { outstanding, planId, verdict } from "./history.js";
+import { attemptsFor, outstanding, planId, verdict } from "./history.js";
 
 const json = file => JSON.parse(readFileSync(file, "utf8"));
 const { GITHUB_REPOSITORY, GITHUB_EVENT_PATH, GITHUB_RUN_ID, GITHUB_STEP_SUMMARY, ATLAS_EVIDENCE } = process.env;
@@ -25,21 +25,26 @@ function gate() {
     const jobs = api.list("runs/" + run.id + "/jobs?filter=all", "jobs");
     for (const name of verdict(jobs)) blocked.add(name);
   }
+  if (!blocked.size) {
+    const passed = new Set(attemptsFor(api, current.id).flatMap(index => index.passed ?? []));
+    for (const plan of requested(runs, current))
+      if (!passed.has(planId(plan))) blocked.add("Unverified replay of " + plan.name);
+  }
   const seconds = Math.ceil((Date.now() - Date.parse(current.created_at)) / 1000);
   appendFileSync(GITHUB_STEP_SUMMARY, "Time from queue to revision decision including setup and retries " + seconds + " s\n");
   if (blocked.size) throw Error("Blocked revision " + current.head_sha + ". Missing or unsuccessful jobs across attempts: " + [...blocked].join(", "));
+}
+
+function requested(runs, current) {
+  const previous = runs.filter(r => r.run_number < current.run_number && r.head_sha !== current.head_sha);
+  return outstanding(previous.map(run => ({ sha: run.head_sha, attempts: attemptsFor(api, run.id) })));
 }
 
 function collect() {
   const runs = history();
   const current = runs.find(r => String(r.id) === GITHUB_RUN_ID);
   if (!current) throw Error("Missing PR run history");
-  const previous = runs.filter(r => r.run_number < current.run_number && r.head_sha !== current.head_sha);
-  const revisions = previous.map(run => {
-    const indexes = api.artifacts(run.id).filter(a => a.name.startsWith("simulator-plans-"));
-    return { sha: run.head_sha, attempts: indexes.map(a => api.read(a.id, "index.json")) };
-  });
-  const plans = outstanding(revisions);
+  const plans = requested(runs, current);
   mkdirSync("dist/replays", { recursive: true });
   plans.forEach((plan, i) => writeFileSync("dist/replays/" + i + ".json", JSON.stringify(plan)));
   console.log(plans.length + " distinct outstanding plans");

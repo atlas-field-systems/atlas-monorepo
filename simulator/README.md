@@ -25,7 +25,7 @@ Each fixed case starts a fresh field. Each random case varies the target Asset, 
 
 ## Investigate a failure
 
-Each attempt prints its own directory under `simulator/dist` or `ATLAS_EVIDENCE`. For CI, unpack the evidence artifact into `evidence/` at the repository root. Read `result.json` for the revision, expected and actual result and replay command. Build that revision and run the printed command.
+Each attempt prints its own directory under `simulator/dist` or `ATLAS_EVIDENCE`. For CI, unpack the evidence artifact into `evidence/` at the repository root. Read `result.json` for the revision, expected and actual result and replay command. Build that revision and run the printed command. Randomized and endurance plans preserve the time available when the scenario started.
 
 ```sh
 npm run simulator -- --replay evidence/attempt-EXAMPLE/plan.json
@@ -39,7 +39,7 @@ A fixed plan selects the same test by name. Random and endurance plans save each
 
 ## Automation
 
-[PR checks](../.github/workflows/checks.yml) keep the five fixed job names. Randomized testing and outstanding plan replay run in parallel with them. Make **Simulator revision** required in the repository rules. It reads all job attempts for the revision independently of artifact uploads. A retry cannot clear a failure. New commits collect distinct failed plans from previous revisions of the PR and successful replays clear them.
+[PR checks](../.github/workflows/checks.yml) keep the five fixed job names. Randomized testing and outstanding plan replay run in parallel with them. Make **Simulator revision** required in the repository rules. It reads all job attempts for the revision independently of artifact uploads. A retry cannot clear a failure. New commits collect distinct failed plans from previous revisions of the PR. If a plan index is missing, the collector also looks for failures in the evidence archive. The gate requires a recorded pass for each outstanding plan. A renamed or missing test cannot count as a successful replay.
 
 [Overnight](../.github/workflows/overnight.yml) schedules two one-hour jobs at 5 a.m. America/New_York on main. With `unzip` and read access to Actions through the GitHub CLI, run `node simulator/ci/handoff.js --request` for the latest completed night's report. Automatic lookup follows [the agent instructions](../AGENTS.md#overnight-simulator).
 

@@ -16,6 +16,18 @@ export function planId(plan) {
   return createHash("sha256").update(JSON.stringify(plan)).digest("hex");
 }
 
+export function attemptsFor(api, runId) {
+  const artifacts = api.artifacts(runId);
+  const indexes = artifacts.filter(a => a.name.startsWith("simulator-plans-"));
+  const attempts = indexes.map(a => api.read(a.id, "index.json"));
+  // Evidence can survive a failed index upload. Recover failed plans, never infer a pass.
+  for (const artifact of artifacts.filter(a => a.name.startsWith("simulator-evidence-"))) {
+    const index = artifact.name.replace("simulator-evidence-", "simulator-plans-");
+    if (!indexes.some(a => a.name === index)) attempts.push({ failed: api.failedPlans(artifact.id) });
+  }
+  return attempts;
+}
+
 // Process revisions oldest first. A retry on a failed revision cannot erase its failure.
 export function outstanding(revisions) {
   const pending = new Map();

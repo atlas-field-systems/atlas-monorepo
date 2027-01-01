@@ -17,7 +17,7 @@ if (!values.replay) {
 function fixed(plan) {
   if (!["field", "flight", "recovery", "system", "work"].includes(plan.file)) throw Error("Unknown fixed plan");
   const path = "test/integration/" + plan.file + ".test.js";
-  const result = spawnSync(process.execPath, ["--test", "--test-timeout=300000", "--test-reporter=tap",
+  const result = spawnSync(process.execPath, ["--test", "--test-isolation=none", "--test-timeout=300000", "--test-reporter=tap",
     "--test-name-pattern=^" + RegExp.escape(plan.name) + "$", path], { encoding: "utf8" });
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr);
