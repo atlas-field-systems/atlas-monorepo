@@ -32,7 +32,7 @@ Reserve the first version pin for the first real release at `0.0.1`.
 
 ## API review
 
-Get each new message shape approved in review. Keep exact shapes in the [schemas](../../packages/atlas-api/api.json) and describe the [API](api.md) and [Protocol](../../protocol/README.md) in plain words.
+Get each new message shape approved in review. Keep exact shapes in the [schemas](../../packages/atlas-api/schema.ts) and describe the [API](api.md) and [Protocol](../../protocol/README.md) in plain words.
 
 ## Publishing
 

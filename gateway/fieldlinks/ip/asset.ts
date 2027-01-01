@@ -1,10 +1,12 @@
+import { assignment, work } from "../../sdk/index.js";
+import * as z from "zod/mini";
 import { once } from "node:events";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { channel } from "./channel.js";
 import { connect } from "node:tls";
 import type { AssetEnd, Assignment, Declaration, Report } from "@atlas-field-systems/gateway/sdk";
-import { replay } from "../../sdk/replay.js";
+import { observedThread, replay } from "../../sdk/replay.js";
 import { discover } from "./discovery.js";
 import { credential, tls } from "./trust.js";
 
@@ -32,6 +34,14 @@ async function authenticate(identity: string, psk: Buffer) {
   throw Error("Discovery stopped");
 }
 
+const handshake = z.union([
+  z.extend(assignment, { chunkSize: z.number() }), z.object({ refused: z.string() }),
+]);
+const packet = z.union([
+  z.object({ more: z.number(), offset: z.number() }),
+  z.object({ received: z.number() }),
+  work,
+]);
 type Frame = Report & { sequence: number };
 
 // One chunk per round trip leaves room for measurements and heartbeats.
@@ -51,19 +61,20 @@ export async function join(
   if (!file) throw Error("Rover file required");
   const { identity, psk } = credential(readFileSync(file, "utf8"));
   const path = file + ".assignment";
-  const saved: Assignment | undefined = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
+  const saved = existsSync(path) ? assignment.parse(JSON.parse(readFileSync(path, "utf8"))) : undefined;
   let sequence = 0;
   let highest = 0;
   const pending = new Map<number, Frame>();
   async function open(previous?: Assignment, starting = false) {
-    while (true) {
+    for (;;) {
       signal?.throwIfAborted();
       const connection = channel(await authenticate(identity, psk));
       const fieldlinkPending = pending.size > 0;
       connection.send({ ...asset, fieldlinkPending, previous });
-      const { value } = await connection.messages.next();
-      const { chunkSize, ...reply } = value ?? {};
-      if (value && !reply.refused) {
+      const first = await connection.messages.next();
+      const result = first.done ? undefined : handshake.parse(first.value);
+      if (result && !("refused" in result)) {
+        const { chunkSize, ...reply } = result;
         writeFileSync(path + ".tmp", JSON.stringify(reply), { mode: 0o600, flush: true });
         renameSync(path + ".tmp", path);
         highest = Math.max(previous?.run === reply.run ? highest : 0, reply.lastThread);
@@ -85,19 +96,20 @@ export async function join(
         return { ...connection, catchingUp, chunkSize, assignment: reply };
       }
       connection.close();
-      if (value && (starting || reply.refused !== "Local ID already connected")) throw Error(reply.refused);
+      if (result && (starting || result.refused !== "Local ID already connected")) throw Error(result.refused);
       await delay(retryMs);
     }
   }
   let session = await open(saved, true);
   return {
-    switched: saved?.run === session.assignment.run && saved?.assetId !== session.assignment.assetId,
+    switched: saved?.run === session.assignment.run && saved.assetId !== session.assignment.assetId,
     nextThread() { return ++highest; },
     get assignment() { return session.assignment; },
     work: (async function* () {
-      while (true) {
+      for (;;) {
         const { catchingUp } = session;
-        for await (const message of session.messages) {
+        for await (const frame of session.messages) {
+          const message = packet.parse(frame);
           if ("more" in message) {
             transmit(session.send, pending.get(message.more)!, session.chunkSize, message.offset);
           } else if ("received" in message) {
@@ -115,8 +127,7 @@ export async function join(
       session.send({ availableCommands });
     },
     report(report) {
-      if ("measurement" in report && report.measurement?.report === "observation")
-        highest = Math.max(highest, report.measurement.thread);
+      highest = Math.max(highest, observedThread(report));
       const frame = { ...report, sequence: ++sequence };
       pending.set(sequence, frame);
       transmit(session.send, frame, session.chunkSize);

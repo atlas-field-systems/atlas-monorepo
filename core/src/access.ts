@@ -7,7 +7,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { isLogin, type Api } from "@atlas-field-systems/api";
+import { isKeyList, isLogin, isRole, type Api } from "@atlas-field-systems/api";
 
 const cost = { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
 function verifier(password: string) {
@@ -48,7 +48,12 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
   )`);
   const digest = (key: string) => createHash("sha256").update(key).digest();
   const lookup = db.prepare("SELECT * FROM accounts WHERE username = ?");
-  type Account = { username: string; role: Api["Role"]; salt: Uint8Array; hash: Uint8Array };
+  function credentials(username: string) {
+    const row = lookup.get(username);
+    if (!row) return;
+    const { role, salt, hash } = row;
+    if (isRole(role) && salt instanceof Uint8Array && hash instanceof Uint8Array) return { role, salt, hash };
+  }
   const sessions = new Map<string, { username: string; role: Api["Role"]; id: string }>();
   const activeIds = new Set<string>();
   function revoke(authorization: string) {
@@ -59,11 +64,11 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
   }
   const tickets = new Map<string, { authorization: string; expires: number }>();
   return {
-    program(kind: Api["KeyConnect"]["kind"], key: string) {
-      return db
-        .prepare("SELECT id,run,registrationId FROM programKeys WHERE kind=? AND hash=?")
-        .get(kind, digest(key)) as
-        { id: string; run: string | null; registrationId: string | null } | undefined;
+    program(kind: Api["KeyConnect"]["kind"], key: string, run: string) {
+      const row = db.prepare("SELECT id,run,registrationId FROM programKeys WHERE kind=? AND hash=?").get(kind, digest(key));
+      if (!row || typeof row.id !== "string") return;
+      const registrationId = row.run === run && typeof row.registrationId === "string" ? row.registrationId : undefined;
+      return { id: row.id, registrationId };
     },
     mayCommandAssets(pluginId: string) {
       return !!db
@@ -92,8 +97,10 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
       if (input.type === "listKeys") {
         const keys = db
           .prepare("SELECT id, kind, label, createdAt FROM programKeys ORDER BY rowid")
-          .all() as unknown as Api["KeyMetadata"][];
-        return { type: "accepted", requestId, keys };
+          .all();
+        const reply = { type: "accepted", requestId, keys };
+        if (!isKeyList(reply)) throw Error("Invalid key metadata");
+        return reply;
       }
       if (input.type === "revokeKey") {
         const removed = db
@@ -118,14 +125,14 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
     },
     async login({ username, password }: Api["Login"]) {
       username = username.toLowerCase();
-      const account = lookup.get(username) as Account | undefined;
+      const account = credentials(username);
       const hash = await new Promise<Buffer>((resolve, reject) =>
         scrypt(password, account?.salt ?? randomBytes(16), 64, cost, (error, key) =>
           error ? reject(error) : resolve(key),
         ),
       );
       if (!db.isOpen || !account || !timingSafeEqual(hash, account.hash)) return;
-      const current = lookup.get(username) as Account | undefined;
+      const current = credentials(username);
       if (!current || !timingSafeEqual(hash, current.hash)) return;
       const token = randomUUID();
       const id = randomUUID();
@@ -154,7 +161,8 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
         case "changeRole":
           db.prepare("UPDATE accounts SET role=? WHERE username=?").run(request.role, username);
           break;
-        default:
+        case "changePassword":
+        case "resetPassword":
           db.prepare("UPDATE accounts SET salt=?, hash=? WHERE username=?").run(
             ...verifier(request.password),
             username,

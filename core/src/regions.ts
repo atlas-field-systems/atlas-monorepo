@@ -1,3 +1,4 @@
+import { isRegion } from "@atlas-field-systems/api";
 import { setImmediate } from "node:timers/promises";
 import GeoJSONReader from "jsts/org/locationtech/jts/io/GeoJSONReader.js";
 import IsValidOp from "jsts/org/locationtech/jts/operation/valid/IsValidOp.js";
@@ -23,6 +24,11 @@ export function validGeometry(geometry: Geometry) {
   return geometry.type === "Point" || IsValidOp.isValid(new GeoJSONReader().read(geometry));
 }
 
+function region(coordinates: Coordinate[][], height: Region["height"] = "ground") {
+  const result = { height, outline: { type: "Polygon", coordinates } };
+  if (isRegion(result)) return result;
+}
+
 export function regionFor(location: Location): Region | undefined {
   if (location.form === "point") {
     const {
@@ -33,21 +39,8 @@ export function regionFor(location: Location): Region | undefined {
     const [, north] = offset(position, 0, latitudeError);
     const [west] = offset(position, -90, longitudeError);
     const [east] = offset(position, 90, longitudeError);
-    return {
-      outline: {
-        type: "Polygon",
-        coordinates: [
-          [
-            [west, south],
-            [east, south],
-            [east, north],
-            [west, north],
-            [west, south],
-          ],
-        ],
-      },
-      height: height(position.altitude, altitudeError),
-    };
+    return region([[[west, south], [east, south], [east, north], [west, north], [west, south]]],
+      height(position.altitude, altitudeError));
   }
   if (location.form === "area") {
     const { geometry, altitude, uncertainty } = location;
@@ -71,7 +64,7 @@ export function regionFor(location: Location): Region | undefined {
     );
     // A surviving hole lies inside an original hole. A newly sealed bay does not.
     const holes = coordinates.slice(1).map((ring) => ring.map(([x, y]) => new Point(x, y)));
-    const rings: Point[][] = [expanded.getExteriorRing().getCoordinates()];
+    const rings = [expanded.getExteriorRing().getCoordinates()];
     for (let i = 0; i < expanded.getNumInteriorRing(); i++) {
       const ring = expanded.getInteriorRingN(i).getCoordinates();
       if (holes.some((hole) => PointLocation.isInRing(ring[0], hole))) rings.push(ring);
@@ -83,10 +76,7 @@ export function regionFor(location: Location): Region | undefined {
           offset({ longitude, latitude }, Math.atan2(x, y) / radians, Math.hypot(x, y)),
         ),
     );
-    return {
-      height: vertical,
-      outline: { type: "Polygon", coordinates: outline as Region["outline"]["coordinates"] },
-    };
+    return region(outline, vertical);
   }
   const { origin } = location;
   const margin = location.form === "range" ? 180 : Math.min(180, location.uncertainty.bearingError);
@@ -105,20 +95,14 @@ export function regionFor(location: Location): Region | undefined {
   if (margin === 180) {
     const rings = [arc(outer)];
     if (inner > 0) rings.push(arc(inner).reverse());
-    for (const ring of rings) ring[ring.length - 1] = ring[0];
-    return {
-      height: "ground",
-      outline: { type: "Polygon", coordinates: rings as Region["outline"]["coordinates"] },
-    };
+    for (const ring of rings) ring[ring.length - 1] = ring[0]!;
+    return region(rings);
   }
   const ring = arc(outer);
   if (inner) ring.push(...arc(inner).reverse());
   else ring.unshift([origin.longitude, origin.latitude]);
-  ring.push(ring[0]);
-  return {
-    height: "ground",
-    outline: { type: "Polygon", coordinates: [ring as Region["outline"]["coordinates"][0]] },
-  };
+  ring.push(ring[0]!);
+  return region([ring]);
 }
 
 function bearings(bearing: number, margin: number) {
@@ -237,16 +221,13 @@ export async function terrainRegion(
   }
   if (cone) {
     if (!ring.length) return;
-    ring.push(...inner.reverse(), ring[0]);
+    ring.push(...inner.reverse(), ring[0]!);
     // A single visible bearing still needs four coordinates for a closed ring.
-    if (ring.length === 3) ring.push(ring[0]);
+    if (ring.length === 3) ring.push(ring[0]!);
   } else {
     if (!changed) return;
-    if (margin === 180) ring[ring.length - 1] = ring[0];
+    if (margin === 180) ring[ring.length - 1] = ring[0]!;
     else ring.push(centre);
   }
-  return {
-    height: "ground",
-    outline: { type: "Polygon", coordinates: [ring as Region["outline"]["coordinates"][0]] },
-  };
+  return region([ring]);
 }

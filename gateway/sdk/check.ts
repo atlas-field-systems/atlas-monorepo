@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
-import type { Value } from "@atlas-field-systems/protocol";
+import { isDiagnostic, isSetting, type Value } from "@atlas-field-systems/protocol";
 import type { AssetEnd, Assignment, Declaration, FieldlinkModule, Gateway, Report, Work } from "./index.js";
 
 const position = { latitude: 35, longitude: -81 };
@@ -62,8 +62,7 @@ export async function checkFieldlink(
   let assignment: Assignment = { run: first, assetId: "A1", lastThread: 7 };
   const lifetime = new AbortController();
   const changes = new EventEmitter();
-  let release!: () => void;
-  const saving = new Promise<void>(resolve => { release = resolve; });
+  const saving = Promise.withResolvers<void>();
   let firstDelivery = true;
   let firstRegistration = true;
   async function until(done: () => boolean) {
@@ -106,7 +105,7 @@ export async function checkFieldlink(
       if (firstDelivery) {
         firstDelivery = false;
         changes.emit("change");
-        await saving;
+        await saving.promise;
         return;
       }
       received.push(structuredClone(report));
@@ -121,22 +120,23 @@ export async function checkFieldlink(
     const asset = await wait("registration retry after no assignment", join(structuredClone(declaration), lifetime.signal));
     const work = asset.work[Symbol.asyncIterator]();
     await wait("first contact", until(() => contacts.includes("yes")));
-    const localId = registrations[0].id;
-    assert.ok(localId);
-    assert.deepEqual(registrations[0].asset, declaration);
+    const registration = registrations[0];
+    assert.ok(registration?.id);
+    const { id: localId } = registration;
+    assert.deepEqual(registration.asset, declaration);
     assert.deepEqual(asset.assignment, assignment);
     assert.equal(asset.nextThread(), 8);
     const diagnostics = Object.values(link.diagnostics());
     assert.ok(diagnostics.length, "Missing Fieldlink diagnostics");
     for (const diagnostic of diagnostics)
-      assert.ok(diagnostic.description && diagnostic.value !== undefined, "Incomplete diagnostic");
+      assert.ok(isDiagnostic(diagnostic) && diagnostic.description, "Incomplete diagnostic");
     for (const [name, setting] of Object.entries(link.settings)) {
-      assert.ok(setting.description && setting.value !== undefined && typeof setting.requiresRestart === "boolean");
+      assert.ok(isSetting(setting) && setting.description);
       assert.ok(edits[name], "Supply example edits for " + name);
       const { valid, invalid } = edits[name];
       assert.notEqual(valid, setting.value, "Choose a changed value for " + name);
       link.edit(name, valid);
-      assert.equal(link.settings[name].value, valid, "Ignored edit to " + name);
+      assert.equal(link.settings[name]?.value, valid, "Ignored edit to " + name);
       assert.throws(() => link.edit(name, invalid), "Accepted invalid edit to " + name);
       assert.equal(link.settings[name].value, valid, "Failed edit changed " + name);
     }
@@ -158,7 +158,7 @@ export async function checkFieldlink(
     await wait("a report while connected", until(() => !firstDelivery));
     await deliver(order);
     link.reset();
-    release();
+    saving.resolve();
     await wait("lost contact", until(() => contacts.at(-1) === "no"));
     await wait("Fieldlink stop", link.stop());
     assert.equal(contacts.at(-1), "no");
@@ -173,11 +173,11 @@ export async function checkFieldlink(
       backlog.some(e => e.pending) && !backlog.at(-1)?.pending));
     link.send(localId, order);
     assert.deepEqual((await wait("work after restart", resumed)).value, order);
-    assert.equal(registrations[1].id, localId);
+    assert.equal(registrations[1]?.id, localId);
     assert.deepEqual(registrations[1].previous, assignment);
     assert.deepEqual(contacts, ["yes", "no", "yes"]);
-    const end = backlog.find(e => !e.pending)!;
-    assert.ok(end.count > 0 && end.count === received.length, "Ended catch-up too early");
+    const end = backlog.find(e => !e.pending);
+    assert.ok(end && end.count > 0 && end.count === received.length, "Ended catch-up too early");
     assert.ok(received.some(r => r.reportId === "live"), "Report confirmed before the Gateway finished saving it");
     for (const expected of batch) {
       const actual = received.find(r => r.reportId === expected.reportId);
@@ -185,9 +185,9 @@ export async function checkFieldlink(
       assert.deepEqual(actual, expected);
     }
     const ids = received.map(report => report.reportId);
-    for (const [before, after] of [["new", "correction"], ["progress", "cancel"]])
+    for (const [before, after] of [["new", "correction"], ["progress", "cancel"]] as const)
       assert.ok(ids.indexOf(before) < ids.indexOf(after), "Reversed equal-time reports " + before + " and " + after);
-    for (const [latest, earlier] of [["new", "old"], ["queue", "waiting"], ["cancel", "running"]])
+    for (const [latest, earlier] of [["new", "old"], ["queue", "waiting"], ["cancel", "running"]] as const)
       assert.ok(ids.indexOf(latest) < ids.indexOf(earlier), "Expected " + latest + " before " + earlier);
 
     assignment = { run: last, assetId: "A2", lastThread: 0 };
@@ -208,7 +208,7 @@ export async function checkFieldlink(
     assert.ok(!received.some(r => r.reportId === "closed"), "Report crossed Runs");
   } finally {
     lifetime.abort();
-    release();
+    saving.resolve();
     await wait("Fieldlink shutdown", link.stop());
   }
 }

@@ -13,7 +13,7 @@ export function cache(root: string) {
       if (!valid || valid(bytes)) return bytes;
       await rm(file);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
     }
     const bytes = await produce();
     if (valid && !valid(bytes)) throw Error("Invalid map data");

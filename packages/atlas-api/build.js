@@ -7,7 +7,12 @@ import { build } from "esbuild";
 import { compile } from "json-schema-to-typescript";
 import protocol from "@atlas-field-systems/protocol/protocol.json" with { type: "json" };
 import { addProtocolKeywords } from "@atlas-field-systems/protocol/ajv";
-import api from "./api.json" with { type: "json" };
+import schema from "./schema.ts";
+import { format } from "./format.ts";
+
+const json = format(schema);
+const api = JSON.parse(json);
+assert.equal(JSON.stringify(api), JSON.stringify(schema));
 
 const ajv = new Ajv({
   strict: true,
@@ -18,61 +23,21 @@ const ajv = new Ajv({
 });
 formats(ajv);
 addProtocolKeywords(ajv);
-// Let Ajv explain errors from the selected report kind, keeping Protocol's oneOf rules.
+// Keep Protocol's oneOf constraints and ask Ajv for errors from the selected branch.
 const validationSchema = structuredClone(protocol);
-Object.assign(validationSchema.$defs.AssetReport, {
-  type: "object",
-  discriminator: { propertyName: "report" },
-});
-// Flatten Report's nested AssetReport union for Ajv's report discriminator.
-const { Report, AssetReport, Location } = validationSchema.$defs;
-Object.assign(Report, {
-  type: "object",
-  oneOf: Report.oneOf.flatMap((branch) =>
-    branch.$ref === "#/$defs/AssetReport" ? AssetReport.oneOf : [branch],
-  ),
-  discriminator: { propertyName: "report" },
-});
-Object.assign(Location, { type: "object", discriminator: { propertyName: "form" } });
-Object.assign(validationSchema.$defs.Command, {
-  type: "object",
-  discriminator: { propertyName: "command" },
-});
-Object.assign(validationSchema.$defs.TaskUpdate, {
-  type: "object",
-  discriminator: { propertyName: "state" },
-});
+const { AssetReport, Report, Location, Command, TaskUpdate } = validationSchema.$defs;
+Report.oneOf = Report.oneOf.flatMap(branch => branch.$ref === "#/$defs/AssetReport" ? AssetReport.oneOf : branch);
+for (const [schema, propertyName] of [
+  [AssetReport, "report"], [Report, "report"], [Location, "form"], [Command, "command"], [TaskUpdate, "state"],
+]) Object.assign(schema, { type: "object", discriminator: { propertyName } });
 ajv.addSchema(validationSchema).addSchema(api);
 // Verify the Protocol keyword in this compiler too.
 const polygon = ajv.getSchema(protocol.$id + "#/$defs/Polygon");
-assert.ok(
-  polygon({
-    type: "Polygon",
-    coordinates: [
-      [
-        [0, 0],
-        [0, 1],
-        [1, 1],
-        [0, 0],
-      ],
-    ],
-  }),
-);
-assert.equal(
-  polygon({
-    type: "Polygon",
-    coordinates: [
-      [
-        [0, 0],
-        [0, 1],
-        [1, 1],
-        [1, 0],
-      ],
-    ],
-  }),
-  false,
-);
+const triangle = end => ({ type: "Polygon", coordinates: [[[0, 0], [0, 1], [1, 1], end]] });
+assert.ok(polygon(triangle([0, 0])));
+assert.equal(polygon(triangle([1, 0])), false);
 await mkdir("dist", { recursive: true });
+await writeFile("dist/api.json", json);
 // Derive diagnostic dispatch from the same branches used to validate requests.
 function requestChecks({ $ref }) {
   const name = $ref.split("/").at(-1);

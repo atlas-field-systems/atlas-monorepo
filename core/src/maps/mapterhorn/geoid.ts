@@ -8,22 +8,16 @@ async function grid(file: string, get: MapFetch, cached: Cache) {
     if (!response.ok) throw Error("NGA grid unavailable");
     return Buffer.from(await response.arrayBuffer());
   });
-  const image = await (
-    await fromArrayBuffer(
-      bytes.byteLength === bytes.buffer.byteLength
-        ? (bytes.buffer as ArrayBuffer)
-        : Uint8Array.from(bytes).buffer,
-    )
-  ).getImage();
+  const source = bytes.buffer instanceof ArrayBuffer && bytes.byteLength === bytes.buffer.byteLength
+    ? bytes.buffer : Uint8Array.from(bytes).buffer;
+  const image = await (await fromArrayBuffer(source)).getImage();
   const width = image.getWidth(),
     height = image.getHeight();
   return async (longitudes: number[], latitudes: number[]) => {
     const xs = longitudes.map((lon) => ((lon + 180) / 360) * width);
     const ys = latitudes.map((lat) => ((90 - lat) / 180) * (height - 1));
-    const left = Math.floor(xs[0]),
-      top = Math.floor(ys[0]);
-    const right = Math.floor(xs.at(-1)!) + 2,
-      bottom = Math.floor(ys.at(-1)!) + 2;
+    const left = Math.floor(Math.min(...xs)), top = Math.floor(Math.min(...ys));
+    const right = Math.floor(Math.max(...xs)) + 2, bottom = Math.floor(Math.max(...ys)) + 2;
     const samples = await image.readRasters({
       window: [left, top, Math.min(width, right), bottom],
       interleave: true,
@@ -33,13 +27,11 @@ async function grid(file: string, get: MapFetch, cached: Cache) {
         ? await image.readRasters({ window: [0, top, 1, bottom], interleave: true })
         : undefined;
     function sample(x: number, y: number) {
-      return x === width ? seam![y - top] : samples[(y - top) * samples.width + x - left];
+      return x === width ? seam![y - top]! : samples[(y - top) * samples.width + x - left]!;
     }
     return (column: number, row: number) => {
-      const x = xs[column],
-        y = ys[row],
-        i = Math.floor(x),
-        j = Math.floor(y);
+      const x = xs[column]!, y = ys[row]!;
+      const i = Math.floor(x), j = Math.floor(y);
       const a = sample(i, j) * (1 - x + i) + sample(i + 1, j) * (x - i);
       const b = sample(i, j + 1) * (1 - x + i) + sample(i + 1, j + 1) * (x - i);
       return a * (1 - y + j) + b * (y - j);
@@ -48,20 +40,17 @@ async function grid(file: string, get: MapFetch, cached: Cache) {
 }
 
 export function geoid(get: MapFetch, cached: Cache) {
-  async function load() {
-    return Promise.all(
-      ["us_nga_egm08_25.tif", "us_nga_egm96_15.tif"].map((file) => grid(file, get, cached)),
-    );
-  }
+  const load = () => Promise.all([
+    grid("us_nga_egm08_25.tif", get, cached), grid("us_nga_egm96_15.tif", get, cached),
+  ]);
   let grids: ReturnType<typeof load> | undefined;
   return async (longitudes: number[], latitudes: number[]) => {
-    grids ??= load().catch((error) => {
+    grids ??= load().catch(error => {
       grids = undefined;
       throw error;
     });
-    const [n08, n96] = await Promise.all(
-      (await grids).map((window) => window(longitudes, latitudes)),
-    );
+    const [egm08, egm96] = await grids;
+    const [n08, n96] = await Promise.all([egm08(longitudes, latitudes), egm96(longitudes, latitudes)]);
     return (x: number, y: number) => n08(x, y) - n96(x, y);
   };
 }

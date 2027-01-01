@@ -5,7 +5,7 @@ import { pauseOf } from "./state";
 import { useUi } from "./ui";
 import { ask } from "./work";
 
-export type Action = { text: string; pressed?: boolean; waiting?: boolean; /** The Asset says it cannot do this right now. */ off?: boolean; run(): void };
+export type Action = { text: string; pressed?: boolean; waiting?: boolean; /** The Asset says it cannot do this right now. */ off?: boolean; run: () => void };
 
 export function actionsFor(asset: Asset): Action[] {
   const { picking } = useUi.getState();
@@ -13,7 +13,7 @@ export function actionsFor(asset: Asset): Action[] {
   const actions = commands.map((command): Action => ({
     text: command === "move-to" && picking ? "Pick a point" : commandName[command],
     pressed: command === "move-to" && picking === asset.id,
-    off: !(asset.availability as string[]).includes(command),
+    off: !asset.availability.includes(command),
     run() {
       if (command === "move-to") {
         const { screen, go } = useUi.getState();

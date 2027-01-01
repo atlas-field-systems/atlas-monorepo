@@ -1,12 +1,18 @@
-import type { Diagnostic, Setting, Value, Asset, AssetId, Report as Measurement, Availability, ConfirmedQueue, Contact, Task, TaskUpdate } from "@atlas-field-systems/protocol";
+import * as z from "zod/mini";
+import { isCommand } from "@atlas-field-systems/protocol/command";
+import type {
+  Diagnostic, Setting, Value, Asset, Report as Measurement, Availability, Command, ConfirmedQueue, Contact, TaskUpdate,
+} from "@atlas-field-systems/protocol";
 
 export type Declaration = Pick<Asset, "name" | "description"> & { availableCommands: Availability };
-export type Assignment = { run: string; assetId: AssetId; lastThread: number };
-export type Work = {
-  tasks: Pick<Task, "id" | "action">[];
-  cancellations: Task["id"][];
-  requestedSettings: Asset["requestedSettings"];
-};
+export const assignment = z.object({ run: z.string(), assetId: z.string(), lastThread: z.number() });
+export const work = z.object({
+  tasks: z.array(z.object({ id: z.string(), action: z.custom<Command>(isCommand) })),
+  cancellations: z.array(z.string()),
+  requestedSettings: z.object({ pause: z.optional(z.boolean()) }),
+});
+export type Assignment = z.infer<typeof assignment>;
+export type Work = z.infer<typeof work>;
 export type Report = { reportId: string } & (
   | { measurement: Measurement }
   | { upload: { name: string; note?: string; bytes: Uint8Array } }

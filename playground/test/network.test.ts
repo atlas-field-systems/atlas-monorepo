@@ -49,6 +49,7 @@ if (!parent) {
     await sleep(350);
     assert.deepEqual(reports, ["independent"]);
     const [cut, live] = network.sample();
+    assert.ok(cut && live);
     assert.deepEqual(cut.link, link);
     assert.deepEqual(cut.up, { bytesPerSecond: 0, dropped: 1 });
     assert.deepEqual(cut.down, { bytesPerSecond: 0, dropped: 1 });
@@ -64,11 +65,12 @@ if (!parent) {
     assert.equal(reply.toString(), "restored");
     assert.equal(peer.address, local);
     const [restored] = network.sample();
+    assert.ok(restored);
     assert.equal(restored.up.dropped, 1);
     assert.equal(restored.down.dropped, 0);
     assert.ok(restored.intervalMs >= 95 && restored.down.bytesPerSecond > 0);
     assert.deepEqual(reports, ["independent"]);
-    assert.deepEqual(network.sample()[0].down, { bytesPerSecond: 0, dropped: 0 });
+    assert.deepEqual(network.sample()[0]?.down, { bytesPerSecond: 0, dropped: 0 });
 
     async function duration(rateKbps: number) {
       network.profile({ link, up: { ...clear, rateKbps }, down: clear });
@@ -112,8 +114,8 @@ if (!parent) {
     const count = 1200;
     const sent: number[] = [];
     const samples = { up: [] as number[], down: [] as number[] };
-    gateway.on("message", packet => samples.up.push(performance.now() - sent[packet.readUInt32BE()]));
-    asset.on("message", packet => samples.down.push(performance.now() - sent[packet.readUInt32BE()]));
+    gateway.on("message", packet => samples.up.push(performance.now() - sent[packet.readUInt32BE()]!));
+    asset.on("message", packet => samples.down.push(performance.now() - sent[packet.readUInt32BE()]!));
     for (let i = 0; i < count; i++) {
       const packet = Buffer.alloc(4);
       packet.writeUInt32BE(i);
@@ -127,7 +129,7 @@ if (!parent) {
     for (const direction of ["up", "down"] as const) {
       const { delayMs, jitterMs, lossPercent } = direction === "up" ? up : down;
       const times = samples[direction].sort((a, b) => a - b);
-      const q = (fraction: number) => times[Math.floor(times.length * fraction)];
+      const q = (fraction: number) => times[Math.floor(times.length * fraction)]!;
       const dropped = count - times.length;
       t.diagnostic(direction + " dropped " + dropped + "/" + count +
         ", p10/50/90 ms " + [q(.1), q(.5), q(.9)].map(Math.round).join("/"));
@@ -207,9 +209,10 @@ if (!parent) {
     for (const direction of ["up", "down"] as const) {
       const { delayMs, jitterMs } = direction === "up" ? up : down;
       const times = samples[direction].sort((a, b) => a - b);
-      t.diagnostic(direction + " TCP p10/50/90 ms " + [times[10], times[50], times[90]].map(Math.round).join("/"));
-      assert.ok(Math.abs(times[50] - delayMs) < jitterMs / 2);
-      assert.ok(times[90] - times[10] > jitterMs && times[90] - times[10] < 2.2 * jitterMs);
+      const p10 = times[10]!, p50 = times[50]!, p90 = times[90]!;
+      t.diagnostic(direction + " TCP p10/50/90 ms " + [p10, p50, p90].map(Math.round).join("/"));
+      assert.ok(Math.abs(p50 - delayMs) < jitterMs / 2);
+      assert.ok(p90 - p10 > jitterMs && p90 - p10 < 2.2 * jitterMs);
     }
   });
 

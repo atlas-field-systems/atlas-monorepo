@@ -2,10 +2,10 @@
 import type { Api } from "@atlas-field-systems/api";
 import { useEffect } from "react";
 import { create } from "zustand";
-import { desk, useEvents, type Event } from "./core";
+import { desk, useActivity, type Event } from "./core";
 import { send } from "./work";
 
-export type Device = Api["Device"];
+type Device = Api["Device"];
 type Sources = Awaited<ReturnType<typeof desk.mapInfo>>;
 export type SourceId = keyof Sources;
 type System = { devices: Device[]; service?: Api["ServiceStatus"] & { startedAt: number }; sources?: Sources; keys?: Awaited<ReturnType<typeof desk.mapProviders>> };
@@ -27,7 +27,7 @@ export function useSystemFeed(open: boolean) {
     if (!open) return;
     refresh();
     const timer = setInterval(refresh, 5000);
-    const stop = useEvents.subscribe((events, old) => { if (events.slice(old.length).some(joins)) refresh(); });
+    const stop = useActivity.subscribe(({ batch }) => { if (batch?.events.some(joins)) refresh(); });
     return () => { clearInterval(timer); stop(); };
   }, [open]);
 }

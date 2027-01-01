@@ -17,21 +17,13 @@ export function pyramid(outline: Outline, maxZoom: number) {
   return Array.from({ length: maxZoom + 1 }, (_, z) => range(outline, z));
 }
 
-// Count without enumerating the tiles. Only the current batch needs to fit in memory.
-export function plan(ranges: Range[], limit = 1) {
+// Count up front, then visit one tile at a time.
+export function plan(ranges: Range[]) {
   const count = ranges.reduce((n, r) => n + (r.right - r.left + 1) * (r.bottom - r.top + 1), 0);
-  function* batches() {
-    let batch: XYZ[] = [];
+  function* tiles(): Generator<XYZ> {
     for (const { z, top, bottom, left, right } of ranges)
       for (let x = left; x <= right; x++)
-        for (let y = top; y <= bottom; y++) {
-          batch.push([z, x, y]);
-          if (batch.length === limit) {
-            yield batch;
-            batch = [];
-          }
-        }
-    if (batch.length) yield batch;
+        for (let y = top; y <= bottom; y++) yield [z, x, y];
   }
-  return { count, batches };
+  return { count, tiles };
 }

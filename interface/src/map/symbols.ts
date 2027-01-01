@@ -1,3 +1,4 @@
+import { keys } from "../keys";
 import ms, { type DrawInstruction, type Symbol } from "milsymbol";
 import type { Asset, Sighting } from "../core";
 
@@ -12,9 +13,6 @@ const colorMode = (sidc: string) => ({
   Civilian: colors.neutral, Friend: colors.friendly, Neutral: colors.neutral, Unknown: colors.unknown, Suspect: colors.suspect,
   Hostile: colors[affiliationOf(sidc) === "suspect" ? "suspect" : "hostile"],
 });
-
-/** The six colours Core allows on a Geo feature. Quieter than the affiliation colors above. */
-export const featureColors = { red: "#dc8074", orange: "#d59260", yellow: "#d3c275", green: "#82bd94", blue: "#7b9bda", purple: "#ac92db" } as const;
 
 // Symbol set and entity from MIL-STD-2525D.
 const assetEntity: Record<Asset["description"]["type"], [string, string]> = {
@@ -37,7 +35,7 @@ export function sightingSymbol({ measurement }: Sighting) {
 }
 
 // The standard leaves these two frames empty, so they get a mark of their own.
-const marks: Record<string, DrawInstruction> = {
+const marks: Partial<Record<string, DrawInstruction>> = {
   27110100: { type: "path", d: "M100,72a10,10 0 1,1 -.01,0z M81,125c0,-38 38,-38 38,0z", fill: "#0b0d0e", stroke: false },
   15000000: { type: "text", text: "?", x: 100, y: 116, textanchor: "middle", fontsize: 46, fontweight: "bold", fontfamily: "Arial", fill: "#0b0d0e", stroke: false },
 };
@@ -46,10 +44,11 @@ ms.addSymbolPart(function (this: Symbol) {
   const mark = marks[sidc.slice(4, 6) + sidc.slice(10, 16)];
   return { pre: [], post: mark ? [this.getStyle().fill ? mark : { ...mark, fill: colors[affiliationOf(sidc)] }] : [], bbox: new ms.BBox() };
 });
-const affiliationOf = (sidc: string) => (Object.keys(identity) as Affiliation[]).find(a => identity[a] === sidc[3])!;
+const affiliations = keys(identity);
+const affiliationOf = (sidc: string) => affiliations.find(a => identity[a] === sidc[3])!;
 
 /** Every symbol the page can draw on its own. */
-export const everySymbol = (Object.keys(identity) as Affiliation[]).flatMap(affiliation => [
+export const everySymbol = affiliations.flatMap(affiliation => [
   ...Object.values(assetEntity).map(entity => ({ sidc: code(affiliation, entity), of: "asset" as const })),
   ...Object.values(sightingEntity).map(entity => ({ sidc: code(affiliation, entity), of: "sighting" as const })),
 ]);
@@ -80,7 +79,7 @@ export function draw(sidc: string, variant: Variant, size: number) {
     context.shadowColor = "#000000";
     context.shadowBlur = 2 * ratio;
     context.beginPath();
-    for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
       context.moveTo(middle + x * (reach - arm), middle + y * reach);
       context.lineTo(middle + x * reach, middle + y * reach);
       context.lineTo(middle + x * reach, middle + y * (reach - arm));
@@ -141,7 +140,7 @@ export const targetIcon = () => icon(40, c => {
     c.lineWidth = width;
     c.beginPath();
     c.arc(20, 20, 9, 0, 7);
-    for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+    for (const [x, y] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
       c.moveTo(20 + x * 5, 20 + y * 5);
       c.lineTo(20 + x * 15, 20 + y * 15);
     }

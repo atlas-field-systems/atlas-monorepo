@@ -1,4 +1,4 @@
-import { useEvents, useNow, type Sighting } from "../core";
+import { useActivity, useNow, type Sighting } from "../core";
 import { age, clock, minute, speed, stretch, ticksOf } from "../format";
 import { sightingSymbol } from "../map/symbols";
 import { useSeen } from "../seen";
@@ -26,7 +26,8 @@ export function ObservationTab({ sighting }: { sighting: Sighting }) {
 function Filter() {
   const now = useNow();
   const { layers, seen } = useUi();
-  const start = useEvents(events => events[0] && happened(events[0])) ?? now;
+  const first = useActivity(({ events }) => events.at(0));
+  const start = first ? happened(first) : now;
   const from = seen.from ?? start, to = seen.to ?? now;
   const part = (time: number) => ((time - start) / Math.max(1, now - start)) * 100 + "%";
   const { ticks } = ticksOf(start, now - (now - start) * 0.1, (now - start) / 5);

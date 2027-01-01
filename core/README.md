@@ -31,11 +31,11 @@ npm test
 npm run exercise
 ```
 
-The build uses the local Protocol and [API schema](../packages/atlas-api/api.json). The tests start separate TLS servers on ephemeral loopback ports with temporary data folders, fresh certificates trusted by their own Node processes and controlled Run clocks. The exercise writes fresh frames, trail, Run entries and diagnostics to `core/dist/exercise/`. The [original checkpoint](evidence/01/README.md) stays intact. Its measured entries included report IDs. Core now writes those IDs only to the separate `diagnostics.log` for tracing. The Run log still records the Asset, Gateway, measurement and receipt times.
+The [API definitions](../packages/atlas-api/schema.ts) use the local Protocol. The build emits the JSON Schema at `@atlas-field-systems/api/api.json` alongside the types and validators. The tests start separate TLS servers on ephemeral loopback ports with temporary data folders, fresh certificates trusted by their own Node processes and controlled Run clocks. The exercise writes fresh frames, trail, Run entries and diagnostics to `core/dist/exercise/`. The [original checkpoint](evidence/01/README.md) stays intact. Its measured entries included report IDs. Core now writes those IDs only to the separate `diagnostics.log` for tracing. The Run log still records the Asset, Gateway, measurement and receipt times.
 
 ## Inspect late reports
 
-The [report checks](test/reports.test.js) show live and historical views one millisecond apart. Compare the late WebSocket update and HTTPS state reply there with `LateReport`, `AssetState`, `ReportRequest` and `Measured` in the [API schema](../packages/atlas-api/api.json). The Position trail and current Asset updates keep their original shapes. See the [shared client](../packages/atlas-client/README.md#inspect-a-late-report) for watches and historical reads.
+The [report checks](test/reports.test.js) show live and historical views one millisecond apart. Compare the late WebSocket update and HTTPS state reply there with `LateReport`, `AssetState`, `ReportRequest` and `Measured` in the [API schema](../packages/atlas-api/schema.ts). The Position trail and current Asset updates keep their original shapes. See the [shared client](../packages/atlas-client/README.md#inspect-a-late-report) for watches and historical reads.
 
 Run the [browser consumer](test/browser/consumer.js) separately with `npm run test:browser`. On Linux it uses sandboxed headless Chrome at `/usr/bin/google-chrome-stable` (override with `CHROME_PATH`) and `certutil` from `libnss3-tools` to trust the fixture certificate in a temporary home. Node tests run without either tool.
 
@@ -64,13 +64,13 @@ If a write stopped partway through the final JSON object, Core replays the compl
 
 - Core validates retained entries, rebuilds registrations and history, and appends a new `Started` decision to the same log. Shutdown disconnects and the next start show the maintenance gap. Each start leaves all Gateways and Assets out of contact. Heartbeats are live only, so the restored Gateway contact time comes from its last logged connection.
 - Core uses the same event ordering for restored work and HTTPS history. It restores the picture without issuing requests. Reconnect with the Gateway key in normal mode or saved Gateway ID in open mode to recover the last contact verdict, queued work and outstanding cancellations. Send missing Positions with their original times. Interfaces receive fresh history tokens.
-- [API version 1](../packages/atlas-api/api.json) adds only a Run entry, `Dispatched`. It records Core as source and actor, the owner Gateway ID, Task ID and decision time immediately before the first update or snapshot that sends unfinished work to its owner. From then on Core cannot guarantee the Task stayed local, even if the write is interrupted. A dispatch does not establish Fieldlink handoff. The Gateway’s separate `HandedOff` report blocks Gateway cancellation confirmation across restarts.
+- [API version 1](../packages/atlas-api/schema.ts) adds only a Run entry, `Dispatched`. It records Core as source and actor, the owner Gateway ID, Task ID and decision time immediately before the first update or snapshot that sends unfinished work to its owner. From then on Core cannot guarantee the Task stayed local, even if the write is interrupted. A dispatch does not establish Fieldlink handoff. The Gateway’s separate `HandedOff` report blocks Gateway cancellation confirmation across restarts.
 
 ## Inspect and end a Run
 
 **Ending a Run cannot stop physical motion.** Inspect the work, request cancellation separately if needed and check for confirmed outcomes. An Admin can also end with work outstanding.
 
-- [API version 1](../packages/atlas-api/api.json) adds `InspectRunRequest` and the accepted `RunInspected` reply. Its `RunInspection` includes the Run ID, warning and all unfinished attributed Tasks, including displaced work. Each outstanding cancellation has `execution.cancelRequested` set and carries its requester and time. Only an Admin can inspect or send `EndRunRequest`. The request names the Run to end and gets the usual accepted or refused reply.
+- [API version 1](../packages/atlas-api/schema.ts) adds `InspectRunRequest` and the accepted `RunInspected` reply. Its `RunInspection` includes the Run ID, warning and all unfinished attributed Tasks, including displaced work. Each outstanding cancellation has `execution.cancelRequested` set and carries its requester and time. Only an Admin can inspect or send `EndRunRequest`. The request names the Run to end and gets the usual accepted or refused reply.
 - Local callers use `core.inspectRun()` and `await core.endRun(run)`. Only the local call supports `await core.endRun(run, { stop: true })` for maintenance. This leaves Core stopped until the next startup. Ordinary `core.close()` preserves the active Run.
 - Core writes a final `Ended` decision with the Interface session or `local` actor, time and stop choice. It moves the timestamped log and entire `uploads/` directory together under `archives/<run>/`. Archives stay local until manually deleted. The [Run checks](test/run.test.js) compare a real HTTPS upload with its archived bytes.
 - Core retires history tokens and closes live connections. By default it immediately serves a new Run on the same port with an empty picture, history and uploads. SQLite counters and setup outside the Run stay in place. The [shared client](../packages/atlas-client/README.md#inspect-and-end-a-run) supplies the prior Run on open Gateway retries and uses the key in normal Runs.
@@ -122,7 +122,7 @@ Protocol's queue and execution records cover these reports directly. The API car
 - Core rebuilds one Asset’s work from accepted requests and handoff decisions, then applies its reports in event order. The same calculation supplies historical state using only events through the selected instant. A Task first appears at creation, even if its reported outcome predates creation. A later cancellation request retains its attribution when an earlier outcome arrives.
 - The first accepted final outcome stands. A displaced Task keeps its last execution until its own outcome arrives. Only the Asset’s current `running` record pins a queue head. Before any queue report, the first start supplies the effective time. Once reports exist, the latest queue’s effective time survives changes to the displayed order.
 - The Run log retains acceptance order. `WorkHistory.decisions` sorts by original event, decision or receipt time with acceptance order breaking ties. Raw reports keep their times, reasons, orders and receipt times, including reports that leave the picture unchanged.
-- Protocol’s closed Asset and Task records have no field for stale work. [API version 1](../packages/atlas-api/api.json) uses `AssetRecord` in snapshots, updates and HTTPS state. It references Protocol Asset fields and adds optional `staleWork`. On loss of Asset or Gateway contact, `queues: true` covers both orders and `taskIds` lists all unfinished Tasks, including displaced work. Returning contact removes the marker. Registration and Run entry shapes stay unchanged.
+- Protocol’s closed Asset and Task records have no field for stale work. [API version 1](../packages/atlas-api/schema.ts) uses `AssetRecord` in snapshots, updates and HTTPS state. It references Protocol Asset fields and adds optional `staleWork`. On loss of Asset or Gateway contact, `queues: true` covers both orders and `taskIds` lists all unfinished Tasks, including displaced work. Returning contact removes the marker. Registration and Run entry shapes stay unchanged.
 
 ## Sign in and govern devices
 
@@ -130,7 +130,7 @@ For a normal Run pass `mode: "normal"` to `startCore`. The first normal start al
 
 Core listens on loopback by default. A normal Run can listen on the network with `listenOnNetwork: true`. Omitting the mode starts an open Run for local tests. Each new `Started` entry records the mode and Core refuses a different mode until Run end. Earlier logs without a mode are open. Open Interfaces retain device attribution and Run administration. Only signed-in users can change accounts. Normal Runs require each Gateway to supply its own key.
 
-[API version 1](../packages/atlas-api/api.json) adds the following [client flow](../packages/atlas-client/README.md#sign-in-to-a-normal-run).
+[API version 1](../packages/atlas-api/schema.ts) adds the following [client flow](../packages/atlas-client/README.md#sign-in-to-a-normal-run).
 
 - HTTPS and WebSocket accept the Core origin and the exact HTTPS origin configured as `localInterface`. Normal Runs also accept `https://atlasinterface.com`. Node clients can omit Origin. Authentication applies independently.
 - HTTPS `POST /login` takes `Login` and returns `SignedIn`. Use its bearer token for all history, `POST /ticket` and `POST /logout` (204). Missing or invalid authorization returns 401. Each login has its own untimed in-memory session and public device ID.
@@ -153,7 +153,7 @@ Test captures redact credentials before retaining frames.
 
 ## Review activity and service status
 
-[API 1](../packages/atlas-api/api.json) adds Interface activity and service inspection. The [client example](../packages/atlas-client/README.md#review-an-outage) shows how to retrieve a missed interval.
+[API 1](../packages/atlas-api/schema.ts) adds Interface activity and service inspection. The [client example](../packages/atlas-client/README.md#review-an-outage) shows how to retrieve a missed interval.
 
 - Each Interface snapshot and update carries `activityCount`, the number of eligible entries Core has accepted this Run. A connection, refusal or handoff can advance the count with empty record lists. Gateway frames omit the count and skip these empty updates.
 - HTTPS `GET /runs/{run}/activity` returns `Activity` with the active Run and chronological events. Optional integer counts `after` and `through` select entries after the first count up to and including the second, defaulting to zero and the current count. Core selects in acceptance order before sorting by event time. A delayed Task report belongs to the interval when it arrived and appears at its original time. Ties retain acceptance order.
@@ -163,7 +163,7 @@ Test captures redact credentials before retaining frames.
 
 ## Manage online Gateways
 
-[API 1](../packages/atlas-api/api.json) uses the [Protocol Gateway example](../protocol/examples/gateway.json) for confirmed configuration. See the [client calls](../packages/atlas-client/README.md#manage-an-online-gateway) and [TLS checks](test/management.test.js).
+[API 1](../packages/atlas-api/schema.ts) uses the [Protocol Gateway example](../protocol/examples/gateway.json) for confirmed configuration. See the [client calls](../packages/atlas-client/README.md#manage-an-online-gateway) and [TLS checks](test/management.test.js).
 
 - A Gateway sends `GatewayDetailsRequest` about itself. Core logs `GatewayDetailsReceived` and replaces health, active Fieldlink, diagnostics and both settings groups together. Core owns identity, membership and contact. Both Protocol views require health and a Fieldlink, so `GatewayRecord` permits a partial `ConnectingGateway` until that first report. Afterwards Admins receive Protocol `GatewayAdmin`. Other Interfaces and all Gateways receive Protocol `Gateway`, including diagnostic descriptions, values and optional units.
 - Only Admins can send `ManageGatewayRequest`. An edit names a reported setting in the chosen group and matches its current value type. Restart targets the Gateway or its Fieldlink. Core refuses disconnected targets and assigns a fresh UUID to each attempt. The accepted `ManagementAccepted` reply returns that ID. Only the target receives a `Management` frame with the ID and action. The caller's request ID and identity stay with Core.
@@ -174,7 +174,7 @@ Test captures redact credentials before retaining frames.
 
 ## Follow Observation threads
 
-[API version 1](../packages/atlas-api/api.json) accepts a Protocol Observation in a Gateway's `ReportRequest`. The Asset must declare observation support, belong to that Gateway and match the measurement's source. New registration returns `lastThread: 0`. The owner can send `ResumeAssetRequest` with the existing Asset ID to get the same registration reply and the highest thread number seen in this Run. This leaves support and work intact.
+[API version 1](../packages/atlas-api/schema.ts) accepts a Protocol Observation in a Gateway's `ReportRequest`. The Asset must declare observation support, belong to that Gateway and match the measurement's source. New registration returns `lastThread: 0`. The owner can send `ResumeAssetRequest` with the existing Asset ID to get the same registration reply and the highest thread number seen in this Run. This leaves support and work intact.
 
 - Each `Observed` Run entry credits the Asset and Gateway and saves the original measurement, receipt time and computed region. Replay reads that region directly. Diagnostic report IDs stay in the separate diagnostic log.
 - A `Sighting` shares just the measurement, region and receipt time. `Records.observations` carries the newest sighting by observed time for each source and thread. Sightings older than the current one travel as `LateReport` with the Asset ID. Observation traffic stays separate from the Asset's current reports and the activity feed.
@@ -194,7 +194,7 @@ Only a changed outline adds a `Refined` Run entry. Core is both source and actor
 
 ## Shared map features
 
-[API 1](../packages/atlas-api/api.json) accepts `createFeature`, `replaceFeature` and `deleteFeature` from Operators, Admins and Plugins. Each accepted reply returns `featureId`. Core allocates M IDs from a persistent counter. Replacement and deletion require a live feature in this Run.
+[API 1](../packages/atlas-api/schema.ts) accepts `createFeature`, `replaceFeature` and `deleteFeature` from Operators, Admins and Plugins. Each accepted reply returns `featureId`. Core allocates M IDs from a persistent counter. Replacement and deletion require a live feature in this Run.
 
 - Create and replace take a complete `FeatureInput`. Core checks the Protocol label, colour, geometry and optional note. The Protocol schema accepts whitespace-only text, zero-length lines and closed self-crossing rings. Core requires a nonblank label and checks line and polygon validity with JSTS.
 - The latest accepted replacement wins. Omitting a note removes it. Core supplies the [Geo Feature](../protocol/examples/geo-feature.json) ID and attribution, preserving the creator and creation time through all edits. Core credits the Plugin ID, open Interface ID or signed-in username.
@@ -205,7 +205,7 @@ See the [TLS checks](test/features.test.js) and [shared client](../packages/atla
 
 ## Files
 
-[API 1](../packages/atlas-api/api.json) shares [Object metadata](../protocol/examples/object.json) in `Records.objects` on arrival and in updates. Bytes travel separately over HTTPS. The persistent SQLite F counter supplies the storage name. The supplied filename is display text.
+[API 1](../packages/atlas-api/schema.ts) shares [Object metadata](../protocol/examples/object.json) in `Records.objects` on arrival and in updates. Bytes travel separately over HTTPS. The persistent SQLite F counter supplies the storage name. The supplied filename is display text.
 
 - The live snapshot gives each connection a private `uploadToken`. Use it as the bearer credential for file uploads, Job result replacements and provider changes. Core resolves the live session again when the body arrives. Closing the connection or ending the Run retires the token. Exercise captures redact it.
 - Send multipart form data with a JSON string in `metadata` and binary file in `content`. The `Upload` JSON carries `requestId`, `name` and optional `note`. Only a Gateway supplies `assetId`, required for one of its own registrations. Operators, Admins and Plugins upload as themselves. Core returns `UploadReply` with the matching request ID and either an accepted `objectId` or a refusal reason.
@@ -218,7 +218,7 @@ See the [TLS checks](test/files.test.js) and [shared client](../packages/atlas-c
 
 ## Plugin registration and Asset control
 
-[API 1](../packages/atlas-api/api.json) registers a Plugin during WSS identification. A normal Run uses `KeyConnect` with a Plugin key. An open Run uses `PluginConnect` with a stable local `installationId`. Core stores the installation digest and Run binding in SQLite. Neither credential appears in shared records, activity or the Run log.
+[API 1](../packages/atlas-api/schema.ts) registers a Plugin during WSS identification. A normal Run uses `KeyConnect` with a Plugin key. An open Run uses `PluginConnect` with a stable local `installationId`. Core stores the installation digest and Run binding in SQLite. Neither credential appears in shared records, activity or the Run log.
 
 - Each registration gets a persistent P number. The snapshot returns a `PluginSession` with ID and display name, plus `lastThread` at the snapshot root. A busy identity waits for its existing connection to disconnect. The same Run restores the ID and highest thread after restart. A new Run gives the client a fresh ID and returns `lastThread` zero.
 - All roles receive Protocol [Plugin](../protocol/examples/plugin.json) records in `Records.plugins`, including contact and declared `pluginJobTypes`. Service counts include connected Plugins.
@@ -230,7 +230,7 @@ See the [Plugin checks](test/plugins.test.js), [contact tests](test/loss.test.js
 
 ## Plugin Jobs
 
-[API 1](../packages/atlas-api/api.json) accepts optional `pluginJobTypes` only on Plugin identification, by key or local installation. Omission declares a background feed with no Job types. Each registration supplies the current list for new requests. The `connected` entry preserves it for restart. Existing Jobs keep their original input.
+[API 1](../packages/atlas-api/schema.ts) accepts optional `pluginJobTypes` only on Plugin identification, by key or local installation. Omission declares a background feed with no Job types. Each registration supplies the current list for new requests. The `connected` entry preserves it for restart. Existing Jobs keep their original input.
 
 - Operators, Admins and other Plugins send `startJob` with `requestId`, `pluginId`, `jobType`, `target` and `options`. Asset control is independent. Core checks registration and revocation, then validates the declared type, target and every option before allocating a persistent J ID. Defaults initialize the caller's form. Submit the complete set, including empty text and zero.
 - Area and point use Protocol GeoJSON. Core checks polygon validity. Record targets must identify a current Asset, Observation thread or undeleted geo feature. No Asset is needed for geographic analysis.

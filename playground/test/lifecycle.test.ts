@@ -13,7 +13,7 @@ import { clear, empty, twoRovers, type Action, type Frame, type Rover } from "..
 import type { MapFetch } from "../runtime/bridge.ts";
 import { open } from "../session.ts";
 
-async function field(t: TestContext, rovers = twoRovers.rovers, mapFetch?: MapFetch) {
+async function field(t: TestContext, rovers: Rover[] = twoRovers.rovers, mapFetch?: MapFetch) {
   const session = await open({ ...twoRovers, rovers }, mapFetch);
   t.after(() => session.close());
   let frame!: Frame;
@@ -26,7 +26,7 @@ async function field(t: TestContext, rovers = twoRovers.rovers, mapFetch?: MapFe
     assert.ok(receipt.applied, JSON.stringify(receipt));
   };
   const run = frame.run;
-  const local = () => frame.rovers[0];
+  const local = () => frame.rovers[0]!;
   const wait = (check: () => void) => t.waitFor(check, { timeout: 12000 });
   await wait(() => assert.equal(local().assignment?.run, run));
   async function end() {
@@ -136,7 +136,7 @@ test("a disconnected observer cannot authorize a stale Move after End Run", asyn
   await wait(() => assert.notEqual(admin.run, run));
   const receipt = await session.act("Script", run, { kind: "move", rover: mule.key, position });
   assert.equal(receipt.applied, false);
-  assert.deepEqual(current().rovers[0].position, mule.route[0]);
+  assert.deepEqual(current().rovers[0]?.position, mule.route[0]);
 });
 
 test("Auto cannot start old work while Mule waits for its next assignment", async t => {

@@ -1,28 +1,25 @@
 import { Crosshair, LocateFixed, Maximize2 } from "lucide-react";
 import { actionsFor, queueFor } from "../commands";
-import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import { desk, report, useAsset, useCurrentFix, useEvents, useNow, usePicture, useTrails, type Asset, type Task } from "../core";
+import { useEffect, useMemo, useReducer, useState, type ReactNode } from "react";
+import { desk, report, useAsset, useCurrentFix, useActivity, useNow, useLive, usePicture, useTrails, type Asset, type Task } from "../core";
 import { describe } from "../describe";
 import { age, clock, coordinates, degrees, distance, meters, place, reportAge, speed, whole } from "../format";
-import { areaOf, metres, type Point } from "../geo";
+import { areaOf, type Point } from "../geo";
 import { fixAt, type MapView } from "../map";
 import { assetSymbol, sightingSymbol } from "../map/symbols";
 import { shared } from "../moves";
 import { openReports, useReports, useSeen } from "../seen";
 import { battery, doing, pauseOf, taskName, typeName } from "../state";
 import { idOf, landingOf, sensorName, size, spotOf, timeOf as seenAt, titleOf } from "../sightings";
-import type { SourceId } from "../system";
 import { useTracks } from "../tracks";
 import { useUi, type Selected } from "../ui";
 import { ask, assetOf, timeOf } from "../work";
 import { useNames, useTaskNames } from "./activity";
 import { DrawingDetails, FeatureDetails } from "./shapes";
-import { Facts, Head, Mark, partOf } from "./list";
+import { Confirm, Facts, Head, Mark, partOf } from "./list";
 import { ObservationTab } from "./observations";
 import { Queue } from "./queue";
 import { DeviceDetails, GatewayDetails, PluginDetails, SourceDetails } from "./system";
-
-function useOnline() { return usePicture(p => p.status === "live"); }
 
 // Battery and camera readings can change in the live record or arrive separately as late reports.
 function readingAt(r: Asset["reports"][number], at: number) {
@@ -39,8 +36,8 @@ function useThen(asset: Asset) {
 
   useEffect(() => {
     if (at === undefined) return;
-    const stopEvents = useEvents.subscribe((events, old) => {
-      if (events.slice(old.length).some(e => assetOf(e) === asset.id && timeOf(e) <= at)) refresh();
+    const stopEvents = useActivity.subscribe(({ batch }) => {
+      if (batch?.events.some(e => assetOf(e) === asset.id && timeOf(e) <= at)) refresh();
     });
     const stopReports = desk.watchLateReport(asset.id, late => {
       if (!("region" in late) && readingAt(late.measurement, at)) refresh();
@@ -61,14 +58,14 @@ function useThen(asset: Asset) {
 }
 
 const heights = new Map<string, number>(); // Kept, so another screen shows the height at once.
-export function useGround(point?: { latitude: number; longitude: number }) {
+function useGround(point?: { latitude: number; longitude: number }) {
   const key = point && [point.latitude.toFixed(4), point.longitude.toFixed(4)].join();
   const [reading, setReading] = useState<{ key: string; height?: number }>();
   useEffect(() => {
     if (!key) return;
-    const [latitude, longitude] = key.split(",").map(Number);
+    const [lat, lon] = key.split(",");
     let current = true;
-    desk.heightAt({ latitude, longitude }).catch(() => undefined).then(height => {
+    void desk.heightAt({ latitude: Number(lat), longitude: Number(lon) }).catch(() => undefined).then(height => {
       if (height !== undefined) heights.set(key, height);
       if (current) setReading({ key, height });
     });
@@ -80,10 +77,8 @@ export function useGround(point?: { latitude: number; longitude: number }) {
 
 /** Land asks first, because the Asset comes down wherever it is. */
 function Land({ asset }: { asset: Asset }) {
-  const live = useOnline();
+  const live = useLive();
   const tasks = usePicture(p => p.tasks);
-  const cancel = useRef<HTMLButtonElement>(null);
-  useEffect(() => cancel.current!.focus(), []);
   const { count, replace, note } = queueFor(asset, tasks);
   const before = count > 0 && tasks.find(t => t.id === asset.wantedQueue.at(-1));
   const close = () => useUi.setState({ landing: undefined });
@@ -92,18 +87,17 @@ function Land({ asset }: { asset: Asset }) {
     void ask({ type: "command", assetId: asset.id, action: { command: "land" }, ...(doItNow && { doItNow: true as const }) });
   };
   return (
-    <div className="commands" role="alertdialog" aria-label="Land" onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); close(); } }}>
-      <p>Land {asset.name} {before ? `after ${taskName(before.action)} ${before.id}` : "right where it is"}?</p>
-      <button ref={cancel} onClick={close}>Cancel</button>
+    <Confirm label="Land" cancel={close}
+      question={<>Land {asset.name} {before ? `after ${taskName(before.action)} ${before.id}` : "right where it is"}?</>}>
       <button className="primary" disabled={!live} onClick={() => land(false)}>{before ? "Add to queue" : "Land"}</button>
       {before && <button disabled={!live} onClick={() => land(true)}>{replace}</button>}
       {note && <p className="note">{note}</p>}
-    </div>
+    </Confirm>
   );
 }
 
 export function Commands({ asset }: { asset: Asset }) {
-  const live = useOnline();
+  const live = useLive();
   useUi(u => u.picking);
   const landing = useUi(u => u.landing === asset.id);
   const actions = actionsFor(asset);
@@ -132,7 +126,7 @@ export function Readings({ asset, view, without = [] }: { asset: Asset; view: Ma
   const trail = useTrails(t => t[asset.id]);
   const fix = useCurrentFix(asset.id);
   const tasks = usePicture(p => p.tasks);
-  const gateway = usePicture(p => p.gateways.find(g => (g.assetIds as string[]).includes(asset.id)));
+  const gateway = usePicture(p => p.gateways.find(g => g.assetIds.includes(asset.id)));
   const past = at !== undefined && trail?.length ? fixAt(trail, at) : undefined;
   const ground = useGround(fix);
   const groundThen = useGround(past);
@@ -195,14 +189,16 @@ export function Readings({ asset, view, without = [] }: { asset: Asset; view: Ma
 }
 
 export function History({ asset }: { asset: Asset }) {
-  const events = useEvents();
+  const { events } = useActivity();
   const at = useUi(u => u.at);
   const taskOf = useTaskNames();
   const [picked, setPicked] = useState<number>();
   const lines = useMemo(() => events
     .filter(e => assetOf(e) === asset.id)
-    .map((event, index) => ({ index, time: timeOf(event), line: describe(event, () => "", taskOf) as { text: string; tone?: "bad" | "warn" } }))
-    .filter(({ line }) => line)
+    .flatMap((event, index) => {
+      const line = describe(event, () => "", taskOf);
+      return line ? [{ index, time: timeOf(event), line }] : [];
+    })
     .sort((a, b) => a.time - b.time).reverse().slice(0, 200), [events, asset.id, taskOf]);
   return (
     <section className="history">
@@ -276,7 +272,7 @@ function SightingDetails({ id, view }: { id: string; view: MapView }) {
     ["Speed", velocity && speed(Math.hypot(velocity.east, velocity.north))],
     ["Heading", velocity && degrees((Math.atan2(velocity.east, velocity.north) * 180) / Math.PI + 360)],
     ["Climb", velocity?.up !== undefined && speed(velocity.up)],
-    ["First seen", reports && clock(seenAt(reports[0]))],
+    ["First seen", reports && clock(seenAt(reports[0]!))],
     ["Last seen", clock(seenAt(sighting)) + ", " + age(now - seenAt(sighting)) + " ago"],
     ["Reports", reports && whole(reports.length)],
     ["Note", note !== titleOf(sighting) && note],
@@ -329,6 +325,6 @@ export function Details({ item: { type, id }, view }: { item: Selected; view: Ma
   if (type === "gateway") return <GatewayDetails id={id} />;
   if (type === "device") return <DeviceDetails id={id} />;
   if (type === "plugin") return <PluginDetails id={id} />;
-  if (type === "source") return <SourceDetails id={id as SourceId} />;
+  if (type === "source") return <SourceDetails id={id} />;
   return null;
 }

@@ -1,13 +1,15 @@
 import { useMemo } from "react";
 import { TransportError } from "@atlas-field-systems/client";
-import { desk, useEvents, usePicture, type Asset, type Event, type Task } from "./core";
+import { desk, useActivity, usePicture, type Asset, type Event, type Task } from "./core";
 import { useUi } from "./ui";
 
-export type Action = Task["action"];
-export type Job = {
-  id: string; action: Action; acceptedAt: number; handedOffAt?: number;
-  queuedAt?: number; startedAt?: number; endedAt?: number; end?: "done" | "failed" | "cancelled"; reason?: string;
+type JobTiming = {
+  id: string; action: Task["action"]; acceptedAt: number; handedOffAt?: number; queuedAt?: number; startedAt?: number;
 };
+export type Job = JobTiming & (
+  | { end?: never; endedAt?: never; reason?: never }
+  | { end: "done" | "failed" | "cancelled"; endedAt: number; reason?: string }
+);
 
 export function assetOf(event: Event): string | undefined {
   if ("assetId" in event && typeof event.assetId === "string") return event.assetId;
@@ -28,39 +30,30 @@ export function jobsOf(events: Event[], assetId: string, tasks: Task[]) {
     if (task.assetId !== assetId) continue;
     const { id, action, execution } = task;
     const acceptedAt = Date.parse("attribution" in task ? task.attribution.createdAt : task.createdAt);
-    const job: Job = { id, action, acceptedAt };
-    const { state } = execution;
-    if (state === "done" || state === "failed" || state === "cancelled") {
-      job.end = state;
-      job.endedAt = Date.parse(execution.eventTime);
-      if (execution.reason !== undefined) job.reason = execution.reason;
-    }
-    jobs.set(id, job);
+    const { state, eventTime } = execution;
+    const job = { id, action, acceptedAt };
+    jobs.set(id, state === "done" || state === "failed" || state === "cancelled"
+      ? { ...job, end: state, endedAt: Date.parse(eventTime), ...(execution.reason !== undefined && { reason: execution.reason }) }
+      : job);
+  }
+  function first(id: string, stage: "handedOffAt" | "queuedAt" | "startedAt", at: number) {
+    const job = jobs.get(id);
+    if (job) job[stage] = Math.min(job[stage] ?? at, at);
   }
   for (const event of events) {
     if (assetOf(event) !== assetId) continue;
-    if (event.type === "handedOff") {
-      // The Gateway records handoff before sending. Only Asset reports establish the next steps.
-      const job = jobs.get(event.taskId);
+    if (event.type === "handedOff") first(event.taskId, "handedOffAt", timeOf(event));
+    if (event.type === "queue") {
       const at = timeOf(event);
-      if (job) job.handedOffAt = Math.min(job.handedOffAt ?? at, at);
-    } else if (event.type === "queue") {
-      const at = timeOf(event);
-      for (const id of event.queue.taskIds) {
-        const job = jobs.get(id);
-        if (job) job.queuedAt = Math.min(job.queuedAt ?? at, at);
-      }
-    } else if (event.type === "task" && event.update.state === "running") {
-      const job = jobs.get(event.update.taskId);
-      const at = timeOf(event);
-      if (job) job.startedAt = Math.min(job.startedAt ?? at, at);
+      for (const id of event.queue.taskIds) first(id, "queuedAt", at);
     }
+    if (event.type === "task" && event.update.state === "running") first(event.update.taskId, "startedAt", timeOf(event));
   }
   return [...jobs.values()];
 }
 
 export function useJobs(assetId: string) {
-  const events = useEvents();
+  const { events } = useActivity();
   const tasks = usePicture(p => p.tasks);
   return useMemo(() => jobsOf(events, assetId, tasks), [events, assetId, tasks]);
 }
@@ -77,9 +70,8 @@ export function silences(events: Event[], assetId: string) {
   return gaps;
 }
 
-type Request = Parameters<typeof desk.request>[0];
-type Unsent = Request extends infer R ? R extends Request ? Omit<R, "requestId"> : never : never;
-export const send = (request: Unsent) => desk.request({ ...request, requestId: crypto.randomUUID() } as Request);
+type Unsent<R = Parameters<typeof desk.request>[0]> = R extends unknown ? Omit<R, "requestId"> : never;
+export const send = (request: Unsent) => desk.request({ ...request, requestId: crypto.randomUUID() });
 type Outcome = Awaited<ReturnType<typeof send>> | undefined;
 export async function submit(request: Unsent): Promise<Outcome> {
   try {
@@ -113,6 +105,6 @@ export function orderOf({ id, wantedQueue }: Asset): string[] {
   const waiting = wantedQueue.filter(isWaiting);
   const moved = [...order.ids.filter(id => waiting.includes(id)), ...waiting.filter(id => !order.ids.includes(id))];
   let next = 0;
-  return wantedQueue.map(id => isWaiting(id) ? moved[next++] : id);
+  return wantedQueue.map(id => isWaiting(id) ? moved[next++]! : id);
 }
 export const confirmedQueue = (asset: Asset): string[] => asset.staleWork?.queues ? [] : asset.queue?.taskIds ?? [];

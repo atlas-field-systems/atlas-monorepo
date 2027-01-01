@@ -886,6 +886,7 @@ test("Fieldlink handoff or Asset evidence prevents Gateway confirmation until th
   assert.equal((await desk.request(handoff)).type, "refused");
   assert.equal((await north.request(handoff)).type, "accepted");
   assert.equal(entries().at(-1).type, "handedOff");
+  assert.deepEqual((await desk.activity()).find(e => e.type === "handedOff"), entries().at(-1));
   await north.request(confirm(["T2", "T3"], 12));
   await north.request(execution("T2", "running", 13));
   for (const id of ["T1", "T2", "T3"]) {

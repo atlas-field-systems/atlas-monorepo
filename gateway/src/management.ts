@@ -73,7 +73,8 @@ export function management(
       return;
     }
     const { value, setting } = action;
-    const previous = action.target === "fieldlink" ? link.settings[setting].value : interval.value;
+    const previous = interval.value;
+    const previousField = action.target === "fieldlink" ? link.settings[setting]!.value : undefined;
     try {
       if (action.target === "fieldlink") link.edit(setting, value);
       else {
@@ -82,13 +83,13 @@ export function management(
         interval.value = value;
       }
     } catch (error) {
-      return result(managementId, { status: "failed", reason: (error as Error).message });
+      return result(managementId, { status: "failed", reason: error instanceof Error ? error.message : String(error) });
     }
     try {
       control.persist();
     } catch {
-      if (action.target === "fieldlink") link.edit(setting, previous);
-      else interval.value = previous as number;
+      if (previousField !== undefined) link.edit(setting, previousField);
+      else interval.value = previous;
       return result(managementId, { status: "failed", reason: "Could not save the setting on the Gateway." });
     }
     if (action.target === "gateway") schedule();
@@ -96,8 +97,8 @@ export function management(
   }
 
   // Core can relay requests as soon as it sees the connection.
-  let started!: () => void;
-  let serial = new Promise<void>(resolve => { started = resolve; });
+  const ready = Promise.withResolvers<void>();
+  let serial = ready.promise;
   client.watchManagement(message => {
     const { action, managementId } = message;
     if (action.type === "restart" && action.target === "gateway") {
@@ -115,7 +116,7 @@ export function management(
 
   schedule();
   return {
-    started,
+    started: ready.resolve,
     pending: () => pending,
     async online(newRun: boolean) {
       if (newRun) {

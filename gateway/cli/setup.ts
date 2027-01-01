@@ -1,3 +1,4 @@
+import * as z from "zod/mini";
 import { isProgramKey } from "@atlas-field-systems/api";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { once } from "node:events";
@@ -10,7 +11,7 @@ import { service } from "./service.js";
 import { save } from "../src/instance.js";
 import { fieldlink, links, home } from "./fieldlinks.js";
 
-export function directory(name: string, creating = false) {
+export function directory(name: string | undefined, creating = false) {
   if (!name || [".", ".."].includes(name) || name.includes("/")) throw Error("Expected a Gateway name");
   const dir = resolve(home, "gateways", name);
   if (creating && existsSync(dir)) throw Error(`Gateway ${name} is already set up.`);
@@ -29,30 +30,28 @@ export async function trusted(core: string, ca?: string) {
     await once(socket, "secureConnect");
     return true;
   } catch {
-    return socket.authorizationError ? false : undefined;
+    const result: { authorizationError?: Error | null } = socket;
+    return result.authorizationError ? false : undefined;
   } finally {
     socket.destroy();
   }
 }
 
-export type Settings = {
-  name: string;
-  core: string;
-  ca?: string;
-  key?: string;
-  fieldlink: string;
-  options: Record<string, string>;
-};
+export const settings = z.object({
+  name: z.string(), core: z.string(), ca: z.optional(z.string()), key: z.optional(z.string()),
+  fieldlink: z.string(), options: z.record(z.string(), z.string()),
+});
+export type Settings = z.infer<typeof settings>;
 
 function prompts() {
   let hidden = false;
   const output = new Writable({
-    write(chunk, _, done) {
+    write(chunk: Uint8Array, _, done) {
       if (!hidden) process.stderr.write(chunk);
       done();
     },
   });
-  const input = createInterface({ input: process.stdin, terminal: !!process.stdin.isTTY, output });
+  const input = createInterface({ input: process.stdin, terminal: process.stdin.isTTY, output });
   const lines = input[Symbol.asyncIterator]();
   async function ask(label: string, secret = false) {
     hidden = secret;
@@ -79,7 +78,7 @@ export async function readKey(file?: string, input?: ReturnType<typeof prompts>)
   }
 }
 
-export async function setup(flags: Record<string, string | boolean | undefined>) {
+export async function setup(flags: Record<string, string | boolean | undefined> & { "key-file"?: string }) {
   const input = prompts();
   const { ask } = input;
   try {
@@ -94,7 +93,7 @@ export async function setup(flags: Record<string, string | boolean | undefined>)
     }
     if (valid === undefined) throw Error("Cannot reach Core. Check the address and network.");
     if (!valid) throw Error("Untrusted Core certificate. Check the CA file.");
-    const key = flags.open ? undefined : await readKey(flags["key-file"] as string | undefined, input);
+    const key = flags.open ? undefined : await readKey(flags["key-file"], input);
     const link = String(flags.fieldlink ?? await ask("Fieldlink (" + [...links.keys()].join(", ") + ")"));
     const options: Record<string, string> = {};
     for (const option of fieldlink(link).options) {

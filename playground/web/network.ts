@@ -1,17 +1,10 @@
+import { element } from "./dom.ts";
 import { sameLink, type AtRover, type Frame, type Link, type Rover } from "../model.ts";
 
 export type Selection = { kind: "core" } | { kind: "rover"; rover: string } | Link;
 
-export function element<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", className = "") {
-  const node = document.createElement(tag);
-  node.textContent = text;
-  node.className = className;
-  return node;
-}
-
 export function assetType(rover: Rover) {
-  if (rover.type === "sensor") return "Sensor";
-  return rover.type === "quadcopter" ? "Quadcopter" : "Rover";
+  return { sensor: "Sensor", quadcopter: "Quadcopter", rover: "Rover" }[rover.type ?? "rover"];
 }
 
 export function coords(position: AtRover["position"]) {
@@ -75,8 +68,7 @@ export function network(root: HTMLElement, select: (target: Selection) => void) 
         detail.textContent = core?.contact.status === "no" ? "Lost" : core?.id ?? "";
         detail.classList.toggle("hot", core?.contact.status === "no");
       } else if (target.kind === "uplink") {
-        const assigned = frame.setup.rovers.filter(r => r.via === target.gateway)
-          .map(r => stateAt(frame, r).local?.assignment?.assetId).filter(Boolean);
+        const assigned = frame.setup.rovers.filter(r => r.via === target.gateway && stateAt(frame, r).local?.assignment);
         const gateway = frame.core.picture.gateways.find(g => g.id === frame.gatewayIds[target.gateway]);
         const lost = gateway?.contact.status === "no";
         status.textContent = lost ? "No contact" : "Gateway";
@@ -102,7 +94,7 @@ export function network(root: HTMLElement, select: (target: Selection) => void) 
     part.append(wire);
     refresh.push((frame, selection) => {
       const lost = cut(frame, link);
-      const selected = (selection.kind === "field" || selection.kind === "uplink") && sameLink(selection, link);
+      const selected = selection.kind === link.kind && sameLink(selection, link);
       const sample = frame.measurements.find(m => sameLink(m.link, link));
       wire.setAttribute("aria-pressed", String(selected));
       part.classList.toggle("lost", lost);
@@ -143,7 +135,7 @@ export function network(root: HTMLElement, select: (target: Selection) => void) 
 export function taskName(id: string, command?: string) {
   if (!command) return id;
   if (command === "takeoff") return "Take off " + id;
-  return command[0].toUpperCase() + command.slice(1).replaceAll("-", " ") + " " + id;
+  return command.charAt(0).toUpperCase() + command.slice(1).replaceAll("-", " ") + " " + id;
 }
 
 export function compare(frame: Frame, rovers: Rover[]) {

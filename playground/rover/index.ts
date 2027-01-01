@@ -1,14 +1,14 @@
+import { roverStart } from "../setup.ts";
 import { join } from "@atlas-field-systems/gateway/ip/asset";
 import type { RoverMessage, RoverInput } from "../model.ts";
-import { declaration, type RoverStart } from "./devices.ts";
+import { declaration } from "./devices.ts";
 import { createRover } from "./behavior.ts";
 
-const [file, config] = process.argv.slice(2);
-const rover: RoverStart = JSON.parse(config);
+const rover = roverStart.parse(JSON.parse(process.argv[3]!));
 const send = (message: RoverMessage) => process.send!(message);
 
 process.on("disconnect", () => process.exit());
-const link = await join(file, declaration(rover), assignment => driver.reassign(assignment));
+const link = await join(process.argv[2], declaration(rover), assignment => driver.reassign(assignment));
 
 const driver = createRover(rover, link, (state, report) => {
   if (!report) return send({ state });

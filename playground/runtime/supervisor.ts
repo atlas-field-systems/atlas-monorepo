@@ -1,3 +1,7 @@
+import assert from "node:assert/strict";
+import { Readable } from "node:stream";
+import { z } from "zod";
+import { parseSetup, type RoverStart } from "../setup.ts";
 import { execFileSync, fork, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -5,17 +9,15 @@ import { get, type IncomingMessage } from "node:http";
 import { createServer, connect, type Socket } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { Readable } from "node:stream";
 import { setDefaultCACertificates } from "node:tls";
 import { startCore } from "@atlas-field-systems/core";
 import { connect as observe } from "@atlas-field-systems/client";
 import { Network } from "../network.ts";
-import type { Desk, Gateway, Rover, RoverMessage, RoverInput, Setup } from "../model.ts";
-import type { RoverStart } from "../rover/devices.ts";
+import { forwarded, type Desk, type Gateway, type Rover, type RoverMessage, type RoverInput } from "../model.ts";
 import type { Command, Message, Request } from "./field.ts";
 
-const [home, data, origin, parentNet] = process.argv.slice(2);
-const setup: Setup = (await once(process, "message"))[0];
+const [home, data, origin, parentNet] = z.tuple([z.string(), z.string(), z.string(), z.string()]).parse(process.argv.slice(2));
+const setup = parseSetup((await once(process, "message"))[0]);
 const host = "127.0.0.1";
 const network = new Network(parentNet);
 const cli = join(import.meta.dirname, "../../gateway/dist/cli/index.js");
@@ -30,7 +32,9 @@ async function mapFetch(url: string) {
   const response = await new Promise<IncomingMessage>((resolve, reject) => {
     get({ socketPath: join(home, "maps"), path: "/" + encodeURIComponent(url) }, resolve).on("error", reject);
   });
-  return new Response(Readable.toWeb(response) as ReadableStream<Uint8Array>, {
+  const body = Readable.toWeb(response);
+  assert(body instanceof ReadableStream);
+  return new Response(body, {
     status: response.statusCode,
     headers: { "content-type": response.headers["content-type"] ?? "" },
   });
@@ -78,6 +82,10 @@ function supervise(child: ChildProcess, label: string) {
 }
 
 const trust = (key: string) => join(data, "gateway-" + key, "trust");
+const log = z.discriminatedUnion("event", [
+  z.object({ event: z.enum(["listening", "online"]), gatewayId: z.string() }),
+  forwarded.extend({ event: z.enum(["forwarded", "confirmed"]), run: z.string() }),
+]);
 async function addGateway(gateway: Gateway) {
   const relay = createServer(forward).listen(0, host);
   await once(relay, "listening");
@@ -108,12 +116,15 @@ async function addGateway(gateway: Gateway) {
   supervise(child, gateway.name);
   createInterface({ input: child.stdout }).on("line", (line) => {
     if (!line.startsWith("{")) return;
-    const { event, gatewayId, run, assetId, reportId, receivedAt, forwardedAt, reason } = JSON.parse(line);
-    if (event === "listening" || event === "online") {
-      send({ gateway: gateway.key, gatewayId });
-    } else if (event === "forwarded" || event === "confirmed") {
-      send({ run, trace: { source: "gateway", gateway: gateway.key, assetId, reportId, receivedAt, forwardedAt } });
-    } else if (reason) console.error(gateway.name, reason);
+    const entry: unknown = JSON.parse(line);
+    const { data } = log.safeParse(entry);
+    if (!data) {
+      if (entry && typeof entry === "object" && "reason" in entry && entry.reason) console.error(gateway.name, entry.reason);
+    } else if ("gatewayId" in data) send({ gateway: gateway.key, gatewayId: data.gatewayId });
+    else {
+      const { event, run, ...report } = data;
+      send({ run, trace: { source: "gateway", gateway: gateway.key, ...report } });
+    }
   });
 }
 

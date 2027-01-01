@@ -1,7 +1,7 @@
 // The System page's side of the sidebar. The Run, the offline area and recent changes, then one connected thing at a time.
 import { Monitor, Mountain, Plug, RadioTower, Route } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { desk, useEvents, useNow, usePicture, type Asset, type Event, type Gateway } from "../core";
+import { useEffect, useMemo, useState } from "react";
+import { desk, useActivity, useNow, useLive, usePicture, type Asset, type Event, type Gateway } from "../core";
 import { describe } from "../describe";
 import { age, clock, distance } from "../format";
 import { metres } from "../geo";
@@ -11,17 +11,16 @@ import { taskName } from "../state";
 import { changesTo, concerns, isChange, sourceName, supplies, useSystem, type SourceId } from "../system";
 import { idOf } from "../sightings";
 import { useUi } from "../ui";
-import { ask, send, timeOf } from "../work";
+import { ask, timeOf } from "../work";
 import { useNames, useTaskNames } from "./activity";
-import { Facts, Head } from "./list";
+import { Confirm, Facts, Head } from "./list";
 import { ObservationTab } from "./observations";
 
-const useLive = () => usePicture(p => p.status === "live");
 export const marks = { gateway: <RadioTower />, device: <Monitor />, plugin: <Plug />, tiles: <Route />, terrain: <Mountain /> };
 
 /** What happened, newest first. */
 function Log({ about }: { about: (event: Event) => boolean }) {
-  const events = useEvents();
+  const { events } = useActivity();
   const names = useNames(), taskOf = useTaskNames();
   const lines = useMemo(() => events.filter(about).map(event => ({ time: timeOf(event), line: describe(event, names, taskOf) }))
     .filter(({ line }) => line).sort((a, b) => a.time - b.time).reverse().slice(0, 200), [events, names, taskOf, about]);
@@ -37,15 +36,11 @@ const useLog = (id: string) => useMemo(() => (event: Event) => concerns(event, i
 /** Asks before something that cannot be taken back, in the place of the button that was pressed. */
 function Sure({ question, note, act, cancel }: { question: string; note?: string; act: [string, () => void]; cancel: () => void }) {
   const live = useLive();
-  const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => button.current!.focus(), []);
   return (
-    <div className="commands" role="alertdialog" aria-label={question} onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); cancel(); } }}>
-      <p>{question}</p>
-      <button ref={button} onClick={cancel}>Cancel</button>
+    <Confirm label={question} question={question} cancel={cancel}>
       <button className="primary" disabled={!live} onClick={() => { cancel(); act[1](); }}>{act[0]}</button>
       {note && <p className="note">{note}</p>}
-    </div>
+    </Confirm>
   );
 }
 
@@ -144,7 +139,7 @@ type Setting = Managed["settings"][string];
 /** One setting the Gateway described itself. It shows the value the Gateway confirmed until another is typed. */
 function SettingRow({ gateway, target, name, setting }: { gateway: Gateway; target: "gateway" | "fieldlink"; name: string; setting: Setting }) {
   const live = useLive() && gateway.contact.status === "yes";
-  const events = useEvents();
+  const { events } = useActivity();
   const [text, setText] = useState<string>();
   const { last, unused } = useMemo(() => {
     const changes = changesTo(events, gateway.id);
@@ -187,7 +182,7 @@ function AssetRow({ asset }: { asset: Asset }) {
 export function GatewayDetails({ id }: { id: string }) {
   const gateway = usePicture(p => p.gateways.find(g => g.id === id));
   const assets = usePicture(p => p.assets);
-  const events = useEvents();
+  const { events } = useActivity();
   const now = useNow();
   const live = useLive();
   const about = useLog(id);
@@ -196,9 +191,9 @@ export function GatewayDetails({ id }: { id: string }) {
   if (!gateway) return null;
   const link = "fieldlink" in gateway ? gateway.fieldlink : undefined;
   const lost = gateway.contact.status !== "yes";
-  const own = assets.filter(a => (gateway.assetIds as string[]).includes(a.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const own = assets.filter(a => gateway.assetIds.includes(a.id)).sort((a, b) => a.name.localeCompare(b.name));
   const reached = own.filter(a => a.contact.status === "yes").length;
-  const managed = "settings" in gateway ? gateway as Managed : undefined;
+  const managed = "settings" in gateway ? gateway : undefined;
   const settings = managed ? ([["gateway", managed.settings], ["fieldlink", managed.fieldlink.settings]] as const).flatMap(([target, all]) => Object.entries(all).map(([name, setting]) => ({ target, name, setting }))) : [];
   const restart = (target: "gateway" | "fieldlink") => void ask({ type: "manageGateway", gatewayId: gateway.id, action: { type: "restart", target } });
   return (
@@ -230,7 +225,7 @@ export function GatewayDetails({ id }: { id: string }) {
 const roleName = { observer: "Observer", operator: "Operator", admin: "Admin" } as const;
 export function DeviceDetails({ id }: { id: string }) {
   const device = useSystem(s => s.devices.find(d => d.id === id));
-  const events = useEvents();
+  const { events } = useActivity();
   const live = useLive();
   const about = useLog(id);
   if (!device) return null;

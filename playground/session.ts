@@ -73,7 +73,7 @@ function world(setup: Setup, interfaceUrl: string) {
     else if ("state" in message) {
       const { assignment, key } = message.state;
       const index = frame.rovers.findIndex((r) => r.key === key);
-      const previous = frame.rovers[index];
+      const previous = frame.rovers[index]!;
       const local = { ...message.state, enabled: previous.enabled };
       if (assignment?.run !== frame.run) {
         frame.rovers[index] = resetWork(local);
@@ -92,54 +92,52 @@ function world(setup: Setup, interfaceUrl: string) {
 }
 
 export async function open(setup: Setup, mapFetch: MapFetch = fetch) {
+  const initialSetup = parseSetup(setup);
   const front = await bridge(mapFetch);
   const listeners = new Set<(frame: Frame) => void>();
-  let active: ReturnType<typeof world> & { field: Field };
+  let active = world(initialSetup, front.origin);
+  let field: Field;
   let stopped: Error | undefined;
   let scheduled: NodeJS.Immediate | undefined;
   function publish() {
     if (scheduled) return;
     scheduled = setImmediate(() => {
       scheduled = undefined;
-      if (active) for (const listener of listeners) listener(active.frame);
+      for (const listener of listeners) listener(active.frame);
     });
   }
-  async function replace(next: Setup) {
-    const pending = world(next, front.origin);
-    const field = await launch(
-      front.home,
-      front.origin,
-      next,
-      (message) => {
-        pending.update(message);
-        if (active?.frame === pending.frame) publish();
-      },
-      (error) => {
-        if (active?.frame === pending.frame) {
-          stopped = error;
-          active.frame.core.status = "closed";
-          publish();
-          console.error(error.message);
-        }
-      },
-    );
-    const previous = active;
-    active = { ...pending, field };
-    stopped = undefined;
+  async function start(next: typeof active) {
+    const field = await launch(front.home, front.origin, next.frame.setup, message => {
+      next.update(message);
+      if (active === next) publish();
+    }, error => {
+      if (active !== next) return;
+      stopped = error;
+      active.frame.core.status = "closed";
+      publish();
+      console.error(error.message);
+    });
     front.use(field.data);
-    if (previous) await previous.field.close();
+    return field;
   }
   try {
-    await replace(parseSetup(setup));
+    field = await start(active);
   } catch (error) {
     front.close();
     throw error;
   }
 
   async function apply(id: number, action: Action) {
-    const { frame, field } = active;
+    const { frame } = active;
     const next = editedSetup(frame.setup, action);
-    if (action.kind === "load") return replace(next);
+    if (action.kind === "load") {
+      const pending = world(next, front.origin);
+      const previous = field;
+      field = await start(pending);
+      active = pending;
+      stopped = undefined;
+      return previous.close();
+    }
     if (stopped) throw stopped;
     if ("link" in action) {
       const { link } = action;
@@ -205,7 +203,7 @@ export async function open(setup: Setup, mapFetch: MapFetch = fetch) {
     async close() {
       await serial;
       listeners.clear();
-      await active.field.close();
+      await field.close();
       front.close();
     },
   };

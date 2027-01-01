@@ -1,7 +1,9 @@
 // The live picture. Everything here comes from Core through the shared client.
+import { shallow } from "zustand/shallow";
 import type { Status } from "@atlas-field-systems/client";
-import type { Api } from "@atlas-field-systems/api";
+import type { Api, Plugin } from "@atlas-field-systems/api";
 import { create } from "zustand";
+import { subscribeWithSelector } from "zustand/middleware";
 import { metres, type Point } from "./geo";
 import { join } from "./join";
 import { idOf, landingOf } from "./sightings";
@@ -12,13 +14,12 @@ export type Task = Api["TaskRecord"];
 export type Gateway = Api["GatewayRecord"];
 export type Sighting = Api["Sighting"];
 export type Feature = Extract<Api["FeatureRecord"], { attribution: unknown; geometry: unknown }>;
-export type Plugin = NonNullable<ReturnType<typeof desk.picture>["plugins"]>[number];
 export type Event = Api["ActivityEvent"];
 
 export const desk = await join();
 
-type Picture = {
-  run: string; status: Status; staleSince?: number;
+type Picture = ({ status: "live"; staleSince?: never } | { status: Exclude<Status, "live">; staleSince: number }) & {
+  run: string;
   assets: Asset[]; tasks: Task[]; gateways: Gateway[]; plugins: Plugin[]; controls: Api["PluginControl"][]; sightings: Sighting[]; features: Feature[];
   /** The ground whose map data Core keeps for work without internet. */
   area?: Api["OperatingArea"];
@@ -35,19 +36,31 @@ function steady(next: Sighting, shown?: Sighting) {
   }
   return shown;
 }
-function read(shown: Sighting[] = []): Picture {
+function stable<T>(next: T[], previous?: T[]) {
+  return previous && shallow(previous, next) ? previous : next;
+}
+function read(previous?: Picture): Picture {
   const { assets, tasks = [], gateways, plugins = [], pluginControls: controls = [], observations = [], features = [], area } = desk.picture();
   // The client keeps each unchanged record, even though picture() returns a new array.
-  let sightings = shown;
-  if (!observed || !same(observed, observations)) {
+  let sightings = previous?.sightings ?? [];
+  if (!shallow(observations, observed)) {
     observed = observations;
-    const previous = new Map(shown.map(s => [idOf(s), s]));
-    sightings = observations.map(next => steady(next, previous.get(idOf(next))))
+    const shown = new Map(sightings.map(s => [idOf(s), s]));
+    sightings = observations.map(next => steady(next, shown.get(idOf(next))))
       .sort((a, b) => byNumber.compare(idOf(a), idOf(b)));
   }
-  return { run: desk.run, status: desk.status(), area, assets, tasks, gateways, plugins, controls, sightings, features: features.filter((f): f is Feature => "geometry" in f && "attribution" in f) };
+  const active = features.filter((f): f is Feature => "geometry" in f && "attribution" in f);
+  const status = desk.status();
+  return {
+    run: desk.run, area,
+    ...(status === "live" ? { status } : { status, staleSince: previous?.staleSince ?? Date.now() }),
+    assets: stable(assets, previous?.assets), tasks: stable(tasks, previous?.tasks), gateways: stable(gateways, previous?.gateways),
+    plugins: stable(plugins, previous?.plugins), controls: stable(controls, previous?.controls),
+    sightings: stable(sightings, previous?.sightings), features: stable(active, previous?.features),
+  };
 }
-export const usePicture = create<Picture>(() => read());
+export const usePicture = create<Picture>()(subscribeWithSelector(() => read()));
+export const useLive = () => usePicture(p => p.status === "live");
 export const useAsset = (id?: string) => usePicture(p => p.assets.find(a => a.id === id));
 
 type Sample = Point & { time: number; altitude?: number; heading?: number };
@@ -57,12 +70,11 @@ type Motion = { last: Sample; previous?: Sample };
 export const useTrails = create<Record<string, Fix[]>>(() => ({}));
 /** The last two fixes of every Asset, for current speed and smooth movement. */
 export const useMotion = create<Record<string, Motion>>(() => ({}));
-/** The Run's activity feed, oldest first. */
-export const useEvents = create<Event[]>(() => []);
 
-type Position = Extract<Asset["reports"][number], { report: "position" }>;
-export function report<K extends Asset["reports"][number]["report"]>(asset: Asset, kind: K) {
-  return asset.reports.find(r => r.report === kind) as Extract<Asset["reports"][number], { report: K }> | undefined;
+type Report = Asset["reports"][number];
+type Position = Extract<Report, { report: "position" }>;
+export function report<K extends Report["report"]>(asset: Asset, kind: K) {
+  return asset.reports.find((r): r is Extract<Report, { report: K }> => r.report === kind);
 }
 function sample({ measuredAt, position, heading }: Position): Sample {
   return { ...position, time: Date.parse(measuredAt), heading };
@@ -85,100 +97,92 @@ export function useCurrentFix(id?: string) {
 }
 // Speed over about three seconds, so one uneven report does not spike the graph.
 const speedWindow = 2500;
-function trailFix(position: Position, trail: Fix[], at = trail.length) {
+function trailFix(last: Sample, trail: Fix[], at = trail.length) {
   let from = at - 1;
-  const last = sample(position);
-  while (from > 0 && last.time - trail[from].time < speedWindow) from--;
+  while (from > 0 && last.time - trail[from]!.time < speedWindow) from--;
   return { ...last, speed: speedSince(last, trail[from]) };
 }
 
-/** Open trails. Every Position known of each by measurement time, however it arrived. */
-type OpenTrail = { known: Map<number, Position>; arriving?: Set<number>; failed: boolean; stop(): void };
+/** Core returns the complete trail. Buffer only the corrections that can race that read. */
+type OpenTrail = { stop: () => void } & (
+  | { state: "loading"; arriving: Map<number, Sample> }
+  | { state: "ready" | "failed" }
+);
 const opened = new Map<string, OpenTrail>();
 export function openTrail(id: string) {
   const open = opened.get(id);
   if (open) {
-    const prefetch = useUi.getState().selected?.id !== id;
-    if (open.failed && prefetch) void load(id);
+    if (open.state === "failed" && useUi.getState().selected?.id !== id) void load(id, open.stop);
     return;
   }
   const stop = desk.watchLateReport(id, late => {
-    if ("assetId" in late && late.measurement.report === "position") extend(id, late.measurement);
+    if ("assetId" in late && late.measurement.report === "position") extend(id, sample(late.measurement));
   });
-  opened.set(id, { known: new Map(), failed: false, stop });
-  void load(id);
+  void load(id, stop);
 }
-useUi.subscribe(({ selected }, old) => {
-  if (selected !== old.selected && selected?.type === "asset" && opened.get(selected.id)?.failed) void load(selected.id);
+useUi.subscribe(ui => ui.selected, selected => {
+  if (selected?.type !== "asset") return;
+  const open = opened.get(selected.id);
+  if (open?.state === "failed") void load(selected.id, open.stop);
 });
-/** Adds Core's copy to what arrived while it was on its way. */
-async function load(id: string) {
-  const open = opened.get(id)!;
-  const { known } = open;
-  const arriving = new Set<number>();
-  open.arriving = arriving;
-  open.failed = false;
+async function load(id: string, stop: () => void) {
+  const arriving = new Map<number, Sample>();
+  const open: OpenTrail = { state: "loading", arriving, stop };
+  opened.set(id, open);
   const history = await desk.trail(id).catch(() => undefined);
-  const currentRead = opened.get(id)?.arriving === arriving;
-  if (!currentRead) return;
-  open.arriving = undefined;
-  if (!history) {
-    open.failed = true;
-    return;
-  }
+  if (opened.get(id) !== open) return;
+  opened.set(id, { state: history ? "ready" : "failed", stop });
+  if (!history) return;
+  const samples = new Map<number, Sample>();
   for (const { measurement } of history.points) {
-    const time = Date.parse(measurement.measuredAt);
-    if (!arriving.has(time)) known.set(time, measurement);
+    const fix = sample(measurement);
+    samples.set(fix.time, fix);
   }
+  for (const [time, fix] of arriving) samples.set(time, fix);
   const trail: Fix[] = [];
-  for (const [, position] of [...known].sort(([a], [b]) => a - b)) trail.push(trailFix(position, trail));
+  for (const fix of [...samples.values()].sort((a, b) => a.time - b.time)) trail.push(trailFix(fix, trail));
   useTrails.setState({ [id]: trail });
 }
 /** Puts one more Position where its time belongs. */
-function extend(id: string, position: Position) {
+function extend(id: string, fix: Sample) {
+  const { time } = fix;
   const open = opened.get(id);
-  if (!open) return;
-  const { known } = open;
-  const time = Date.parse(position.measuredAt);
-  open.arriving?.add(time);
-  known.set(time, position);
+  if (open?.state === "loading") open.arriving.set(time, fix);
   const trail = useTrails.getState()[id];
-  if (!trail) return; // Still loading. It joins the others then.
+  if (!trail) return;
   const at = trail.findLastIndex(f => f.time < time) + 1;
-  const next = trail.toSpliced(at, trail[at]?.time === time ? 1 : 0, trailFix(position, trail, at));
+  const next = trail.toSpliced(at, trail[at]?.time === time ? 1 : 0, trailFix(fix, trail, at));
   // Once the following fix is old enough to start the window, the insertion no longer matters.
-  for (let i = at + 1; i < next.length && next[i].time - next[at + 1].time < speedWindow; i++) {
-    next[i] = trailFix(known.get(next[i].time)!, next, i);
+  for (let i = at + 1; i < next.length; i++) {
+    const sample = next[i]!;
+    if (sample.time - next[at + 1]!.time >= speedWindow) break;
+    next[i] = trailFix(sample, next, i);
   }
   useTrails.setState({ [id]: next });
 }
 
-function same<T>(a: T[], b: T[]) {
-  return a === b || a.length === b.length && a.every((value, i) => value === b[i]);
-}
 type Gap = NonNullable<typeof desk.outage> & { before: Picture };
-/** The last outage Core has told all about. What the page showed before it, and exactly what happened meanwhile. */
-export const useOutage = create<{ last?: Gap & { events: Event[] } }>(() => ({}));
+export type Outage = Gap & { type: "outage"; events: Event[] };
+type Batch = Outage | { type: "live"; events: Event[] };
+/** Publish the whole feed and the batch that extended it together. A new Run starts without a batch. */
+export const useActivity = create<{ events: Event[]; batch?: Batch }>(() => ({ events: [] }));
 let gaps: Gap[] = [];
 let loading = false;
-let loaded = 0;
 /** Reads the activity feed up to what Core has announced. An outage is read by itself, so its events stay apart. */
 async function syncEvents() {
   if (loading) return;
   loading = true;
   try {
     for (;;) {
-      const { run, activityCount = 0 } = desk, gap = gaps[0];
-      const through = !gap ? activityCount : loaded < gap.after ? gap.after : gap.through;
-      if (desk.status() !== "live" || through === loaded && !gap) return;
-      const events = await desk.activity({ run, after: loaded, through });
+      const { run, activityCount = 0 } = desk, gap = gaps.at(0);
+      const previous = useActivity.getState().events, after = previous.length;
+      const through = !gap ? activityCount : after < gap.after ? gap.after : gap.through;
+      if (desk.status() !== "live" || through === after && !gap) return;
+      const events = await desk.activity({ run, after, through });
       if (run !== desk.run) continue;
-      loaded = through;
-      if (gap && through === gap.through) {
-        gaps.shift();
-        useOutage.setState({ last: { ...gap, events } });
-      }
-      useEvents.setState(all => [...all, ...events], true);
+      const batch: Batch = gap && through === gap.through ? { type: "outage", ...gap, events } : { type: "live", events };
+      if (batch.type === "outage") gaps.shift();
+      useActivity.setState({ events: previous.concat(events), batch });
     }
   } finally {
     loading = false;
@@ -190,42 +194,34 @@ function track(assets: Asset[]) {
     const position = report(asset, "position");
     if (!position) continue;
     const motion = useMotion.getState()[asset.id];
-    const last = motion?.last;
-    const time = Date.parse(position.measuredAt);
-    if (last && time < last.time) continue;
-    const correction = last?.time === time;
-    if (correction && last.latitude === position.position.latitude && last.longitude === position.position.longitude
-      && last.altitude === position.position.altitude && last.heading === position.heading) continue;
-    const previous = correction ? motion.previous : last;
-    useMotion.setState({ [asset.id]: { last: sample(position), previous } });
-    extend(asset.id, position);
+    const last = sample(position);
+    if (motion && (last.time < motion.last.time || shallow(last, motion.last))) continue;
+    const previous = motion?.last.time === last.time ? motion.previous : motion?.last;
+    useMotion.setState({ [asset.id]: { last, previous } });
+    extend(asset.id, last);
   }
 }
 track(usePicture.getState().assets);
 
 function sync() {
   const old = usePicture.getState();
-  const next = read(old.sightings);
+  const next = read(old);
   if (next.run !== old.run) {
     useUi.getState().select(); // What was selected, and the times picked, belong to the last Run.
     useUi.setState(({ notices }) => ({ seen: {}, left: undefined, missed: undefined, notices: notices.filter(n => !n.missed) }));
-    loaded = 0;
     gaps = [];
     opened.forEach(trail => trail.stop());
     opened.clear();
-    useEvents.setState([], true);
+    useActivity.setState({ events: [] }, true);
     useTrails.setState({}, true);
     useMotion.setState({}, true);
   }
   if (old.status !== "live" && next.status === "live") {
-    for (const id of opened.keys()) void load(id);
+    for (const [id, open] of opened) void load(id, open.stop);
     if (desk.outage) gaps.push({ ...desk.outage, before: old });
   }
-  for (const key of ["assets", "tasks", "gateways", "plugins", "controls", "sightings", "features"] as const)
-    if (same<unknown>(old[key], next[key])) (next[key] as unknown[]) = old[key];
-  next.staleSince = next.status === "live" ? undefined : old.staleSince ?? Date.now();
   if (next.assets !== old.assets) track(next.assets);
-  if ((Object.keys(next) as (keyof Picture)[]).some(key => next[key] !== old[key])) usePicture.setState(next);
+  if (!shallow(old, next)) usePicture.setState(next, true);
   syncEvents().catch(() => {}); // The next update asks again.
 }
 desk.watchPicture(sync);

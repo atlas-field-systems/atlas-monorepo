@@ -1,7 +1,7 @@
 // A camera knows its bearing and how far up or down it points, each with its own margin. Together they make a four-sided
 // beam through the air. Core works out the ground it lands on, and the thing is somewhere in there.
 import type { Sighting } from "../core";
-import { offset, type Point } from "../geo";
+import { lngLat, offset, segments, type Point } from "../geo";
 import { landingOf } from "../sightings";
 import type { Corner, Piece } from "./solids";
 import { sampler } from "./tiles";
@@ -15,9 +15,9 @@ export function beamPieces(sighting: Sighting, color: string, strong: boolean): 
   const landing = landingOf(sighting);
   let top: Corner[], bottom: Corner[];
   if (landing) {
-    const ground = [...landing.far, ...landing.near].map(({ latitude, longitude }): [number, number] => [longitude, latitude]);
+    const ground = [...landing.far, ...landing.near].map(lngLat);
     if (ground.some(([lng, lat]) => sampler.sample(lng, lat) === null)) {
-      void sampler.prepare!(ground, new AbortController().signal);
+      void sampler.prepare(ground);
       return [];
     }
     // A little past the surface, so the beam never stops short of the ground the map draws.
@@ -36,8 +36,8 @@ export function beamPieces(sighting: Sighting, color: string, strong: boolean): 
   }
   const bold = strong ? 1.6 : 1;
   // The top and bottom are a little brighter than the sides, which makes the four corners readable.
-  const fan = (line: Corner[], opacity: number) => line.slice(1).map((here, i): Piece => ({ color, opacity: opacity * bold, corners: [lens, line[i], here] }));
-  const ends = [top[0], top.at(-1)!, bottom.at(-1)!, bottom[0]];
+  const fan = (line: Corner[], opacity: number) => segments(line).map(([a, b]): Piece => ({ color, opacity: opacity * bold, corners: [lens, a, b] }));
+  const ends = [top[0]!, top.at(-1)!, bottom.at(-1)!, bottom[0]!] as const;
   return [
     ...fan(top, 0.09), ...fan(bottom, 0.09), ...fan([ends[1], ends[2]], 0.05), ...fan([ends[3], ends[0]], 0.05),
     ...ends.map((end): Piece => ({ color, opacity: 0.55 * bold, corners: [lens, end] })),

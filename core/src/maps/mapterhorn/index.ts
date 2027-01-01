@@ -1,3 +1,5 @@
+import * as z from "zod/mini";
+import type { Api } from "@atlas-field-systems/api";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { heights } from "./heights.js";
@@ -11,7 +13,7 @@ export const terrain = {
   provider: "mapterhorn",
   maxZoom: 18,
   credits: [{ name: "© Mapterhorn", url: "https://mapterhorn.com/attribution" }],
-} as const;
+} satisfies Api["MapInfo"]["terrain"];
 
 function elevationSource(get: MapFetch, cached: Cache) {
   const correction = geoid(get, cached);
@@ -48,34 +50,18 @@ function elevationSource(get: MapFetch, cached: Cache) {
   };
 }
 
-type Archive = {
-  min_lon: number;
-  max_lon: number;
-  min_lat: number;
-  max_lat: number;
-  max_zoom: number;
-};
-function validIndex(bytes: Buffer) {
-  try {
-    const { items } = JSON.parse(bytes.toString());
-    return (
-      Array.isArray(items) &&
-      items.every(
-        (a: Archive) =>
-          Number.isFinite(a.min_lon) &&
-          Number.isFinite(a.max_lon) &&
-          Number.isFinite(a.min_lat) &&
-          Number.isFinite(a.max_lat) &&
-          Number.isInteger(a.max_zoom),
-      )
-    );
-  } catch {
-    return false;
-  }
+const indexFile = z.object({
+  items: z.array(z.object({
+    min_lon: z.number(), max_lon: z.number(), min_lat: z.number(), max_lat: z.number(), max_zoom: z.int(),
+  })),
+});
+
+function readIndex(bytes: Buffer) {
+  return indexFile.parse(JSON.parse(bytes.toString())).items;
 }
 
 function detail(get: MapFetch, cached: Cache) {
-  let archives: Archive[] | undefined;
+  let archives: z.infer<typeof indexFile>["items"] | undefined;
   async function index() {
     if (!archives) {
       const bytes = await cached(
@@ -85,9 +71,16 @@ function detail(get: MapFetch, cached: Cache) {
           if (!response.ok) throw Error("Detail index unavailable");
           return Buffer.from(await response.arrayBuffer());
         },
-        validIndex,
+        bytes => {
+          try {
+            readIndex(bytes);
+            return true;
+          } catch {
+            return false;
+          }
+        },
       );
-      archives = JSON.parse(bytes.toString()).items as Archive[];
+      archives = readIndex(bytes);
     }
     return archives;
   }
@@ -127,12 +120,10 @@ function detail(get: MapFetch, cached: Cache) {
 // within each strip so shared tiles contribute to progress just once.
 function disjoint(ranges: ReturnType<typeof range>[]) {
   const result: typeof ranges = [];
-  for (const z of new Set(ranges.map((r) => r.z))) {
-    const group = ranges.filter((r) => r.z === z);
+  for (const group of Map.groupBy(ranges, r => r.z).values()) {
     const edges = [...new Set(group.flatMap((r) => [r.left, r.right + 1]))].sort((a, b) => a - b);
     for (let i = 1; i < edges.length; i++) {
-      const left = edges[i - 1],
-        right = edges[i] - 1;
+      const left = edges[i - 1]!, right = edges[i]! - 1;
       const spans = group
         .filter((r) => r.left <= left && r.right >= right)
         .sort((a, b) => a.top - b.top);
@@ -158,10 +149,9 @@ export function mapterhorn(get: MapFetch, cached: Cache, root: string) {
   const stored = (z: number, x: number, y: number) => readFile(join(root, path(z, x, y)));
   const load = (z: number, x: number, y: number) => cached(path(z, x, y), () => elevation(z, x, y));
   return {
-    info: terrain,
     plan: terrainPlan,
     heightAt: heights(at, load, stored),
-    async tile(z: number, x: number, y: number) {
+    tile: async (z: number, x: number, y: number) => {
       const bytes = await load(z, x, y);
       return bytes.length ? bytes : undefined;
     },

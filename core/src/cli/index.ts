@@ -1,16 +1,8 @@
 #!/usr/bin/env node
+import * as z from "zod/mini";
 import { boot } from "./boot.js";
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  configureCore,
-  setupOptions,
-  setup,
-  launch,
-  recover,
-  local,
-  betweenRuns,
-  replaceCore,
-} from "./setup.js";
+import { configureCore, settings, setupOptions, setup, launch, recover, local, betweenRuns, replaceCore } from "./setup.js";
 import { machineCertificate } from "./certificates.js";
 import { createInterface } from "node:readline";
 import { isRunInspection, isProgramKey } from "@atlas-field-systems/api";
@@ -19,8 +11,9 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { configure, docker, inspect, type Installation } from "./plugins.js";
-import { coreApi, start, stop, running, containerName, type Core } from "./containers.js";
+import { configure, docker, inspect, installation, type Installation } from "./plugins.js";
+import { configuration } from "../config.js";
+import { coreApi, start, stop, running, containerName } from "./containers.js";
 
 const home = resolve(process.env.ATLAS_HOME ?? join(homedir(), ".atlas"));
 const file = join(home, "plugins.json");
@@ -32,8 +25,6 @@ function argumentsForCommand() {
     allowPositionals: true,
     options: {
       ...setupOptions,
-      "clear-address": { type: "boolean" },
-      "clear-interfaces": { type: "boolean" },
       stop: { type: "boolean" },
       json: { type: "boolean" },
       "key-file": { type: "string" },
@@ -48,25 +39,23 @@ function credential(path?: string) {
 }
 
 function summary({ key, ...plugin }: Installation) {
-  const version = existsSync(configFile) ? coreApi(core().container) : undefined;
+  const config = existsSync(configFile) ? core() : undefined;
+  const version = config && coreApi(config.container);
   const warning =
     version !== undefined && plugin.api !== version
       ? `${plugin.settings.name} API ${plugin.api}, Core API ${version} - update ${plugin.api > version ? "Core" : "Plugin"}`
-      : !key && existsSync(configFile) && core().mode === "normal"
+      : !key && config?.mode === "normal"
         ? plugin.settings.name + " needs a Plugin API key"
         : undefined;
   return { ...plugin, running: running(containerName(plugin)), warning };
 }
 
-function core(): Core {
-  return JSON.parse(readFileSync(configFile, "utf8"));
+function core() {
+  return configuration.parse(JSON.parse(readFileSync(configFile, "utf8")));
 }
 
 async function command() {
-  const {
-    positionals: [group, action, target],
-    values,
-  } = argumentsForCommand();
+  const { positionals: [group, action, target], values } = argumentsForCommand();
   if (group === "install-docker") {
     const os = readFileSync("/etc/os-release", "utf8").match(/^ID="?([a-z]+)/m)?.[1];
     if (os !== "debian" && os !== "ubuntu") throw Error("Expected Debian or Ubuntu");
@@ -84,20 +73,8 @@ async function command() {
   }
   if (group === "boot") return boot(home, action);
   if (group === "configure") {
-    const settings = [
-      "port",
-      "data",
-      "tls",
-      "address",
-      "interface",
-      "clear-address",
-      "clear-interfaces",
-    ];
-    if (
-      action ||
-      Object.keys(values).some((key) => key !== "json" && !settings.includes(key)) ||
-      !settings.some((key) => key in values)
-    )
+    const flags = Object.keys(values).filter(name => name !== "json");
+    if (action || !flags.length || !flags.every(name => Object.hasOwn(settings, name)))
       throw Error("Expected Core settings only");
     return configureCore(configFile, core(), values);
   }
@@ -119,7 +96,7 @@ async function command() {
       docker(["kill", "--signal=HUP", config.container]);
     return { cert, key, message: cert + "\n" + key };
   }
-  const plugins: Installation[] = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
+  const plugins = existsSync(file) ? z.array(installation).parse(JSON.parse(readFileSync(file, "utf8"))) : [];
   if (group === "update" || group === "mode") {
     const config = core();
     betweenRuns(config);
@@ -138,18 +115,17 @@ async function command() {
   if (group === "inspect-run" || group === "end-run") {
     const config = core();
     if (!running(config.container)) throw Error("Start Core first");
-    const inspection = JSON.parse(await local(config, { type: "inspectRun" }));
+    const inspection: unknown = JSON.parse(await local(config, { type: "inspectRun" }));
     if (!isRunInspection(inspection)) throw Error("Invalid Run inspection");
+    const jobs = inspection.unfinishedJobs ?? [];
     const status = (work: { execution: { state: string; cancelRequested: boolean } }) =>
       work.execution.state + (work.execution.cancelRequested ? ", cancellation requested" : "");
     const message = [
       "Run " + inspection.run,
       "Unfinished Tasks: " + inspection.unfinished.length,
       ...inspection.unfinished.map((t) => [t.id, t.assetId, t.action.command, status(t)].join(" ")),
-      "Unfinished Plugin Jobs: " + (inspection.unfinishedJobs?.length ?? 0),
-      ...(inspection.unfinishedJobs ?? []).map((j) =>
-        [j.id, j.pluginId, j.type, status(j)].join(" "),
-      ),
+      "Unfinished Plugin Jobs: " + jobs.length,
+      ...jobs.map(j => [j.id, j.pluginId, j.type, status(j)].join(" ")),
       inspection.warning,
     ].join("\n");
     if (group === "inspect-run") return { ...inspection, message };
@@ -190,17 +166,10 @@ async function command() {
     }
     const logs = recent(config.container);
     const diagnostics = path && existsSync(path) ? redact(readFileSync(path, "utf8")) : "";
-    const enabled = plugins
-      .filter((p) => p.enabled)
-      .map((p) => {
-        const name = containerName(p);
-        const output = running(name) ? recent(name) : "";
-        return {
-          id: p.id,
-          name: p.settings.name,
-          logs: output,
-        };
-      });
+    const enabled = plugins.filter(p => p.enabled).map(p => {
+      const name = containerName(p);
+      return { id: p.id, name: p.settings.name, logs: running(name) ? recent(name) : "" };
+    });
     return {
       logs,
       diagnostics,
@@ -273,16 +242,9 @@ try {
   else {
     if ("plugins" in result) console.log(result.running ? "Core running" : "Core stopped");
     for (const p of Array.isArray(result) ? result : (result.plugins ?? [result]))
-      console.log(
-        p.id,
-        p.settings.name,
+      console.log(p.id, p.settings.name,
         "removed" in p && p.removed ? "removed" : p.enabled ? "enabled" : "disabled",
-        p.running ? "running" : "stopped",
-        p.image,
-        "API",
-        p.api,
-        p.warning ?? "",
-      );
+        p.running ? "running" : "stopped", p.image, "API", p.api, p.warning ?? "");
   }
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);

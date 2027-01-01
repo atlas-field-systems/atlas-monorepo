@@ -1,5 +1,7 @@
+import type { parseArgs } from "node:util";
 import { activeRun } from "../active.js";
 import { request } from "node:http";
+import { text } from "node:stream/consumers";
 import { randomBytes, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { cpSync, renameSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -11,22 +13,29 @@ import { setTimeout as delay } from "node:timers/promises";
 import { isLogin } from "@atlas-field-systems/api";
 import { access } from "../access.js";
 import { createAuthority, machineCertificate } from "./certificates.js";
-import { apiLabel, docker } from "./plugins.js";
-import { running, type Core } from "./containers.js";
+import { inspectImage, docker } from "./plugins.js";
+import { running } from "./containers.js";
+import type { Core, LocalRequest } from "../config.js";
 
-export const setupOptions = {
-  image: { type: "string" },
+export const settings = {
   data: { type: "string" },
   port: { type: "string" },
   tls: { type: "string" },
   address: { type: "string" },
   interface: { type: "string", multiple: true },
+  "clear-address": { type: "boolean" },
+  "clear-interfaces": { type: "boolean" },
+} as const;
+export const setupOptions = {
+  ...settings,
+  image: { type: "string" },
   open: { type: "boolean" },
   username: { type: "string" },
   "password-file": { type: "string" },
 } as const;
+type Options = ReturnType<typeof parseArgs<{ options: typeof setupOptions }>>["values"];
 
-export function credentials(username: string, file?: string) {
+function credentials(username: string, file?: string) {
   const supplied = file && readFileSync(file, "utf8").replace(/\r?\n$/, "");
   const password = supplied || randomBytes(24).toString("base64url");
   const login = { username: username.toLowerCase(), password };
@@ -34,12 +43,7 @@ export function credentials(username: string, file?: string) {
   return { login, output: { username: login.username, password: supplied ? undefined : password } };
 }
 
-function networkSettings(options: {
-  port?: string;
-  address?: string;
-  interface?: string[];
-  open?: boolean;
-}) {
+function networkSettings(options: Options) {
   const port = Number(options.port ?? 8443);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error("Invalid port");
   const address = options.address;
@@ -53,20 +57,7 @@ function networkSettings(options: {
   return { port, address, interfaces };
 }
 
-export function setup(
-  home: string,
-  options: {
-    data?: string;
-    tls?: string;
-    port?: string;
-    address?: string;
-    open?: boolean;
-    image?: string;
-    interface?: string[];
-    username?: string;
-    "password-file"?: string;
-  },
-) {
+export function setup(home: string, options: Options) {
   const file = join(home, "core.json");
   const data = resolve(options.data ?? join(home, "data"));
   const tls = resolve(options.tls ?? join(home, "tls"));
@@ -75,7 +66,7 @@ export function setup(
   const { port, address, interfaces } = networkSettings(options);
   const { login, output } = credentials(options.username ?? "admin", options["password-file"]);
   const image = options.image ?? "ghcr.io/atlas-field-systems/atlas-core";
-  const { api, imageId } = coreImage(image);
+  const { api, imageId } = inspectImage(image);
   const container = "atlas-core-" + randomUUID();
   const network = container + "-net";
   const mode: Core["mode"] = options.open ? "open" : "normal";
@@ -108,11 +99,6 @@ export function setup(
       output.username +
       (output.password ? "\nPassword: " + output.password : ""),
   };
-}
-
-function coreImage(image: string) {
-  const info = JSON.parse(docker(["image", "inspect", "-f", "{{json .}}", "--", image]));
-  return { api: apiLabel(info.Config.Labels?.["org.atlas.api"]), imageId: info.Id as string };
 }
 
 function createContainer(config: Core, image: string) {
@@ -149,19 +135,7 @@ export function betweenRuns(config: Core, container = config.container) {
     throw Error("End the active Run with atlas-core end-run --stop before maintenance");
 }
 
-export function configureCore(
-  file: string,
-  config: Core,
-  options: {
-    port?: string;
-    data?: string;
-    tls?: string;
-    address?: string;
-    interface?: string[];
-    "clear-address"?: boolean;
-    "clear-interfaces"?: boolean;
-  },
-) {
+export function configureCore(file: string, config: Core, options: Pick<Options, keyof typeof settings>) {
   if (!config.data || !config.tls) throw Error("Expected CLI setup");
   const stopped = (name: string) => {
     if (running(name)) throw Error("Stop Core before configuring settings");
@@ -176,10 +150,7 @@ export function configureCore(
   const data = resolve(options.data ?? config.data);
   const tls = resolve(options.tls ?? config.tls);
   const next = { ...config, ...network, data, tls };
-  const copies = [
-    [config.data, data],
-    [config.tls, tls],
-  ].filter(([from, to]) => from !== to);
+  const copies = ([[config.data, data], [config.tls, tls]] as const).filter(([from, to]) => from !== to);
   for (const [, to] of copies) {
     if (existsSync(to)) throw Error("Destination already exists: " + to);
     if (
@@ -216,7 +187,7 @@ function recreate(
   prepare?: () => void,
 ) {
   const { container, network, mode } = next;
-  const { api, imageId } = coreImage(image);
+  const { api, imageId } = inspectImage(image);
   const previous = container + "-previous";
   const addNetwork = config.mode === "open" && mode === "normal";
   // A start may have finished during the pull. Reserve the name before the final check.
@@ -302,12 +273,11 @@ export async function recover(config: Core, add: boolean, username: string, file
   };
 }
 
-export function local(config: Core, change: object) {
+export function local(config: Core, change: LocalRequest) {
   const socketPath = join(config.data!, "admin.sock");
   return new Promise<string>((resolve, reject) => {
     const req = request({ socketPath, method: "POST" }, async (res) => {
-      let result = "";
-      for await (const chunk of res) result += chunk;
+      const result = await text(res);
       if (res.statusCode === 200) resolve(result);
       else reject(Error(result));
     });

@@ -109,7 +109,7 @@ export class Network {
     const counters = new Map<string, Counters>();
     const stats = /^class htb (\S+) .*\n\s*Sent (\d+) bytes .* \(dropped (\d+),/gm;
     for (const [, id, bytes, drops] of tc("-s class show dev lo").matchAll(stats))
-      counters.set(id, { bytes: Number(bytes), drops: Number(drops) });
+      counters.set(id!, { bytes: Number(bytes), drops: Number(drops) });
     const now = performance.now();
     return this.#links.map((connection) => {
       const intervalMs = Math.round(now - connection.sampledAt);

@@ -1,62 +1,36 @@
-import type { Position, TaskId, TaskUpdate, Execution, Contact } from "@atlas-field-systems/protocol";
-import type { Assignment, Work } from "@atlas-field-systems/gateway/sdk";
+import { z } from "zod";
+import { isRecords } from "@atlas-field-systems/api";
+import { isTaskUpdate, type Position, type TaskUpdate } from "@atlas-field-systems/protocol";
+import { assignment, work, type Assignment } from "@atlas-field-systems/gateway/sdk";
 import type { connect } from "@atlas-field-systems/client";
+import { action, link, position, setup, type Action, type Setup } from "./setup.ts";
 
-export type Key = string;
-export type Link = { kind: "field"; rover: Key } | { kind: "uplink"; gateway: Key };
-export type Mode = "auto" | "manual";
-export type Rover = {
-  key: Key;
-  name: string;
-  via: Key;
-  type?: "rover" | "quadcopter" | "sensor";
-  route: [Position, ...Position[]];
-  mode: Mode;
-  staged: boolean;
-};
-export type Gateway = { key: Key; name: string };
-export type Setup = { gateways: Gateway[]; rovers: Rover[]; profiles: Profile[]; people: string[] };
-export type Target = { rover: Key; task: TaskId };
-export type RoverAction =
-  | { kind: "battery"; rover: Key; percentage: number }
-  | { kind: "tilt"; rover: Key; elevation: number }
-  | { kind: "observe"; rover: Key; sensor: "camera" | "radar"; confidence: number }
-  | { kind: "mode"; rover: Key; mode: Mode }
-  | { kind: "move"; rover: Key; position: Position }
-  | { kind: "confirm"; rover: Key; order: TaskId[] }
-  | ({ kind: "start" | "finish" } & Target)
-  | ({ kind: "fail"; reason: string } & Target);
-export type Action =
-  | RoverAction
-  | { kind: "join" | "leave"; name: string }
-  | { kind: "patrol"; connected: boolean }
-  | { kind: "recall"; rover: Key }
-  | { kind: "profile"; profile: Profile }
-  | { kind: "load"; setup: Setup }
-  | { kind: "addGateway"; gateway: Gateway }
-  | { kind: "addRover"; rover: Rover }
-  | { kind: "connect" | "disconnect"; rover: Key }
-  | { kind: "cut" | "restore"; link: Link };
-
-export type Receipt = { id: number; actor: string; at: string } & (
-  { applied: true } | { applied: false; reason: string }
-);
-
+export { sameLink, type Action, type Link, type Setup } from "./setup.ts";
+export type Rover = Setup["rovers"][number];
+export type Gateway = Setup["gateways"][number];
+export type Profile = Setup["profiles"][number];
+export type Conditions = Profile["up"];
+export type RoverAction = Exclude<Extract<Action, { rover: string }>, { kind: "connect" | "disconnect" | "recall" }>;
 export type Desk = Awaited<ReturnType<typeof connect>>;
-export type AtRover = {
-  key: Key;
-  position: Position;
-  enabled: boolean;
-  airborne?: boolean;
-  battery?: number;
-  elevation?: number;
-  radarThread?: number;
-  queue: TaskId[];
-  latest: TaskUpdate[];
-} & (
-  | { assignment: Assignment; received?: Work; awaitingReassignment?: false }
-  | { assignment?: undefined; received?: never; awaitingReassignment?: boolean }
-);
+
+const stamp = { id: z.number(), actor: z.string(), at: z.string() };
+export const receipt = z.discriminatedUnion("applied", [
+  z.object({ ...stamp, applied: z.literal(true) }),
+  z.object({ ...stamp, applied: z.literal(false), reason: z.string() }),
+]);
+export type Receipt = z.infer<typeof receipt>;
+
+const update = z.custom<TaskUpdate>(isTaskUpdate);
+const readings = {
+  key: z.string(), position, enabled: z.boolean(), airborne: z.boolean().optional(),
+  battery: z.number().optional(), elevation: z.number().optional(), radarThread: z.number().optional(),
+  queue: z.array(z.string()), latest: z.array(update),
+};
+const atRover = z.union([
+  z.object({ ...readings, assignment, received: z.optional(work), awaitingReassignment: z.literal(false).optional() }),
+  z.object({ ...readings, assignment: z.undefined().optional(), received: z.never().optional(), awaitingReassignment: z.boolean().optional() }),
+]);
+export type AtRover = z.infer<typeof atRover>;
 
 /** The rover keeps its physical state and readings across registrations. Work belongs to one assignment. */
 export function resetWork(rover: AtRover, assignment?: Assignment): AtRover {
@@ -71,58 +45,46 @@ export function resetWork(rover: AtRover, assignment?: Assignment): AtRover {
   };
 }
 
-export type Picture = Pick<ReturnType<Desk["picture"]>, "assets" | "gateways" | "tasks" | "observations">;
-export type GatewayReceipt = {
-  source: "gateway";
-  gateway: Key;
-  assetId: Assignment["assetId"];
-  reportId: string;
-  receivedAt: string;
-  forwardedAt: string;
-};
-export type Snapshot = {
-  run: string;
-  interfaceUrl: string;
-  gatewayIds: Record<Key, string>;
-  measurements: Measurement[];
-  handoffs: { link: Link; receipt: GatewayReceipt }[];
-  setup: Setup;
-  rovers: AtRover[];
-  cuts: Link[];
-  patrol?: { id: string; allowed: boolean };
-  core: { status: ReturnType<Desk["status"]>; picture: Picture };
-};
-export type TraceItem =
-  | { source: "control"; action: Action; receipt: Receipt }
-  | { source: "rover"; key: Key; reportId: string; update?: TaskUpdate; position?: Position }
-  | GatewayReceipt
-  | { source: "core"; task: TaskId; state: Execution["state"] }
-  | { source: "core"; key: Key; contact: Contact["status"] };
-export type Entry = { seq: number; run: string; at: string; item: TraceItem };
-export type Frame = Snapshot & { cursor: number; recent: Entry[] };
+type Picture = Pick<ReturnType<Desk["picture"]>, "assets" | "gateways" | "tasks" | "observations">;
+const traffic = z.object({ bytesPerSecond: z.number(), dropped: z.number() });
+const measurement = z.object({ link, up: traffic, down: traffic, intervalMs: z.number() });
+export type Measurement = z.infer<typeof measurement>;
+export const forwarded = z.object({
+  assetId: z.string(), reportId: z.string(), receivedAt: z.string(), forwardedAt: z.string(),
+});
+const gatewayReceipt = forwarded.extend({ source: z.literal("gateway"), gateway: z.string() });
+export type GatewayReceipt = z.infer<typeof gatewayReceipt>;
+const item = z.union([
+  z.object({ source: z.literal("control"), action, receipt }),
+  z.object({ source: z.literal("rover"), key: z.string(), reportId: z.string(), update: update.optional(), position: position.optional() }),
+  gatewayReceipt,
+  z.object({ source: z.literal("core"), task: z.string(), state: z.enum(["pending", "queued", "running", "done", "cancelled", "failed"]) }),
+  z.object({ source: z.literal("core"), key: z.string(), contact: z.enum(["yes", "no", "unknown"]) }),
+]);
+export type TraceItem = z.infer<typeof item>;
+export const frame = z.object({
+  run: z.string(), interfaceUrl: z.string(), setup, cursor: z.number(),
+  gatewayIds: z.record(z.string(), z.string()), rovers: z.array(atRover), cuts: z.array(link),
+  measurements: z.array(measurement), handoffs: z.array(z.object({ link, receipt: gatewayReceipt })),
+  patrol: z.object({ id: z.string(), allowed: z.boolean() }).optional(),
+  core: z.object({ status: z.enum(["live", "stale", "closed"]), picture: z.custom<Picture>(isRecords) }),
+  recent: z.array(z.object({ seq: z.number(), run: z.string(), at: z.string(), item })),
+});
+export type Frame = z.infer<typeof frame>;
 export interface Playground {
   watch(): AsyncIterable<Frame>;
   act(run: string, action: Action): Promise<Receipt>;
 }
 
-export type Conditions = { delayMs: number; jitterMs: number; lossPercent: number; rateKbps: number };
-export type Profile = { link: Link; up: Conditions; down: Conditions };
-export type Traffic = { bytesPerSecond: number; dropped: number };
-export type Measurement = { link: Link; up: Traffic; down: Traffic; intervalMs: number };
 export type RoverEvent = { state: AtRover; report?: Extract<TraceItem, { source: "rover" }> };
 export type Reply = { id: number; error?: string };
 export type RoverRequest = { id: number; action: RoverAction };
 export type RoverInput = RoverRequest | { run: string } | { point: Position; height: number };
 export type RoverMessage = RoverEvent | Reply;
 
-export function sameLink(a: Link, b: Link) {
-  return a.kind === "field"
-    ? b.kind === "field" && a.rover === b.rover
-    : b.kind === "uplink" && a.gateway === b.gateway;
-}
 export const clear: Conditions = { delayMs: 0, jitterMs: 0, lossPercent: 0, rateKbps: 0 };
 export const empty: Setup = { gateways: [], rovers: [], profiles: [], people: [] };
-export const twoRovers: Setup = {
+export const twoRovers: Setup & { gateways: [Gateway]; rovers: [Rover, Rover] } = {
   ...empty,
   gateways: [{ key: "north", name: "North" }],
   rovers: [

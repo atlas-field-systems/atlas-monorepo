@@ -1,11 +1,12 @@
+import { keys } from "./keys";
 import { useEffect, useRef, useState } from "react";
 import { actionsFor } from "./commands";
-import { currentFix, useAsset, useMotion, usePicture, useTrails } from "./core";
+import { currentFix, useAsset, useMotion, useLive, usePicture, useTrails } from "./core";
 import { begin } from "./drawings";
 import type { MapView } from "./map";
 import { assetSymbol, symbolUrl } from "./map/symbols";
 import { doing, typeName } from "./state";
-import { layerNames, menuOn, panelNames, screenName, useUi, type Layer, type Panel } from "./ui";
+import { layerNames, menuOn, panelNames, screenName, useUi } from "./ui";
 
 type Entry = { text: string; note?: string; image?: string; /** More words that find it. */ also?: string; run(): void };
 
@@ -14,7 +15,7 @@ export function Palette({ view }: { view: MapView }) {
   const motion = useMotion();
   const trails = useTrails();
   const layers = useUi(u => u.layers);
-  const live = usePicture(p => p.status === "live");
+  const live = useLive();
   const selected = useAsset(useUi(u => u.selected?.type === "asset" ? u.selected.id : undefined));
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
@@ -34,18 +35,18 @@ export function Palette({ view }: { view: MapView }) {
     },
   })));
   if (selected && (screen === "map" || screen === "system")) entries.push({ text: "Full screen", note: selected.name, run: () => go("asset", { type: "asset", id: selected.id }) });
-  for (const [to, name] of Object.entries(screenName) as [keyof typeof screenName, string][])
-    if (to !== screen) entries.push({ text: "Go to " + name, run: () => go(to) });
+  for (const to of keys(screenName))
+    if (to !== screen) entries.push({ text: "Go to " + screenName[to], run: () => go(to) });
   entries.push({ text: "Show all Assets", run: () => view.showAll() });
   entries.push({ text: "Measure distance", run: () => begin("measure") }, { text: "Draw a point", run: () => begin("Point") }, { text: "Draw a line", run: () => begin("LineString") }, { text: "Draw an area", run: () => begin("Polygon") });
-  for (const [panel, name] of Object.entries(panelNames) as [Panel, string][])
-    entries.push({ text: "Open " + name, run: () => go("map", undefined, () => { if (menuOn(useUi.getState()) !== panel) toggle(panel); }) });
-  for (const layer of Object.keys(layerNames) as Layer[])
+  for (const panel of keys(panelNames))
+    entries.push({ text: "Open " + panelNames[panel], run: () => go("map", undefined, () => { if (menuOn(useUi.getState()) !== panel) toggle(panel); }) });
+  for (const layer of keys(layerNames))
     entries.push({ text: (layers[layer] ? "Hide " : "Show ") + layerNames[layer].toLowerCase(), run: () => useUi.setState({ layers: { ...layers, [layer]: !layers[layer] } }) });
   const found = /^\s*(-?\d{1,2}(?:\.\d+)?)[\s,]+(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(query);
   const words = query.trim().toLowerCase();
-  const results = found
-    ? [{ text: `Go to ${found[1]}, ${found[2]}`, run: () => view.goTo({ latitude: Number(found[1]), longitude: Number(found[2]) }, 900, Math.max(12, view.map.getZoom())) }] as Entry[]
+  const results: Entry[] = found
+    ? [{ text: `Go to ${found[1]}, ${found[2]}`, run: () => view.goTo({ latitude: Number(found[1]), longitude: Number(found[2]) }, 900, Math.max(12, view.map.getZoom())) }]
     : entries.filter(e => [e.text, e.note, e.also].join(" ").toLowerCase().includes(words)).slice(0, 12);
   const pick = (entry?: Entry) => { if (entry) { close(); entry.run(); } };
 

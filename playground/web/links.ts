@@ -1,5 +1,6 @@
+import { button, element, get, select, submit } from "./dom.ts";
 import { clear, sameLink, type Action, type Conditions, type Frame, type Link, type Profile } from "../model.ts";
-import { cut, element, time } from "./network.ts";
+import { cut, time } from "./network.ts";
 
 const slow: Conditions = { delayMs: 100, jitterMs: 25, lossPercent: 0, rateKbps: 1000 };
 const fields = [
@@ -15,11 +16,20 @@ function presetName(profile: Profile) {
   return both(clear) ? "Clear" : both(slow) ? "Slow" : "Custom";
 }
 
-export function linkEditor(act: (action: Action) => Promise<boolean>) {
-  const form = document.querySelector<HTMLFormElement>("#profile")!;
-  const preset = form.querySelector<HTMLSelectElement>("#preset")!;
-  const advanced = form.querySelector<HTMLDetailsElement>("#advanced")!;
-  const conditions = form.querySelector("#conditions")!;
+type Act = (action: Action) => Promise<boolean>;
+
+export function cutButton(id: "quick" | "cut", frame: Frame, link: Link, act: Act) {
+  const lost = cut(frame, link), toggle = button(id);
+  toggle.textContent = lost ? "Restore" : "Cut";
+  toggle.className = lost ? "primary" : "danger";
+  toggle.onclick = () => act({ kind: lost ? "restore" : "cut", link });
+  return lost;
+}
+
+export function linkEditor(act: Act) {
+  const preset = select("#preset");
+  const advanced = get<HTMLDetailsElement>("#advanced");
+  const conditions = get("#conditions");
   const inputs: { direction: "up" | "down"; key: keyof Conditions; input: HTMLInputElement }[] = [];
   const dirty = new Set<HTMLInputElement | HTMLSelectElement>();
   let link: Link;
@@ -56,8 +66,7 @@ export function linkEditor(act: (action: Action) => Promise<boolean>) {
     }
   };
 
-  form.onsubmit = async event => {
-    event.preventDefault();
+  submit("profile", async () => {
     const profile = { link, up: { ...clear }, down: { ...clear } };
     for (const { direction, key, input } of inputs) profile[direction][key] = input.valueAsNumber;
     const submitted = Array.from(dirty, control => ({ control, value: control.value }));
@@ -65,7 +74,7 @@ export function linkEditor(act: (action: Action) => Promise<boolean>) {
     for (const { control, value } of submitted) {
       if (control.value === value) dirty.delete(control);
     }
-  };
+  });
 
   return (frame: Frame, target: Link, up: string, down: string) => {
     const profile = frame.setup.profiles.find(p => sameLink(p.link, target)) ?? { link: target, up: clear, down: clear };
@@ -80,22 +89,18 @@ export function linkEditor(act: (action: Action) => Promise<boolean>) {
     for (const { direction, key, input } of inputs) {
       if (!dirty.has(input)) input.value = String(profile[direction][key]);
     }
-    const lost = cut(frame, link);
-    const toggle = document.querySelector<HTMLButtonElement>("#cut")!;
-    toggle.textContent = lost ? "Restore" : "Cut";
-    toggle.className = lost ? "primary" : "danger";
-    toggle.onclick = () => act({ kind: lost ? "restore" : "cut", link });
-    document.querySelector("#configured")!.textContent = presetLabel + (lost ? " · Cut" : "");
-    document.querySelector("#up")!.textContent = "↑ " + up;
-    document.querySelector("#down")!.textContent = "↓ " + down;
+    const lost = cutButton("cut", frame, link, act);
+    get("#configured").textContent = presetLabel + (lost ? " · Cut" : "");
+    get("#up").textContent = "↑ " + up;
+    get("#down").textContent = "↓ " + down;
     const last = frame.handoffs.find(entry => sameLink(entry.link, target))?.receipt;
-    const handoff = document.querySelector("#handoff")!;
+    const handoff = get("#handoff");
     handoff.textContent = last
       ? "Gateway received " + time(last.receivedAt) + " · Forwarded " + time(last.forwardedAt) + " UTC"
       : "";
     const sample = frame.measurements.find(m => sameLink(m.link, link));
-    document.querySelector("#interval")!.textContent = "Measured" + (sample ? " · Last " + sample.intervalMs / 1000 + " s" : "");
-    const traffic = document.querySelector("#traffic")!;
+    get("#interval").textContent = "Measured" + (sample ? " · Last " + sample.intervalMs / 1000 + " s" : "");
+    const traffic = get("#traffic");
     traffic.replaceChildren();
     if (!sample) {
       traffic.append(element("span", "Waiting for sample"));

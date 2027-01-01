@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { open, rename, writeFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
-import { fingerprint } from "./trust.js";
+import { credential, fingerprint } from "./trust.js";
 
 export async function createRoverFile(flags: { trust?: string; id?: string; out?: string; json?: boolean }) {
   const output = flags.json ? process.stderr : process.stdout;
@@ -22,7 +22,7 @@ export async function createRoverFile(flags: { trust?: string; id?: string; out?
     await registry.chmod(0o600);
     await writeFile(file, record, { flag: "wx", mode: 0o600 });
     const entries = (await registry.readFile("utf8")).split("\n").filter(Boolean);
-    const others = entries.filter(line => JSON.parse(line).localId !== localId);
+    const others = entries.filter(line => credential(line).localId !== localId);
     if (others.length === entries.length) {
       await registry.appendFile(record);
     } else {

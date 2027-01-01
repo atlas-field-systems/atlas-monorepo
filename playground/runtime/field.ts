@@ -1,16 +1,15 @@
 import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { mkdtempSync, readlinkSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { Action, Measurement, Reply, RoverEvent, Setup, Snapshot, TraceItem } from "../model.ts";
+import type { Action, Measurement, Reply, RoverEvent, Setup, Frame, TraceItem } from "../model.ts";
 
 export type Command = Exclude<Action, { kind: "load" }>;
 export type Request = { run: string; id: number; action: Command };
 export type Update =
   | RoverEvent
   | { people: string[] }
-  | { patrol: Snapshot["patrol"] | null }
-  | { core: Snapshot["core"]; run: string }
+  | { patrol: Frame["patrol"] | null }
+  | { core: Frame["core"]; run: string }
   | { measurements: Measurement[] }
   | { gateway: string; gatewayId: string }
   | { run: string; trace: TraceItem };
@@ -55,7 +54,18 @@ export async function launch(
   const ready = Promise.withResolvers<void>();
   let pending: PromiseWithResolvers<void> | undefined;
   let stopping = false;
-  const closed = once(guest, "exit");
+  const closed = Promise.withResolvers<number | NodeJS.Signals | null>();
+  function failed(error: Error) {
+    if (stopping) return;
+    ready.reject(error);
+    pending?.reject(error);
+    fail(error);
+  }
+  guest.once("error", failed);
+  guest.once("close", (code, signal) => {
+    closed.resolve(signal ?? code);
+    failed(Error("Field stopped (" + (signal ?? code) + "). Check the Playground terminal."));
+  });
   guest.on("message", (message: Message) => {
     if (stopping) return;
     if ("ready" in message) ready.resolve();
@@ -65,21 +75,14 @@ export async function launch(
       pending = undefined;
     } else update(message);
   });
-  closed.then(([code, signal]) => {
-    if (stopping) return;
-    const error = Error("Field stopped (" + (signal ?? code) + "). Check the Playground terminal.");
-    ready.reject(error);
-    pending?.reject(error);
-    fail(error);
-  });
   async function close() {
     stopping = true;
     // Keep the pipe open until the supervisor has stopped publishing measurements.
     const requested = guest.connected;
     if (requested) guest.send("stop");
-    const [code, signal] = await closed;
+    const status = await closed.promise;
     rmSync(data, { recursive: true, force: true });
-    if (requested && code !== 0) throw Error("Field shutdown failed (" + (signal ?? code) + ")");
+    if (requested && status !== 0) throw Error("Field shutdown failed (" + status + ")");
   }
   guest.send(setup);
   try {

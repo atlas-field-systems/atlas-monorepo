@@ -1,7 +1,10 @@
 // Drawings and measurements made on this device. Core knows nothing of a drawing until someone shares it.
+import { keys } from "./keys";
+import { isGeometry } from "@atlas-field-systems/protocol/geometry";
+import * as z from "zod/mini";
 import { create } from "zustand";
 import type { Feature } from "./core";
-import type { Point } from "./geo";
+import { lngLat, type Point } from "./geo";
 import { useUi } from "./ui";
 
 export type Geometry = Feature["geometry"];
@@ -11,8 +14,14 @@ export const shapeName = { Point: "Point", LineString: "Line", Polygon: "Area" }
 export const toolName = { ...shapeName, measure: "Measure" } as const;
 export type Tool = keyof typeof toolName;
 
+export const featureColors = { red: "#dc8074", orange: "#d59260", yellow: "#d3c275", green: "#82bd94", blue: "#7b9bda", purple: "#ac92db" } satisfies Record<Look["colour"], string>;
 const key = "atlas-drawings";
-const kept = (): Drawing[] => JSON.parse(localStorage.getItem(key) ?? "[]");
+export const geometry = z.custom<Geometry>(isGeometry);
+const drawings = z.array(z.object({
+  id: z.string(), geometry, label: z.string(), note: z.optional(z.string()),
+  colour: z.enum(keys(featureColors)),
+}));
+const kept = (): Drawing[] => drawings.parse(JSON.parse(localStorage.getItem(key) ?? "[]"));
 /** Private drawings. This browser keeps them, also after the Run ends. */
 export const useDrawings = create(kept);
 const keep = (all: Drawing[]) => { useDrawings.setState(all, true); localStorage.setItem(key, JSON.stringify(all)); };
@@ -43,7 +52,7 @@ export const useSketch = create<{ now?: Sketch }>(() => ({}));
 
 /** Keeps a finished drawing and opens it. */
 export const finish = (geometry: Geometry) => useUi.getState().select({ type: "drawing", id: add(geometry) });
-export const pointAt = ({ latitude, longitude }: Point): Geometry => ({ type: "Point", coordinates: [longitude, latitude] });
+export const pointAt = (point: Point): Geometry => ({ type: "Point", coordinates: lngLat(point) });
 /** Starts a drawing or a measurement, from a place if there is one. */
 export function begin(kind: Tool, from?: Point) {
   const { screen, go } = useUi.getState();

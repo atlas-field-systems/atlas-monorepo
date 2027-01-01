@@ -1,3 +1,5 @@
+import { shallow } from "zustand/shallow";
+import * as z from "zod/mini";
 import { setWorkerUrl, type DataDrivenPropertyValueSpecification, type ExpressionSpecification, type GeoJSONSource, type LineLayerSpecification, type SymbolLayerSpecification } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -7,16 +9,16 @@ import "ridgeline-map/style.css";
 import { desk, openTrail, report, useMotion, usePicture, useTrails, type Asset, type Fix, type Sighting } from "../core";
 import { openReports, useReports, useSeen } from "../seen";
 import { clock, distance, speed, useZone } from "../format";
-import { between, metres, middleOf, point as pointOf, type Point } from "../geo";
+import { lngLat, between, metres, middleOf, segments, point as pointOf, type Point } from "../geo";
 import { aimOf, anchorOf, idOf, landingOf, spotOf, timeOf } from "../sightings";
 import { legsOf } from "../legs";
-import { tracksOf } from "../tracks";
+import { tracksOf, type Track } from "../tracks";
 import { easing, glide, still, takes } from "../moves";
 import { useUi, type Screen } from "../ui";
-import { finish, pointAt, useDrawings, useMeasured, useSketch, type Drawing } from "../drawings";
+import { featureColors, finish, pointAt, useDrawings, useMeasured, useSketch, type Drawing } from "../drawings";
 import { confirmedQueue, orderOf } from "../work";
 import { basemap, nameLayers, roadLayers } from "./basemap";
-import { assetSymbol, colors, draw, everySymbol, featureColors, headingIcon, sightingSymbol, stopIcon, targetIcon, type Variant } from "./symbols";
+import { assetSymbol, colors, draw, everySymbol, headingIcon, sightingSymbol, stopIcon, targetIcon, type Variant } from "./symbols";
 import { cameraOf, covered } from "./camera";
 import { beamPieces } from "./beam";
 import { openDrawing } from "./draw";
@@ -27,8 +29,20 @@ import tzlookup from "@photostructure/tz-lookup";
 setWorkerUrl(workerUrl);
 type Properties = { name: string; icon: string; color?: string; rotation?: number; label?: string };
 type Line = { type: "Feature"; properties: Record<string, unknown>; geometry: { type: "Point"; coordinates: number[] } | { type: "LineString" | "MultiPoint"; coordinates: [number, number][] } | { type: "Polygon"; coordinates: number[][][] } };
-const at = ({ latitude, longitude }: Point): [number, number] => [longitude, latitude];
-const lineOf = (points: Point[]): Line => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: points.map(at) } });
+type Marker = MapFeature<Properties>;
+function marker(id: string, point: Point, properties: Properties, altitude?: number): Marker {
+  return {
+    type: "Feature", id, geometry: { type: "Point", coordinates: lngLat(point) }, properties,
+    ...(altitude !== undefined && { entity: { altitude: { meters: altitude, reference: "sea-level" } } }),
+  };
+}
+function heading({ id, geometry, properties, entity }: Marker, rotation: number): Marker {
+  return {
+    type: "Feature", id: id + "/heading", geometry, properties: { name: properties.name, icon: "heading", rotation },
+    ...(entity && { entity: { altitude: entity.altitude } }),
+  };
+}
+const lineOf = (points: Point[]): Line => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: points.map(lngLat) } });
 /** A trail in up to sixty pieces that get brighter towards now. One line of ten hours of driving is over the length MapLibre says it can draw. */
 function trailOf(trail: Fix[]) {
   const each = Math.max(1, Math.ceil((trail.length - 1) / 60)), pieces: Line[] = [];
@@ -40,16 +54,24 @@ const quietLabel = { ...label, size: 11.5, color: "#bcc7ca", offset: [1.35, 0] }
 const quiet = { enabled: false };
 type Box = NonNullable<ReturnType<typeof useUi.getState>["box"]>;
 const cornersOf = ({ west, east, south, north }: Box): Point[] =>
-  [[south, west], [south, east], [north, east], [north, west], [south, west]].map(([latitude, longitude]) => ({ latitude, longitude }));
+  ([[south, west], [south, east], [north, east], [north, west], [south, west]] as const).map(([latitude, longitude]) => ({ latitude, longitude }));
 
 /** Core refuses a page that it lost while the page was opening, so this asks until Core answers. */
 async function mapInfo(): ReturnType<typeof desk.mapInfo> {
   for (;;) try { return await desk.mapInfo(); } catch { await new Promise(resolve => setTimeout(resolve, 1000)); }
 }
 
+const cameraView = z.object({
+  center: z.tuple([z.number(), z.number()]), zoom: z.number(),
+  pitch: z.optional(z.number()), bearing: z.optional(z.number()),
+  padding: z.optional(z.object({ top: z.number(), bottom: z.number(), left: z.number(), right: z.number() })),
+});
+
 export async function openMap(container: HTMLElement) {
+  const stage = container.parentElement!;
   const info = await mapInfo();
-  const saved = localStorage.getItem("atlas-camera");
+  const stored = localStorage.getItem("atlas-camera");
+  const saved = stored ? cameraView.parse(JSON.parse(stored)) : undefined;
   const { layers } = useUi.getState();
   const viewport = createViewport<Properties>({
     container,
@@ -60,7 +82,7 @@ export async function openMap(container: HTMLElement) {
     hillshade: layers.hillshade,
     hillshadeOptions: { method: "igor", direction: 315, intensity: 0.62, shadowColor: "#040607", highlightColor: "#8fa3a6" },
     entityVisibility: { footprints: layers.cameras, zones: false, groundLines: layers.groundLines },
-    camera: saved ? JSON.parse(saved) : { center: [-98, 39], zoom: 3 },
+    camera: saved ?? { center: [-98, 39], zoom: 3 },
     featureDoubleClickZoom: false,
     style: ({ properties }) => ({ icon: properties.icon, circleVisible: false, color: properties.color, selected: quiet, hover: quiet }),
     onError: error => console.warn(error.code, error.context, error.cause),
@@ -85,21 +107,21 @@ export async function openMap(container: HTMLElement) {
   icon("heading", headingIcon);
   icon("target", targetIcon);
   await viewport.ready;
-  if (saved) map.jumpTo(JSON.parse(saved));
+  if (saved) map.jumpTo(saved);
   const camera = cameraOf(map);
 
-  const styled = (extra = {}) => ({ properties }: MapFeature<Properties>) => ({
+  const styled = (extra: { iconRotationAlignment?: "viewport"; labelStyle?: typeof quietLabel } = {}) => ({ properties }: MapFeature<Properties>) => ({
     icon: properties.icon, circleVisible: false, pickRadius: 18, selected: quiet, hover: quiet,
     color: properties.color, iconRotation: properties.rotation ?? 0, iconRotationAlignment: "map" as const,
     ...(properties.label && { label: properties.label, labelStyle: label }), ...extra,
   });
-  const headings = viewport.addGroup<Properties>("headings", { interactive: false, style: styled() });
-  const courses = viewport.addGroup<Properties>("courses", { interactive: false, style: styled() });
-  const stops = viewport.addGroup<Properties>("stops", { interactive: false, style: styled({ iconRotationAlignment: "viewport" }) });
-  const sightings = viewport.addGroup<Properties>("sightings", { style: styled({ iconRotationAlignment: "viewport" }) });
-  const tracks = viewport.addGroup<Properties>("tracks", { style: styled({ iconRotationAlignment: "viewport", labelStyle: quietLabel }) });
-  const ghost = viewport.addGroup<Properties>("ghost", { interactive: false, style: styled({ iconRotationAlignment: "viewport" }) });
-  const assets = viewport.addGroup<Properties>("assets", { style: styled({ iconRotationAlignment: "viewport" }) });
+  const headings = viewport.addGroup("headings", { interactive: false, style: styled() });
+  const courses = viewport.addGroup("courses", { interactive: false, style: styled() });
+  const stops = viewport.addGroup("stops", { interactive: false, style: styled({ iconRotationAlignment: "viewport" }) });
+  const sightings = viewport.addGroup("sightings", { style: styled({ iconRotationAlignment: "viewport" }) });
+  const tracks = viewport.addGroup("tracks", { style: styled({ iconRotationAlignment: "viewport", labelStyle: quietLabel }) });
+  const ghost = viewport.addGroup("ghost", { interactive: false, style: styled({ iconRotationAlignment: "viewport" }) });
+  const assets = viewport.addGroup("assets", { style: styled({ iconRotationAlignment: "viewport" }) });
 
   // Lines that belong to the Interface sit under every symbol. MapLibre lays areas and lines over the terrain in one go as long
   // as nothing else comes between them. Every extra go is drawn again for all of the ground whenever an Asset moves.
@@ -112,12 +134,14 @@ export async function openMap(container: HTMLElement) {
   const drawn = new Map<unknown, string>();
   function changed(what: unknown, features: unknown[]) {
     const text = JSON.stringify(features);
-    return drawn.get(what) !== text && !!drawn.set(what, text);
+    if (drawn.get(what) === text) return false;
+    drawn.set(what, text);
+    return true;
   }
   const put = (id: typeof sources[number], ...features: Line[]) => {
-    if (changed(id, features)) (map.getSource(id) as GeoJSONSource).setData({ type: "FeatureCollection", features } as GeoJSON.FeatureCollection);
+    if (changed(id, features)) void map.getSource<GeoJSONSource>(id)!.setData({ type: "FeatureCollection", features });
   };
-  const fill = (group: typeof assets, features: MapFeature<Properties>[]) => { if (changed(group, features)) group.set(features); };
+  const fill = (group: typeof assets, features: Marker[]) => { if (changed(group, features)) group.set(features); };
   const round = { "line-cap": "round", "line-join": "round" } as const;
   const shape = (type: string): ExpressionSpecification => ["==", ["geometry-type"], type];
   // An area carries its name on one extra point in its middle. On the outline itself the name repeats in every tile.
@@ -178,24 +202,22 @@ export async function openMap(container: HTMLElement) {
     }
     painting ||= requestAnimationFrame(paint);
   }
-  function feature(asset: Asset, position: Point): MapFeature<Properties> {
-    const { sidc } = assetSymbol(asset);
+  function feature(asset: Asset, position: Point): Marker {
+    const { id, name } = asset;
     const { selected, layers } = useUi.getState();
-    const variant = selected?.id === asset.id ? "selected" : asset.contact.status === "no" ? "lost" : "plain";
-    const altitude = report(asset, "position")?.position.altitude;
-    const camera = report(asset, "camera");
-    return {
-      type: "Feature", id: asset.id, geometry: { type: "Point", coordinates: at(position) },
-      properties: { name: asset.name, icon: symbol(sidc, variant), label: asset.name },
-      ...((altitude !== undefined || layers.cameras && camera) && { entity: {
-        altitude: altitude === undefined ? { meters: 2, reference: "ground" as const } : { meters: altitude, reference: "sea-level" as const },
-        ...(layers.cameras && camera && { attachments: [{
-          type: "camera" as const, id: "camera", color: colors.friendly, bearing: camera.orientation.bearing, elevation: camera.orientation.elevation,
-          fovX: Math.min(170, camera.horizontalFov), fovY: Math.min(170, camera.verticalFov), range: 1500,
-          fillOpacity: 0.22, terrainVisibility: true, blockedOpacity: 0, outline: true, outlineWidth: 1, volumeOpacity: 0.05,
-        }] }),
-      } }),
+    const variant = selected?.id === id ? "selected" : asset.contact.status === "no" ? "lost" : "plain";
+    const icon = symbol(assetSymbol(asset).sidc, variant);
+    const main = marker(id, position, { name, icon, label: name }, report(asset, "position")?.position.altitude);
+    const camera = layers.cameras && report(asset, "camera");
+    if (camera) main.entity = {
+      altitude: main.entity?.altitude ?? { meters: 2, reference: "ground" },
+      attachments: [{
+        type: "camera", id: "camera", color: colors.friendly, ...camera.orientation,
+        fovX: Math.min(170, camera.horizontalFov), fovY: Math.min(170, camera.verticalFov), range: 1500,
+        fillOpacity: 0.22, terrainVisibility: true, blockedOpacity: 0, outline: true, outlineWidth: 1, volumeOpacity: 0.05,
+      }],
     };
+    return main;
   }
   function paint(now: number) {
     painting = 0;
@@ -212,7 +234,7 @@ export async function openMap(container: HTMLElement) {
     });
     if (stirred) placed = spots;
     const { selected, follow } = useUi.getState();
-    const features: MapFeature<Properties>[] = [], ticks: MapFeature<Properties>[] = [];
+    const features: Marker[] = [], ticks: Marker[] = [];
     let gliding = false;
     for (const asset of all) {
       const position = placed.get(asset.id);
@@ -221,10 +243,7 @@ export async function openMap(container: HTMLElement) {
       gliding ||= now - began < takes;
       const main = feature(asset, position);
       features.push(main);
-      if (to.heading !== undefined && asset.contact.status !== "no") ticks.push({
-        ...main, id: asset.id + "/heading", ...(main.entity && { entity: { altitude: main.entity.altitude } }),
-        properties: { name: asset.name, icon: "heading", rotation: to.heading },
-      });
+      if (to.heading !== undefined && asset.contact.status !== "no") ticks.push(heading(main, to.heading));
       if (selected?.id === asset.id) {
         const trail = useTrails.getState()[asset.id];
         const { longitude, latitude } = position, step = 16 * half;
@@ -257,9 +276,9 @@ export async function openMap(container: HTMLElement) {
   function regionOf(sighting: Sighting, selected: boolean): { ground: Line[]; air: Piece[] } {
     const { outline, height } = sighting.region;
     const color = colors[sightingSymbol(sighting).affiliation];
-    const area = (coordinates: unknown): Line => ({ type: "Feature", properties: { color, selected }, geometry: { type: "Polygon", coordinates: coordinates as number[][][] } });
+    const area: Line = { type: "Feature", properties: { color, selected }, geometry: outline };
     const aim = aimOf(sighting);
-    const ground = [area(outline.coordinates), ...(aim ? [{ ...lineOf(aim), properties: { color, selected } }] : [])];
+    const ground = [area, ...(aim ? [{ ...lineOf(aim), properties: { color, selected } }] : [])];
     if (height === "ground") return { ground, air: beamPieces(sighting, color, selected) };
     // An area seen from above stands on the ground. A spot with an altitude hangs in the air.
     const lowest = () => Math.min(...outline.coordinates[0].map(([lng, lat]) => map.queryTerrainElevation([lng, lat]) ?? height.minimum));
@@ -277,70 +296,77 @@ export async function openMap(container: HTMLElement) {
     put("reports", ...behind.flatMap((sighting): Line[] => {
       const all = (useReports.getState()[idOf(sighting)] ?? []).filter(report => timeOf(report) >= from && timeOf(report) <= to);
       const spots = all.flatMap(report => spotOf(report.measurement.location)?.position ?? []);
-      return [{ type: "Feature", properties: { color: colors[sightingSymbol(sighting).affiliation] }, geometry: { type: "MultiPoint", coordinates: spots.map(at) } }];
+      return [{ type: "Feature", properties: { color: colors[sightingSymbol(sighting).affiliation] }, geometry: { type: "MultiPoint", coordinates: spots.map(lngLat) } }];
     }));
   }
 
   let laid: Fix[] | undefined;
   function selection() {
     if (!on) return;
-    const { selected, at: instant, draft, picking, tool } = useUi.getState();
+    const { selected, at: instant, draft, picking, tool, layers } = useUi.getState();
     const { assets: all } = usePicture.getState();
     const asset = selected?.type === "asset" ? all.find(a => a.id === selected.id) : undefined;
     const trail = asset && useTrails.getState()[asset.id];
     if (asset) openTrail(asset.id);
-    if (trail !== laid) (map.getSource("trail") as GeoJSONSource).setData({ type: "FeatureCollection", features: trail ? trailOf(trail.slice(0, -1)) as GeoJSON.Feature[] : [] });
+    if (trail !== laid) void map.getSource<GeoJSONSource>("trail")!.setData({ type: "FeatureCollection", features: trail ? trailOf(trail.slice(0, -1)) : [] });
     laid = trail;
     if (!asset) for (const id of ["tail", "plan", "draft"] as const) put(id);
 
-    const marks: MapFeature<Properties>[] = [];
-    const confirmed = asset && confirmedQueue(asset);
-    if (asset) orderOf(asset).forEach((id, i) => {
-      const action = desk.task(id)?.action;
-      if (action?.command === "move-to") marks.push({
-        type: "Feature", id: "stop/" + id, geometry: { type: "Point", coordinates: at(action.position) },
-        properties: { name: id, icon: stop(i + 1, confirmed?.[i] === id) },
+    const marks: Marker[] = [];
+    if (asset) {
+      const confirmed = confirmedQueue(asset);
+      orderOf(asset).forEach((id, i) => {
+        const action = desk.task(id)?.action;
+        if (action?.command === "move-to")
+          marks.push(marker("stop/" + id, action.position, { name: id, icon: stop(i + 1, confirmed[i] === id) }));
       });
-    });
-    if (draft) marks.push({ type: "Feature", id: "draft", geometry: { type: "Point", coordinates: at(draft) }, properties: { name: "Draft", icon: "target" } });
+    }
+    if (draft) marks.push(marker("draft", draft, { name: "Draft", icon: "target" }));
     fill(stops, marks);
 
     const then = instant !== undefined && trail && fixAt(trail, instant);
-    fill(ghost, asset && then ? [{
-      type: "Feature", id: "ghost", geometry: { type: "Point", coordinates: at(then) },
-      properties: { name: "Then", icon: symbol(assetSymbol(asset).sidc, "ghost"), label: clock(instant) },
-      ...(then.altitude !== undefined && { entity: { altitude: { meters: then.altitude, reference: "sea-level" } } }),
-    }] : []);
+    fill(ghost, asset && then ? [marker("ghost", then, {
+      name: "Then", icon: symbol(assetSymbol(asset).sidc, "ghost"), label: clock(instant),
+    }, then.altitude)] : []);
     map.getCanvas().style.cursor = picking || tool ? "crosshair" : "";
 
     // One symbol per thing. A Track stands in for the Observations it was built from until one of them is asked for.
-    const { layers } = useUi.getState();
     const seen = useSeen.getState();
     const built = layers.tracks ? tracksOf(seen) : [];
-    const marked = (sighting: Sighting) => selected?.type === "sighting" && selected.id === idOf(sighting);
-    const shown = seen.map(sighting => ({ sighting, track: built.find(t => t.from.includes(sighting)) })).filter(({ sighting, track }) =>
-      marked(sighting) || track && track.id === selected?.id || sighting.measurement.sourceId === selected?.id || layers.sightings && !track);
-    const standing = built.filter(({ from }) => !from.some(marked)).map(({ id, name, position, heading, from }): [MapFeature<Properties>, number?] => [{
-      type: "Feature", id, geometry: { type: "Point", coordinates: at(position) },
-      properties: { name, icon: symbol(sightingSymbol(from[0]).sidc, selected?.id === id ? "selected" : "plain", 17), label: name },
-      ...(position.altitude !== undefined && { entity: { altitude: { meters: position.altitude, reference: "sea-level" } } }),
-    }, heading]);
-    fill(tracks, standing.map(([track]) => track));
-    fill(courses, standing.flatMap(([track, heading]) => heading === undefined ? [] : [{ ...track, id: track.id + "/heading", properties: { name: track.properties.name, icon: "heading", rotation: heading } }]));
-    fill(sightings, shown.filter(({ sighting, track }) => !track || track.from.length > 1 || marked(sighting)).map(({ sighting, track }) => {
-      const { location } = sighting.measurement;
+    const focused = selected?.type === "sighting" && seen.find(s => idOf(s) === selected.id);
+    const group = new Map<Sighting, Track>();
+    const standing: Marker[] = [], bearings: Marker[] = [], points: Marker[] = [];
+    for (const track of built) {
+      const { id, from, name, position } = track;
+      for (const sighting of from) group.set(sighting, track);
+      if (focused && from.includes(focused)) continue;
+      const icon = symbol(sightingSymbol(from[0]).sidc, selected?.id === id ? "selected" : "plain", 17);
+      const main = marker(id, position, { name, icon, label: name }, position.altitude);
+      standing.push(main);
+      if (track.heading !== undefined) bearings.push(heading(main, track.heading));
+    }
+    const ground: Line[] = [], air: Piece[] = [];
+    for (const sighting of seen) {
+      const track = group.get(sighting);
+      const marked = sighting === focused;
+      const highlight = marked || !!track && track.id === selected?.id;
+      const { location, sourceId } = sighting.measurement;
+      if (!highlight && sourceId !== selected?.id && (track || !layers.sightings)) continue;
+      const region = regionOf(sighting, highlight);
+      ground.push(...region.ground);
+      air.push(...region.air);
+      if (!marked && track?.from.length === 1) continue;
       const id = idOf(sighting);
       const altitude = location.form === "point" ? location.position.altitude : location.form === "area" ? location.altitude : undefined;
-      const variant = (spotOf(location) ? marked(sighting) ? "selected" : "plain" : marked(sighting) ? "hollow-selected" : "hollow");
-      return {
-        type: "Feature", id, geometry: { type: "Point", coordinates: at(anchorOf(sighting)) },
-        properties: { name: id, icon: symbol(sightingSymbol(sighting).sidc, variant, track && !marked(sighting) ? 10 : 17) },
-        ...(altitude !== undefined && { entity: { altitude: { meters: altitude, reference: "sea-level" } } }),
-      };
-    }));
-    const regions = shown.map(({ sighting, track }) => regionOf(sighting, marked(sighting) || !!track && track.id === selected?.id));
-    put("regions", ...regions.flatMap(region => region.ground));
-    solids.set(layers.terrain ? regions.flatMap(region => region.air) : []);
+      const variant = spotOf(location) ? marked ? "selected" : "plain" : marked ? "hollow-selected" : "hollow";
+      const icon = symbol(sightingSymbol(sighting).sidc, variant, track && !marked ? 10 : 17);
+      points.push(marker(id, anchorOf(sighting), { name: id, icon }, altitude));
+    }
+    fill(tracks, standing);
+    fill(courses, bearings);
+    fill(sightings, points);
+    put("regions", ...ground);
+    solids.set(layers.terrain ? air : []);
     painting ||= requestAnimationFrame(paint);
   }
 
@@ -353,13 +379,13 @@ export async function openMap(container: HTMLElement) {
     const drawn = all.flatMap(({ id, label, colour, own, ...f }): Line[] => {
       const geometry = now?.id === id ? now.geometry : f.geometry;
       const properties = { id, label, color: featureColors[colour], selected: !id || selected?.id === id, held: now?.id === id, ...(own && { private: true }) };
-      const outline: Line = { type: "Feature", properties, geometry: geometry as Line["geometry"] };
+      const outline: Line = { type: "Feature", properties, geometry };
       if (geometry.type !== "Polygon") return [outline];
-      return [outline, { type: "Feature", properties: { ...properties, middle: true }, geometry: { type: "Point", coordinates: at(middleOf(geometry)) } }];
+      return [outline, { type: "Feature", properties: { ...properties, middle: true }, geometry: { type: "Point", coordinates: lngLat(middleOf(geometry)) } }];
     });
     const measuring = now?.geometry.type === "LineString" && tool?.kind === "measure" ? [now.geometry.coordinates.map(point => pointOf(point))] : [];
-    const measured = [...useMeasured.getState(), ...measuring].flatMap(points => points.slice(1).map((end, i): Line => ({
-      ...lineOf([points[i], end]), properties: { private: true, selected: true, color: "#ffffff", label: points.length > 2 ? distance(metres(points[i], end)) : "" },
+    const measured = [...useMeasured.getState(), ...measuring].flatMap(points => segments(points).map(([start, end]): Line => ({
+      ...lineOf([start, end]), properties: { private: true, selected: true, color: "#ffffff", label: points.length > 2 ? distance(metres(start, end)) : "" },
     })));
     put("features", ...drawn, ...measured);
   }
@@ -372,7 +398,7 @@ export async function openMap(container: HTMLElement) {
   function offline() {
     const { boxing, box, layers } = useUi.getState();
     const area = boxing ? box : layers.offline ? usePicture.getState().area?.outline : undefined;
-    put("offline", ...(area ? [{ type: "Feature" as const, properties: {}, geometry: { type: "Polygon" as const, coordinates: [cornersOf(area).map(at)] } }] : []));
+    put("offline", ...(area ? [{ type: "Feature" as const, properties: {}, geometry: { type: "Polygon" as const, coordinates: [cornersOf(area).map(lngLat)] } }] : []));
   }
   function showArea(area: Box) {
     camera.show(cornersOf(area));
@@ -410,7 +436,7 @@ export async function openMap(container: HTMLElement) {
   offline();
 
   // The maps on the other screens are this same map. The map screen gets its own view back when it opens again.
-  let view = saved && JSON.parse(saved);
+  let view: typeof saved | ReturnType<typeof currentView> = saved;
   /** Shows the map on this screen. It rests while something covers all of it. */
   function enter(screen: Screen, hidden: boolean) {
     const duration = on && !still() ? takes : 0; // One that was hidden has nothing to glide from.
@@ -441,7 +467,6 @@ export async function openMap(container: HTMLElement) {
   let reshaping: Animation | undefined;
   /** Between two screens the map lies above the panels while the part that shows goes from one place to the other. */
   function reshape(old: Window, now: Window) {
-    const stage = container.parentElement!;
     const cut = ({ left, right, bottom = old.bottom ?? now.bottom }: Window) => `inset(0px ${right}px ${bottom}px ${left}px)`;
     const start = reshaping?.playState === "running" ? getComputedStyle(stage).clipPath : cut(old);
     reshaping = stage.animate([{ clipPath: start, zIndex: 5 }, { clipPath: cut(now), zIndex: 5 }], { duration: takes, easing });
@@ -449,9 +474,9 @@ export async function openMap(container: HTMLElement) {
   /** Keeps the map's own buttons and credits inside the part that shows. Says whether that part changed. */
   let sides = "";
   function fit() {
-    const { style } = container.parentElement!, old = sides;
+    const old = sides;
     sides = document.querySelector(".hole") ? Object.entries(covered()).map(([side, pixels]) => `--${side}: ${pixels}px`).join("; ") : "";
-    style.cssText = sides;
+    stage.style.cssText = sides;
     return sides !== old;
   }
   const watch = new ResizeObserver(() => { if (fit() && on === "home") frameAll(0); });
@@ -474,36 +499,33 @@ export async function openMap(container: HTMLElement) {
   useReports.subscribe(later);
   useHeights.subscribe(later);
   for (const store of [useDrawings, useMeasured, useSketch]) store.subscribe(shapes);
-  usePicture.subscribe((now, old) => {
-    if (now.run !== old.run) {
-      shown.clear();
-      placed.clear();
-      reached = undefined;
-      moved();
-    }
-    if (now.assets !== old.assets || now.tasks !== old.tasks) later();
-    if (now.features !== old.features) shapes();
-    if (now.area !== old.area) offline();
+  const byField = { equalityFn: shallow };
+  usePicture.subscribe(p => p.run, () => {
+    shown.clear();
+    placed.clear();
+    reached = undefined;
+    moved();
   });
-  useUi.subscribe((now, old) => {
-    if (now.screen !== old.screen) leaving = windowOf(old);
-    if (now.layers !== old.layers) show();
-    if (now.follow !== old.follow) {
-      if (!now.follow) camera.land();
-      chasing = !!now.follow;
-      // While following, the wheel zooms on the Asset. Zooming on the pointer would drag the map off it and snap back.
-      map.scrollZoom.disable();
-      map.scrollZoom.enable(now.follow ? { around: "center" } : undefined);
-      moved();
-    }
-    if (now.selected !== old.selected) lift();
-    if (now.selected !== old.selected || now.at !== old.at || now.draft !== old.draft || now.picking !== old.picking || now.tool !== old.tool || now.layers !== old.layers) selection();
-    if (now.selected !== old.selected || now.changing !== old.changing || now.layers !== old.layers) shapes();
-    if (now.order !== old.order) later();
-    if (now.selected !== old.selected || now.seen !== old.seen) reports();
-    if (now.boxing !== old.boxing || now.box !== old.box || now.layers !== old.layers) offline();
-    if (now.boxing !== old.boxing) map.getCanvas().style.cursor = now.boxing ? "crosshair" : "";
+  usePicture.subscribe(p => [p.assets, p.tasks], later, byField);
+  usePicture.subscribe(p => p.features, shapes);
+  usePicture.subscribe(p => p.area, offline);
+  useUi.subscribe((now, old) => { if (now.screen !== old.screen) leaving = windowOf(old); });
+  useUi.subscribe(ui => ui.layers, show);
+  useUi.subscribe(ui => ui.follow, follow => {
+    if (!follow) camera.land();
+    chasing = !!follow;
+    // Zoom around the followed Asset to avoid snapping back to it after a wheel event.
+    map.scrollZoom.disable();
+    map.scrollZoom.enable(follow ? { around: "center" } : undefined);
+    moved();
   });
+  useUi.subscribe(ui => ui.selected, lift);
+  useUi.subscribe(u => [u.selected, u.at, u.draft, u.picking, u.tool, u.layers], selection, byField);
+  useUi.subscribe(u => [u.selected, u.changing, u.layers], shapes, byField);
+  useUi.subscribe(ui => ui.order, later);
+  useUi.subscribe(u => [u.selected, u.seen], reports, byField);
+  useUi.subscribe(u => [u.boxing, u.box, u.layers], offline, byField);
+  useUi.subscribe(ui => ui.boxing, boxing => { map.getCanvas().style.cursor = boxing ? "crosshair" : ""; });
   function settle() {
     const { lng, lat } = map.getCenter().wrap();
     useZone.setState(tzlookup(lat, lng), true);
@@ -512,21 +534,23 @@ export async function openMap(container: HTMLElement) {
   map.on("moveend", () => {
     if (camera.moving()) return;
     settle();
-    const { lng, lat } = map.getCenter();
     if (on !== "map" && on !== "system") return;
-    view = { center: [lng, lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), padding: map.getPadding() };
+    view = currentView();
     localStorage.setItem("atlas-camera", JSON.stringify(view));
   });
+  function currentView() {
+    const { lng, lat } = map.getCenter();
+    return { center: [lng, lat] as const, zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), padding: map.getPadding() };
+  }
   // Names fade in and out while the view moves. At rest a fade would redraw the whole map over and over, because some report
   // always just arrived. MapLibre only takes this setting when it starts, and Ridgeline does not pass it on.
-  const fading = map as unknown as { _fadeDuration: number };
   let rest: ReturnType<typeof setTimeout> | undefined;
-  fading._fadeDuration = 0;
+  map._fadeDuration = 0;
   map.on("move", () => {
     if (!camera.moving() && !map.isMoving()) return;
-    fading._fadeDuration = 300;
+    map._fadeDuration = 300;
     clearTimeout(rest);
-    rest = setTimeout(() => { fading._fadeDuration = 0; }, 400);
+    rest = setTimeout(() => { map._fadeDuration = 0; }, 400);
   });
   map.on("dragstart", () => useUi.setState({ follow: undefined }));
 
@@ -545,7 +569,7 @@ export async function openMap(container: HTMLElement) {
     const fix = onTrail(event);
     tip.hidden = !fix;
     if (!fix) return;
-    const { x, y } = map.project(at(fix));
+    const { x, y } = map.project(lngLat(fix));
     tip.style.transform = `translate(${x}px, ${y}px)`;
     tip.dataset.text = clock(fix.time) + "   " + speed(fix.speed);
   });
@@ -579,7 +603,7 @@ export async function openMap(container: HTMLElement) {
       finish(pointAt(spot));
       return camera.uncover(point);
     }
-    const [hit] = features;
+    const hit = features.at(0);
     const group = hit && viewport.getGroupName(hit.id);
     const target = onSelected(point) ?? (hit && { type: group === "sightings" ? "sighting" : group === "tracks" ? "track" : "asset", id: hit.id });
     if (target) {
@@ -591,10 +615,13 @@ export async function openMap(container: HTMLElement) {
     if (fix) return useUi.setState({ at: fix.time });
     const shape = map.queryRenderedFeatures([point.x, point.y], { layers: ["feature-point", "feature-name", "feature-point-name", "feature-line-name", "feature-reach"] })
       .find(({ properties }) => properties.id); // A measurement only shows its distance.
-    if (shape || screen === "map") select(shape && { type: shape.properties.private ? "drawing" : "feature", id: shape.properties.id });
+    const id: unknown = shape?.properties.id;
+    if (typeof id === "string") select({ type: shape?.properties.private ? "drawing" : "feature", id });
+    else if (screen === "map") select();
     if (shape && screen === "map") camera.uncover(point);
   });
-  viewport.on("doubleclick", ({ features: [hit] }) => {
+  viewport.on("doubleclick", ({ features }) => {
+    const hit = features.at(0);
     const position = hit && where(hit.id, performance.now());
     if (position) camera.look(position, 700, Math.max(map.getZoom(), 15));
   });
@@ -621,7 +648,7 @@ export function fixAt(trail: Fix[], time: number) {
   let low = 0, high = trail.length - 1;
   while (low < high) {
     const middle = (low + high + 1) >> 1;
-    if (trail[middle].time <= time) low = middle;
+    if (trail[middle]!.time <= time) low = middle;
     else high = middle - 1;
   }
   return trail[low];

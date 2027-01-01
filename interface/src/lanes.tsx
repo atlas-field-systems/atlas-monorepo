@@ -1,7 +1,7 @@
 // What one Asset did over the Run, one lane under another on the same time axis.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { desk, report, useCurrentFix, useNow, usePicture, useTrails, type Asset, type Fix, type Sighting } from "./core";
-import { age, clock, meters, minute, speed, whole } from "./format";
+import { useEffect, useMemo, useState } from "react";
+import { desk, report, useCurrentFix, useNow, usePicture, type Asset, type Fix, type Sighting } from "./core";
+import { age, clock, meters, speed, whole } from "./format";
 import { colors, sightingSymbol } from "./map/symbols";
 import { sampler, useHeights } from "./map/tiles";
 import { shared } from "./moves";
@@ -9,12 +9,12 @@ import { Mark, partOf } from "./panels/list";
 import { openReports, useReports } from "./seen";
 import { idOf, timeOf, titleOf, whereabouts } from "./sightings";
 import { battery, taskName } from "./state";
-import { Jobs, SpanHead, useSpan, type Span } from "./timeline";
+import { Jobs, SpanHead, TimeGrid, useDimension, useSpan, type Span } from "./timeline";
 import { useUi, type Selected } from "./ui";
 
 type Reading = { time: number; value: number };
 type Lane = {
-  name: string; now?: string; note?: string; tone?: "bad" | "warn"; line: Reading[]; low: number; high: number; format(value: number): string; tick?(value: number): string;
+  name: string; now?: string; note?: string; tone?: "bad" | "warn"; line: Reading[]; low: number; high: number; format: (value: number) => string; tick?: (value: number) => string;
   /** The ground below something in the air. */
   ground?: Reading[]; limit?: [string, number];
 };
@@ -73,9 +73,9 @@ function useGroundAlong(trail: Fix[] | undefined, from: number, now: number, wid
   const spots = useMemo(() => {
     const apart = ((now - from) / width) * 6;
     let last = -Infinity;
-    return (trail ?? []).filter(({ time }, i) => time >= from - apart && (time - last >= apart || i === trail!.length - 1) && (last = time));
+    return (trail ?? []).filter(({ time }, i, fixes) => time >= from - apart && (time - last >= apart || i === fixes.length - 1) && (last = time));
   }, [trail, from, width]);
-  useEffect(() => { if (spots.length) void sampler.prepare!(spots.map(p => [p.longitude, p.latitude]), new AbortController().signal); }, [spots]);
+  useEffect(() => { if (spots.length) void sampler.prepare(spots.map(p => [p.longitude, p.latitude])); }, [spots]);
   return useMemo(() => spots.flatMap(({ time, longitude, latitude }): Reading[] => {
     const value = sampler.sample(longitude, latitude);
     return value === null ? [] : [{ time, value }];
@@ -119,7 +119,7 @@ function Chart({ id, lane: { name, line, ground, limit, low, high, format, tick 
   const y = (value: number) => top + 8 + (1 - (value - low) / (high - low)) * (height - 14);
   const base = top + height - 6;
   const path = (points: [number, number][]) => "M" + points.map(([left, value]) => `${left},${y(value).toFixed(1)}`).join("L");
-  const under = (points: [number, number][]) => `${path(points)}L${points.at(-1)![0]},${base}L${points[0][0]},${base}Z`;
+  const under = (points: [number, number][]) => `${path(points)}L${points.at(-1)![0]},${base}L${points[0]![0]},${base}Z`;
   const points = useMemo(() => thin(line, from, x), [line, from, x]);
   const land = useMemo(() => ground && thin(ground, from, x), [ground, from, x]);
   const end = points.at(-1);
@@ -149,27 +149,19 @@ function SeenName({ sighting }: { sighting: Sighting }) {
 
 export function Lanes({ asset }: { asset: Asset }) {
   const span = useSpan(asset);
-  const { from, now, at, hover, width, box, x, gaps, jobs, pointer, ticks: { step, ticks } } = span;
+  const { from, now, reading, width, box, x, jobs, pointer } = span;
   const lanes = useLanes(asset, span);
   const sightings = usePicture(p => p.sightings);
   const own = useMemo(() => sightings.filter(s => s.measurement.sourceId === asset.id), [sightings, asset.id]);
   const reports = useReports();
   useEffect(() => own.forEach(openReports), [own.map(idOf).join()]);
-  const frame = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState(500);
-  useLayoutEffect(() => {
-    setRoom(frame.current!.clientHeight);
-    const watch = new ResizeObserver(([entry]) => setRoom(entry.contentRect.height));
-    watch.observe(frame.current!);
-    return () => watch.disconnect();
-  }, []);
-
+  const [frame, room] = useDimension("height", 500);
   const tasks = asset.description.commands.length ? row.tasks : 0;
   const seen = row.axis + tasks;
   const each = Math.floor(Math.min(lanes.length > 1 ? 260 : 150, Math.max(row.least, (room - seen - own.length * row.seen - 8) / lanes.length)));
   const top = (index: number) => row.axis + tasks + index * each;
   const total = top(lanes.length) + own.length * row.seen;
-  const reading = hover ?? at;
+  const lines = [...tasks ? [row.axis] : [], ...lanes.map((_, i) => top(i)), ...own.map((_, i) => top(lanes.length) + i * row.seen)];
   const beside = reading === undefined ? {} : x(reading) > width - 96 ? { right: width - x(reading) + 7 } : { left: x(reading) + 7 };
   const job = reading !== undefined && jobs.find(j => j.startedAt !== undefined && j.startedAt <= reading && reading <= (j.endedAt ?? now));
 
@@ -186,19 +178,14 @@ export function Lanes({ asset }: { asset: Asset }) {
           {own.map(sighting => <SeenName key={idOf(sighting)} sighting={sighting} />)}
         </div>
         <div className="track" ref={box} {...pointer}>
-          <svg width={width} height={total}>
-            {ticks.map(t => <g key={t}><line className="tick" x1={x(t)} x2={x(t)} y1={row.axis} y2={total} /><text x={x(t) + 4} y={13}>{step < 60_000 ? clock(t) : minute(t)}</text></g>)}
-            {[...tasks ? [row.axis] : [], ...lanes.map((_, i) => top(i)), ...own.map((_, i) => top(lanes.length) + i * row.seen)].map(y => <line className="lane-edge" key={y} x2={width} y1={y + 0.5} y2={y + 0.5} />)}
-            {gaps.map(({ from: a, to }) => <rect className="gap" key={a} x={Math.max(0, x(a))} width={Math.max(2, x(to ?? now) - Math.max(0, x(a)))} y={row.axis} height={total - row.axis} />)}
+          <TimeGrid span={span} height={total} lanes={{ axis: row.axis, lines }}>
             {tasks > 0 && <Jobs span={span} top={row.axis + 7} />}
             {lanes.map((lane, i) => <Chart key={lane.name} id={asset.id} lane={lane} span={span} top={top(i)} height={each} />)}
             {own.map((sighting, i) => {
               const marks = new Set((reports[idOf(sighting)] ?? [sighting]).filter(r => timeOf(r) >= from).map(r => Math.round(x(timeOf(r)) / 3) * 3));
               return <g key={idOf(sighting)} fill={colors[sightingSymbol(sighting).affiliation]} opacity={0.75}>{[...marks].map(left => <rect key={left} x={Math.min(width - 2, left)} y={top(lanes.length) + i * row.seen + 16} width={2} height={16} />)}</g>;
             })}
-            {at !== undefined && <line className="pin" x1={x(at)} x2={x(at)} y1={0} y2={total} />}
-            {hover !== undefined && <line className="hover" x1={x(hover)} x2={x(hover)} y1={row.axis} y2={total} />}
-          </svg>
+          </TimeGrid>
           {reading !== undefined && <>
             <output style={{ ...beside, top: 1 }}>{clock(reading)}</output>
             {job && <output style={{ ...beside, top: row.axis + 6 }}>{taskName(job.action)} {job.id}</output>}

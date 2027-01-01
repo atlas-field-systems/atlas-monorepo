@@ -61,14 +61,14 @@ function startTakeoff(tasks: Work["tasks"] = [takeoff]) {
 test("Takeoff uses the requested altitude above sea level", () => {
   const { state, step } = startTakeoff([{ id: "T1", action: { command: "takeoff", altitude: 220 } }]);
   step({ kind: "finish", rover: pilot.key, task: "T1" });
-  assert.equal(state().latest[0].state, "done");
+  assert.equal(state().latest[0]?.state, "done");
   assert.equal(state().position.altitude, 220);
 });
 
 test("a Takeoff below ground fails without moving Pilot", () => {
   const { state, tick, available } = startTakeoff([{ id: "T1", action: { command: "takeoff", altitude: 50 } }]);
   tick();
-  assert.equal(state().latest[0].state, "failed");
+  assert.equal(state().latest[0]?.state, "failed");
   assert.deepEqual(state().queue, []);
   assert.equal(state().position.altitude, 100);
   assert.deepEqual(available(), ["takeoff"]);
@@ -78,7 +78,7 @@ test("cancelling Takeoff during the climb leaves Pilot airborne", () => {
   const { state, receive, tick, available } = startTakeoff();
   tick();
   receive({ ...work, tasks: [], cancellations: ["T1"] });
-  assert.equal(state().latest[0].state, "cancelled");
+  assert.equal(state().latest[0]?.state, "cancelled");
   assert.equal(state().position.altitude, 120);
   assert.equal(state().airborne, true);
   assert.deepEqual(available(), flying);
@@ -88,7 +88,7 @@ test("failing Takeoff at the default altitude leaves Pilot airborne", () => {
   const { state, step, tick, available } = startTakeoff();
   for (let i = 0; i < 3; i++) tick();
   step({ kind: "fail", rover: pilot.key, task: "T1", reason: "Motor warning" });
-  assert.equal(state().latest[0].state, "failed");
+  assert.equal(state().latest[0]?.state, "failed");
   assert.equal(state().position.altitude, 160);
   assert.equal(state().airborne, true);
   assert.deepEqual(available(), flying);
@@ -102,7 +102,7 @@ test("Pilot can take off after Land fails on the ground", () => {
   step({ kind: "start", rover, task: "T2" });
   for (let i = 0; i < 3; i++) tick();
   step({ kind: "fail", rover, task: "T2", reason: "Gear fault" });
-  assert.equal(state().latest[1].state, "failed");
+  assert.equal(state().latest[1]?.state, "failed");
   assert.equal(state().position.altitude, 100);
   assert.equal(state().airborne, false);
   assert.deepEqual(available(), ["takeoff"]);
@@ -175,7 +175,7 @@ test("Scout yields patrol to manual work and holds the destination until Finish"
   assert.ok(state().position.longitude < scout.route[0].longitude);
   for (let i = 0; i < 5; i++) tick();
   assert.deepEqual(state().position, destination);
-  assert.equal(state().latest[0].state, "running");
+  assert.equal(state().latest[0]?.state, "running");
   step({ kind: "finish", rover, task: "T1" });
   tick();
   assert.notDeepEqual(state().position, destination);
@@ -201,10 +201,10 @@ for (const mode of ["manual", "auto"] as const) {
     for (let i = 0; i < 4; i++) tick();
     assert.deepEqual(state().position, destination);
     if (mode === "manual") {
-      assert.equal(state().latest[0].state, "running");
+      assert.equal(state().latest[0]?.state, "running");
       step({ kind: "finish", rover, task: "T1" });
     }
-    assert.equal(state().latest[0].state, "done");
+    assert.equal(state().latest[0]?.state, "done");
     for (let i = 0; i < 12; i++) tick();
     assert.deepEqual(state().position, destination);
   });
@@ -233,7 +233,7 @@ test("manual patrol keeps requested work separate and pins a running Task across
   assert.ok(step({ kind: "fail", rover, task: "T1", reason: " " }));
   assert.equal(step({ kind: "fail", rover, task: "T1", reason: "Wheel stuck" }), undefined);
   assert.deepEqual(state().queue, ["T2"]);
-  assert.equal(state().latest[0].reason, "Wheel stuck");
+  assert.equal(state().latest[0]?.reason, "Wheel stuck");
   assert.ok(step({ kind: "finish", rover, task: "T1" }));
   receive(work);
   step({ kind: "mode", rover, mode: "auto" });
@@ -274,7 +274,7 @@ test("Scout keeps its readings but drops work while waiting for the next Run's a
   receive(work);
   step({ kind: "confirm", rover, order: ["T1", "T2"] });
   step({ kind: "start", rover, task: "T1" });
-  assert.equal(state().latest[0].state, "running");
+  assert.equal(state().latest[0]?.state, "running");
   reassign(undefined);
   receive(work);
   assert.equal(state().received, undefined);
@@ -297,7 +297,7 @@ test("automatic responses suspend in place, finish both destinations and clear w
   receive({ ...work, requestedSettings: { pause: true } });
   for (let i = 0; i < 5; i++) tick();
   assert.deepEqual(state().position, held);
-  assert.equal(state().latest[0].state, "running");
+  assert.equal(state().latest[0]?.state, "running");
   receive({ ...work, requestedSettings: { pause: false } });
   tick();
   tick();
@@ -369,7 +369,7 @@ test("forked rovers patrol over IP, then deliver a manual failure after reconnec
         first.state.key === scout.key);
     }
   });
-  const [{ child, messages }] = children;
+  const { child, messages } = children[0]!;
   async function act(request: RoverRequest) {
     child.send(request);
     await wait(() => assert.deepEqual(messages.find(m => "id" in m && m.id === request.id), { id: request.id }));
@@ -379,7 +379,7 @@ test("forked rovers patrol over IP, then deliver a manual failure after reconnec
   link.send(mule.key, { ...work, tasks: [move] });
   await wait(() => {
     assert.ok(messages.some(m => "state" in m && m.state.received?.tasks[0]?.id === "T2"));
-    assert.ok(children[1].messages.some(m => "state" in m && m.state.queue[0] === "T1"));
+    assert.ok(children[1]?.messages.some(m => "state" in m && m.state.queue[0] === "T1"));
   });
   await act({ id: 2, action: { kind: "confirm", rover, order: ["T2"] } });
   await act({ id: 3, action: { kind: "start", rover, task: "T2" } });
@@ -395,7 +395,7 @@ test("forked rovers patrol over IP, then deliver a manual failure after reconnec
   }
   const reply = messages.findIndex(m => "id" in m && m.id === 5);
   const before = messages[reply - 1];
-  assert.ok("state" in before && !before.state.queue.length && before.state.latest[0].state === "failed");
+  assert.ok(before && "state" in before && !before.state.queue.length && before.state.latest[0]?.state === "failed");
   const failure = messages.find(m => "state" in m && m.report?.update?.state === "failed");
   assert.ok(failure && "state" in failure && failure.report);
   const failureId = failure.report.reportId;

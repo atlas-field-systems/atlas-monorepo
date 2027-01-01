@@ -12,7 +12,8 @@ const formatsFor = (timeZone: string) => ({
 let formats = formatsFor(useZone.getState());
 useZone.subscribe(zone => { formats = formatsFor(zone); });
 const zonePart = (format: Intl.DateTimeFormat, time: number) => format.formatToParts(time).find(p => p.type === "timeZoneName")!.value;
-export const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format;
+const integer = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+export const whole = (value: number) => integer.format(value);
 
 export const clock = (time: number) => formats.clock.format(time);
 /** A stretch of time in words. An open end means the start of the Run, or now. */
@@ -21,7 +22,7 @@ export const stretch = ({ from, to }: { from?: number; to?: number }) =>
 export const minute = (time: number) => formats.minute.format(time);
 export const zoneName = (time: number) => zonePart(formats.name, time);
 /** How far the map's local time is ahead of UTC, in milliseconds. */
-export function zoneOffset(time: number) {
+function zoneOffset(time: number) {
   const [, sign, hours, minutes] = /([+-])(\d+):(\d+)/.exec(zonePart(formats.offset, time)) ?? ["", "+", "0", "0"];
   return Number(sign + 1) * (Number(hours) * 60 + Number(minutes)) * 60_000;
 }
@@ -59,5 +60,6 @@ export function reportAge(now: number, measuredAt: string) {
   return age(now - time);
 }
 const ordinals = new Intl.PluralRules("en", { type: "ordinal" });
-export const ordinal = (n: number) => n + (({ one: "st", two: "nd", few: "rd" } as Record<string, string>)[ordinals.select(n)] ?? "th");
+const suffix: Partial<Record<Intl.LDMLPluralRule, string>> = { one: "st", two: "nd", few: "rd" };
+export const ordinal = (n: number) => n + (suffix[ordinals.select(n)] ?? "th");
 export const commandName = { "move-to": "Move", takeoff: "Take off", "return-home": "Return home", land: "Land" } as const;

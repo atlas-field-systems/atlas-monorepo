@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { AssetEnd, Assignment, Report, Work } from "@atlas-field-systems/gateway/sdk";
 import { isTaskUpdate, type Position, type TaskId, type TaskUpdate } from "@atlas-field-systems/protocol";
-import { flightState, sighting, type RoverStart } from "./devices.ts";
+import { flightState, sighting } from "./devices.ts";
+import type { RoverStart } from "../setup.ts";
 import { resetWork, type AtRover, type RoverAction } from "../model.ts";
 
 type Task = Work["tasks"][number];
@@ -217,7 +218,6 @@ export function createRover(
         if (!isTaskUpdate(outcome)) return "Supply a valid failure reason";
         update(outcome);
         reportQueue();
-        return;
       }
     }
   }
@@ -230,8 +230,8 @@ export function createRover(
       if (state.elevation !== undefined) step({ kind: "tilt", rover: key, elevation: state.elevation });
     }
     if (paused) return measure();
-    if (mode === "auto" && !running && state.queue.length)
-      step({ kind: "start", rover: key, task: state.queue[0] });
+    const task = state.queue[0];
+    if (mode === "auto" && !running && task) step({ kind: "start", rover: key, task });
     if (running) {
       const { id } = running;
       if (taskSteps > 0) {
@@ -242,7 +242,7 @@ export function createRover(
       return;
     }
     if (route.length === 1) return measure();
-    measure(approach(state.position, route[waypoint], patrolSteps));
+    measure(approach(state.position, route[waypoint]!, patrolSteps));
     if (--patrolSteps === 0) {
       waypoint = (waypoint + 1) % route.length;
       patrolSteps = 10;

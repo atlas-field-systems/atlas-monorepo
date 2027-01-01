@@ -1,5 +1,6 @@
 // The Observations on show. The latest of each, or the last ones inside the stretch of time the operator picked.
 import { create } from "zustand";
+import { shallow } from "zustand/shallow";
 import { desk, usePicture, type Sighting } from "./core";
 import { idOf, timeOf } from "./sightings";
 import { useUi } from "./ui";
@@ -12,7 +13,7 @@ export const useReports = create<Record<string, Sighting[]>>(() => ({}));
 function include(reports: Sighting[], sighting: Sighting) {
   const time = timeOf(sighting);
   const at = reports.findLastIndex(r => timeOf(r) <= time);
-  if (at >= 0 && timeOf(reports[at]) === time) return reports.with(at, sighting);
+  if (at >= 0 && timeOf(reports[at]!) === time) return reports.with(at, sighting);
   return reports.toSpliced(at + 1, 0, sighting);
 }
 
@@ -25,7 +26,7 @@ export function openReports(sighting: Sighting) {
   let pending: Sighting[] | undefined = [];
   function record(next: Sighting) {
     if (pending) pending.push(next);
-    else useReports.setState(all => ({ [id]: include(all[id], next) }));
+    else useReports.setState(all => ({ [id]: include(all[id]!, next) }));
   }
   const current = desk.watchObservation(sourceId, thread, record);
   const earlier = desk.watchLateReport(sourceId, late => {
@@ -58,20 +59,18 @@ function show() {
     const last = useReports.getState()[idOf(latest)]?.findLast(sighting => timeOf(sighting) <= to);
     return last && timeOf(last) >= from ? [last] : [];
   });
-  const old = useSeen.getState();
-  if (next.length !== old.length || next.some((sighting, i) => sighting !== old[i])) useSeen.setState(next, true);
+  if (!shallow(next, useSeen.getState())) useSeen.setState(next, true);
 }
-usePicture.subscribe((now, old) => {
-  if (now.run !== old.run) {
-    closeReports();
-    useReports.setState({}, true);
-  }
-  if (now.status === "live" && old.status !== "live") {
-    const again = now.sightings.filter(sighting => opened.has(idOf(sighting)));
-    closeReports();
-    again.forEach(openReports);
-  }
-  if (now.sightings !== old.sightings) show();
+usePicture.subscribe(p => p.run, () => {
+  closeReports();
+  useReports.setState({}, true);
 });
+usePicture.subscribe(p => p.status, status => {
+  if (status !== "live") return;
+  const again = usePicture.getState().sightings.filter(sighting => opened.has(idOf(sighting)));
+  closeReports();
+  again.forEach(openReports);
+});
+usePicture.subscribe(p => p.sightings, show);
 useReports.subscribe(show);
-useUi.subscribe((now, old) => { if (now.seen !== old.seen) show(); });
+useUi.subscribe(ui => ui.seen, show);

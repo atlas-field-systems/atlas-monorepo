@@ -1,3 +1,4 @@
+import * as z from "zod/mini";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -11,12 +12,13 @@ export function service(dir: string) {
   function system(...args: string[]) {
     return execFileSync("systemctl", ["--user", ...args], { stdio: "pipe", encoding: "utf8" }).trim();
   }
+  const row = z.looseObject({ at: z.string(), event: z.string(), error: z.optional(z.string()) });
   function logs() {
-    return readFileSync(log, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));
+    return readFileSync(log, "utf8").split("\n").filter(Boolean).map(line => row.parse(JSON.parse(line)));
   }
   function install() {
     const quote = (value: string) => JSON.stringify(value.replaceAll("%", "%%"));
-    const cli = [process.execPath, process.argv[1], "serve", dir].map(quote).join(" ");
+    const cli = [process.execPath, process.argv[1]!, "serve", dir].map(quote).join(" ");
     const address = process.env.ATLAS_IP_INTERFACE;
     writeFileSync(log, "", { mode: 0o600 });
     writeFileSync(path, `[Unit]
@@ -50,7 +52,7 @@ WantedBy=default.target
       throw error;
     }
   }
-  function boot(action: string) {
+  function boot(action: string | undefined) {
     if (action === "enable") {
       const linger = execFileSync("loginctl", ["show-user", String(process.getuid!()), "-p", "Linger", "--value"], { encoding: "utf8" });
       if (linger.trim() !== "yes") throw Error("Run loginctl enable-linger for this account before enabling startup at boot.");

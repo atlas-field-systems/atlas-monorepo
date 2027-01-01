@@ -4,12 +4,12 @@ import { workspace } from "./browser.js";
 
 const description = { type: "rover", commands: ["return-home"], reports: [], settings: [], limits: {} };
 const work = `
-  import { desk, useEvents, usePicture } from "./core";
+  import { desk, useActivity, usePicture } from "./core";
   import { jobsOf, send } from "./work";
   import { describe } from "./describe";
-  const jobs = () => jobsOf(useEvents.getState(), "A1", usePicture.getState().tasks);
+  const jobs = () => jobsOf(useActivity.getState().events, "A1", usePicture.getState().tasks);
   const command = doItNow => send({ type: "command", assetId: "A1", action: { command: "return-home" }, ...(doItNow && { doItNow }) });
-  window.atlas = { desk, jobs, send, command, useEvents, describe };
+  window.atlas = { desk, jobs, send, command, useActivity, describe };
 `;
 
 async function scout(t, panels = "") {
@@ -31,15 +31,15 @@ test("A Task ends when the Gateway confirms it never sent it", async t => {
     await atlas.command();
     await atlas.send({ type: "cancel", taskId: "T1" });
   });
-  await page.waitForFunction(() => atlas.useEvents.getState().some(e => e.type === "cancelRequested"));
+  await page.waitForFunction(() => atlas.useActivity.getState().events.some(e => e.type === "cancelRequested"));
   const pending = await page.evaluate(() => atlas.jobs()[0]);
   assert.equal(pending.end, undefined);
 
   const reply = await north.request({ type: "confirmUnsent", requestId: "drop", assetId: "A1", taskId: "T1" });
   assert.equal(reply.type, "accepted");
-  await page.waitForFunction(() => atlas.useEvents.getState().some(e => e.type === "confirmedUnsent"));
+  await page.waitForFunction(() => atlas.useActivity.getState().events.some(e => e.type === "confirmedUnsent"));
   const { job, event, history, activity } = await page.evaluate(() => {
-    const event = atlas.useEvents.getState().find(e => e.type === "confirmedUnsent");
+    const event = atlas.useActivity.getState().events.find(e => e.type === "confirmedUnsent");
     const task = id => "Return home " + id;
     return {
       job: atlas.jobs()[0], event,
@@ -65,7 +65,7 @@ test("Live and fresh Task timelines keep the confirmed outcome and earlier steps
   await execution(north, "T1", "failed", started, "Blocked");
   for (const fresh of [false, true]) {
     if (fresh) await openPage(work);
-    await page.waitForFunction(() => atlas.useEvents.getState().some(e => e.type === "task" && e.update.state === "failed"));
+    await page.waitForFunction(() => atlas.useActivity.getState().events.some(e => e.type === "task" && e.update.state === "failed"));
     const job = await page.evaluate(() => atlas.jobs()[0]);
     assert.deepEqual([job.end, job.endedAt, job.reason, job.queuedAt, job.startedAt],
       ["done", Date.parse(ended), undefined, Date.parse(queued), Date.parse(started)]);
@@ -79,7 +79,7 @@ test("Live and fresh views include unsent work cancelled by an offline replaceme
   await page.evaluate(async () => { await atlas.command(); await atlas.command(true); });
   for (const fresh of [false, true]) {
     if (fresh) await openPage(work);
-    await page.waitForFunction(() => atlas.useEvents.getState().some(e => e.type === "taskRequested" && e.task.id === "T2"));
+    await page.waitForFunction(() => atlas.useActivity.getState().events.some(e => e.type === "taskRequested" && e.task.id === "T2"));
     const [cancelled, replacement] = await page.evaluate(() => atlas.jobs());
     const ended = await page.evaluate(() => atlas.desk.task("T1").execution.eventTime);
     assert.deepEqual([cancelled.end, cancelled.endedAt, cancelled.startedAt, replacement.end],

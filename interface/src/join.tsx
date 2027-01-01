@@ -5,27 +5,27 @@ import { createRoot } from "react-dom/client";
 function SignIn({ interrupted, done }: { interrupted: boolean; done: (signedIn: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(interrupted ? "Sign-in interrupted. Try again." : "");
-  const password = useRef<HTMLInputElement>(null);
+  const username = useRef<HTMLInputElement>(null), password = useRef<HTMLInputElement>(null);
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    const fields = new FormData(event.currentTarget);
+    const secret = password.current!;
     setBusy(true);
     setError("");
     try {
-      await login(location.origin, String(fields.get("username")), String(fields.get("password")));
+      await login(location.origin, username.current!.value, secret.value);
       done(true);
     } catch (error) {
       if (error instanceof TransportError) return done(false);
-      setError(error instanceof AuthenticationError ? "Wrong username or password." : (error as Error).message);
+      setError(error instanceof AuthenticationError ? "Wrong username or password." : (error instanceof Error ? error.message : String(error)));
       setBusy(false);
-      password.current!.value = "";
-      password.current!.focus();
+      secret.value = "";
+      secret.focus();
     }
   }
   return (
     <form className="sign-in" onSubmit={submit}>
       <h1>Sign in to Atlas</h1>
-      <label>Username<input name="username" autoComplete="username" autoFocus required /></label>
+      <label>Username<input ref={username} name="username" autoComplete="username" autoFocus required /></label>
       <label>Password<input ref={password} name="password" type="password" autoComplete="current-password" required /></label>
       {error && <p role="alert" data-tone="bad">{error}</p>}
       <button disabled={busy}>{busy ? "Signing in" : "Sign in"}</button>
@@ -65,7 +65,7 @@ export async function join() {
         root.unmount();
         boot.textContent = "Connecting to Core";
       } else {
-        boot.textContent = "Waiting for Core. " + (error as Error).message;
+        boot.textContent = "Waiting for Core. " + (error instanceof Error ? error.message : String(error));
         await new Promise(resolve => setTimeout(resolve, 1000));
       }
     }

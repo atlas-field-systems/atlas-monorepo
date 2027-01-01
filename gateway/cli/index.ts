@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import * as z from "zod/mini";
 import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -8,16 +9,17 @@ import { temporaryStorage } from "../src/reports.js";
 import { start } from "../src/gateway.js";
 import { createRoverFile } from "../fieldlinks/ip/files.js";
 import { fieldlink, install, links, loadFieldlinks } from "./fieldlinks.js";
-import { directory, setup, readKey, trusted, type Settings } from "./setup.js";
+import { directory, setup, readKey, trusted, settings as settingsFile, type Settings } from "./setup.js";
 import { service } from "./service.js";
 
 const json = process.argv.includes("--json");
+const commandName = process.argv[2] ?? "";
 function output(message: string, fields: unknown) {
   console.log(json ? JSON.stringify(fields) : message);
 }
 
 function settings(dir: string): Settings {
-  return JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
+  return settingsFile.parse(JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")));
 }
 
 async function run(config: Settings, dir?: string, ready?: (reason?: string) => void) {
@@ -35,7 +37,7 @@ async function run(config: Settings, dir?: string, ready?: (reason?: string) => 
     ready?.(reason);
   }
   const storage = dir ?? temporaryStorage();
-  while (true) {
+  for (;;) {
     const link = fieldlink(config.fieldlink).default(config.options);
     await start(config, link, storage, startup);
     // systemd replaces the saved process. Keep the foreground terminal and piped key.
@@ -44,7 +46,7 @@ async function run(config: Settings, dir?: string, ready?: (reason?: string) => 
 }
 
 async function command() {
-  if (["setup", "start", "serve"].includes(process.argv[2])) await loadFieldlinks();
+  if (["setup", "start", "serve"].includes(commandName)) await loadFieldlinks();
   const optionFlags = Object.fromEntries(Array.from(links.values()).flatMap(link =>
     link.options.map(({ name }) => [name, { type: "string" as const }])
   ));
@@ -80,12 +82,12 @@ async function command() {
     return output(saved.name + " set up", saved);
   }
   if (action === "rover-file") {
-    const trust = name ? settings(directory(name)).options.trust : flags.trust as string | undefined;
-    return createRoverFile({ ...values, trust });
+    const trust = name ? settings(directory(name)).options.trust : flags.trust;
+    return createRoverFile({ ...values, trust: typeof trust === "string" ? trust : undefined });
   }
   if (action === "serve") {
     let previous: string | undefined;
-    return run(settings(name), name, (status = "") => {
+    return run(settings(name!), name, (status = "") => {
       if (status !== previous) execFileSync("systemd-notify", ["--ready", "--status=" + status]);
       previous = status;
     });
@@ -108,7 +110,8 @@ async function command() {
     const prefix = resolve(import.meta.dirname, "../../../..");
     execFileSync("npm", ["install", "--global", "--prefix", prefix, "--offline", "--no-audit",
       "--ignore-scripts", "--no-update-notifier", realpathSync(name)], { stdio: "pipe" });
-    const { version } = JSON.parse(readFileSync(join(import.meta.dirname, "package.json"), "utf8"));
+    const manifest = readFileSync(join(import.meta.dirname, "package.json"), "utf8");
+    const { version } = z.object({ version: z.string() }).parse(JSON.parse(manifest));
     return output("Gateway " + version + " installed. Restart each Gateway when ready.", { version });
   }
   if (action === "boot") {
@@ -135,7 +138,7 @@ try {
   await command();
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
-  if (process.argv[2] === "serve") console.log(JSON.stringify({ at: new Date().toISOString(), event: "error", error: message }));
+  if (commandName === "serve") console.log(JSON.stringify({ at: new Date().toISOString(), event: "error", error: message }));
   else console.error(json ? JSON.stringify({ error: message }) : message);
-  process.exit(process.argv[2] === "serve" ? 78 : 1);
+  process.exit(commandName === "serve" ? 78 : 1);
 }

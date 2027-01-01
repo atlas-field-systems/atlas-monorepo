@@ -23,6 +23,7 @@ import { DatabaseSync } from "node:sqlite";
 import {
   isActivityEvent,
   isEntry,
+  isOperatingArea,
   type Api,
   type AssetRecord as Asset,
   type AssetReport,
@@ -40,7 +41,11 @@ const actions = {
   land: "land",
 };
 
-function credit(actor: Api["Contributor"]) {
+export function admin(session?: Api["Session"]): session is Api["InterfaceSession"] & { role: "admin" } {
+  return session?.kind === "interface" && session.role === "admin";
+}
+
+export function credit(actor: Api["Contributor"]) {
   return actor.kind === "interface" ? (actor.username ?? actor.id) : actor.id;
 }
 
@@ -58,38 +63,34 @@ function applyReport(asset: Asset, measurement: AssetReport, receivedAt: string)
   )
     return false;
 
-  const index = asset.reports.findIndex((current) =>
-    measurement.report === "setting"
-      ? current.report === "setting" && current.setting === measurement.setting
-      : current.report === measurement.report,
-  );
+  const index = asset.reports.findIndex(current => current.report === measurement.report);
   if (index === -1) asset.reports.push(measurement);
-  else if (asset.reports[index].measuredAt <= measurement.measuredAt)
+  else if (asset.reports[index]!.measuredAt <= measurement.measuredAt)
     asset.reports[index] = measurement;
   else return false;
   return true;
 }
 
 type Task = Api["AttributedTask"];
+export interface RunRecords extends Records {
+  tasks?: Task[];
+  objects?: Api["FileEvent"]["object"][];
+  features?: Api["AttributedFeature"][];
+  jobs?: Api["AttributedJob"][];
+}
 
-function unfinished(task: Task) {
+function unfinished(task: Api["TaskRecord"]) {
   return waiting(task) || task.execution.state === "running";
 }
 
-function applyCancellation(
-  asset: Asset,
-  tasks: Map<string, Task>,
-  entry: Api["CancelRequested"] | Api["TaskRequested"],
-) {
-  if (!entry.targets) return [];
-  const { actor, decidedAt } = entry;
-  const changed = entry.targets.map(({ taskId, confirmedBy }) => {
+function applyRequest(asset: Asset, tasks: Map<string, Task>, entry: Api["CancelRequested"] | Api["TaskRequested"]) {
+  const { actor, decidedAt, targets = [] } = entry;
+  const changed = targets.map(({ taskId, confirmedBy }) => {
     const task = tasks.get(taskId)!;
     const updated: Task = {
       ...task,
       cancellation: {
-        requestedBy: credit(actor),
-        requestedAt: decidedAt,
+        requestedBy: credit(actor), requestedAt: decidedAt,
         ...(confirmedBy && { confirmedBy, confirmedAt: decidedAt }),
       },
       execution: confirmedBy
@@ -99,19 +100,16 @@ function applyCancellation(
     tasks.set(taskId, updated);
     return updated;
   });
-  asset.wantedQueue = asset.wantedQueue.filter((id) => unfinished(tasks.get(id)!));
+  if (targets.length) asset.wantedQueue = asset.wantedQueue.filter(id => unfinished(tasks.get(id)!));
+  if (entry.type === "taskRequested") {
+    tasks.set(entry.task.id, entry.task);
+    asset.wantedQueue.push(entry.task.id);
+    changed.push(entry.task);
+  }
   return changed;
 }
 
-function applyRequest(asset: Asset, tasks: Map<string, Task>, entry: Api["TaskRequested"]) {
-  const changed = applyCancellation(asset, tasks, entry);
-  const { task } = entry;
-  tasks.set(task.id, task);
-  asset.wantedQueue.push(task.id);
-  return [...changed, task];
-}
-
-function waiting(task: Task) {
+function waiting(task: Api["TaskRecord"]) {
   return task.execution.state === "pending" || task.execution.state === "queued";
 }
 
@@ -129,8 +127,8 @@ function applyTask(
 ) {
   const { taskId, ...execution } = update;
   const confirmedBy = update.state === "running" ? undefined : source;
-  const task = tasks.get(taskId)!;
-  if (!unfinished(task)) return [];
+  const task = tasks.get(taskId);
+  if (!task || !unfinished(task)) return;
   const updated: Task = {
     ...task,
     execution: { ...execution, cancelRequested: !confirmedBy && task.execution.cancelRequested },
@@ -141,8 +139,8 @@ function applyTask(
   };
   tasks.set(taskId, updated);
   if (update.state === "running") {
-    if (asset.running && asset.running.taskId !== taskId)
-      asset.wantedQueue = asset.wantedQueue.filter((id) => id !== asset.running!.taskId);
+    const previous = asset.running?.taskId;
+    if (previous && previous !== taskId) asset.wantedQueue = asset.wantedQueue.filter(id => id !== previous);
     asset.running = { ...update, state: "running" };
     asset.queue ??= { effectiveAt: update.eventTime, taskIds: [] };
   } else {
@@ -156,50 +154,59 @@ function applyTask(
     asset.wantedQueue = asset.wantedQueue.filter((id) => id !== taskId);
   }
   if (asset.queue) asset.queue.taskIds = ordered(asset, tasks, asset.queue.taskIds);
-  return [updated];
+  return updated;
 }
 
-function confirmUnsent(asset: Asset, tasks: Map<string, Task>, entry: Api["ConfirmedUnsent"]) {
-  return applyTask(
-    asset,
-    tasks,
-    {
-      taskId: entry.taskId,
-      state: "cancelled",
-      eventTime: entry.receivedAt,
-    },
-    entry.actor.id,
-  );
+function confirmUnsent(asset: Asset, tasks: Map<string, Task>, { taskId, receivedAt, actor }: Api["ConfirmedUnsent"]) {
+  return applyTask(asset, tasks, { taskId, state: "cancelled", eventTime: receivedAt }, actor.id);
 }
 
 function applyQueue(asset: Asset, tasks: Map<string, Task>, queue: Api["QueueReceived"]["queue"]) {
-  const changed: Task[] = [];
   const { running } = asset;
-  if (running && running.eventTime < queue.effectiveAt && !queue.taskIds.includes(running.taskId))
-    delete asset.running;
-  asset.queue = { ...queue, taskIds: ordered(asset, tasks, queue.taskIds) };
-  for (const id of queue.taskIds) {
-    const task = tasks.get(id)!;
-    if (task.execution.state !== "pending") continue;
-    const updated: Task = {
-      ...task,
-      execution: { ...task.execution, state: "queued", eventTime: queue.effectiveAt },
-    };
-    tasks.set(id, updated);
-    changed.push(updated);
+  const { effectiveAt, taskIds } = queue;
+  if (running && running.eventTime < effectiveAt && !taskIds.includes(running.taskId)) delete asset.running;
+  asset.queue = { effectiveAt, taskIds: ordered(asset, tasks, taskIds.filter(id => tasks.has(id))) };
+  for (const id of taskIds) {
+    const task = tasks.get(id);
+    if (task?.execution.state === "pending")
+      tasks.set(id, { ...task, execution: { ...task.execution, state: "queued", eventTime: effectiveAt } });
   }
-  return changed;
 }
 
 type WorkReport = Api["TaskReceived"] | Api["QueueReceived"];
-type WorkChange =
+export type WorkChange =
   | WorkReport
+  | Api["CommandRefused"]
+  | Api["HandedOff"]
   | Api["ConfirmedUnsent"]
   | Api["CancelRequested"]
   | Api["Reordered"]
   | Api["TaskRequested"];
 
-type TimedChange = Api["ActivityEvent"] | Api["WorkDecision"];
+type AssetChange = Api["BacklogReceived"] | Api["ContactReceived"] | Api["AvailabilityReceived"]
+  | Api["SettingRequested"] | Api["Measured"];
+
+function applyChange(asset: Asset, change: AssetChange) {
+  switch (change.type) {
+    case "settingRequested":
+      asset.requestedSettings[change.setting.setting] = change.setting.value;
+      break;
+    case "backlog":
+      asset.catchingUp = change.gatewayPending || change.fieldlinkPending;
+      break;
+    case "contact":
+      asset.contact = { status: change.status };
+      break;
+    case "availability":
+      asset.availability = change.availableCommands;
+      break;
+    case "measured":
+      return applyReport(asset, change.measurement, change.receivedAt);
+  }
+  return true;
+}
+
+type TimedChange = Api["ActivityEvent"] | AssetChange;
 
 function eventTime(change: TimedChange) {
   if (change.type === "measured") return change.measurement.measuredAt;
@@ -238,10 +245,8 @@ function reconcile(asset: Asset, changes: WorkChange[], at?: string) {
     if (at && eventTime(change) > at) continue;
     switch (change.type) {
       case "taskRequested":
-        applyRequest(asset, tasks, change);
-        break;
       case "cancelRequested":
-        applyCancellation(asset, tasks, change);
+        applyRequest(asset, tasks, change);
         break;
       case "confirmedUnsent":
         confirmUnsent(asset, tasks, change);
@@ -251,18 +256,23 @@ function reconcile(asset: Asset, changes: WorkChange[], at?: string) {
         const included = new Set(change.wantedQueue);
         let next = 0;
         asset.wantedQueue = asset.wantedQueue.map((id) =>
-          included.has(id) ? change.wantedQueue[next++] : id,
+          included.has(id) ? change.wantedQueue[next++]! : id,
         );
         break;
       }
-      default:
+      case "queue":
+      case "task":
         reports.push(change);
+        break;
+      case "commandRefused":
+      case "handedOff":
+        break;
     }
   }
-  applyWorkReports(asset, tasks, reports);
-  if (asset.running) {
+  const running = applyWorkReports(asset, tasks, reports);
+  if (running) {
     // Promote the current Task without dropping wanted Tasks awaiting an outcome.
-    const { taskId } = asset.running;
+    const { taskId } = running;
     asset.wantedQueue = [taskId, ...asset.wantedQueue.filter((id) => id !== taskId)];
   }
   return tasks;
@@ -277,8 +287,7 @@ function applyWorkReports(asset: Asset, tasks: Map<string, Task>, reports: WorkR
     const previous = asset.running?.taskId;
     if (report.type === "task") {
       const { taskId, state, eventTime } = report.update;
-      if (!tasks.has(taskId)) continue;
-      const [task] = applyTask(asset, tasks, report.update);
+      const task = applyTask(asset, tasks, report.update);
       if (!task) continue;
       if (task.action.command === "return-home") {
         if (state === "running") {
@@ -291,24 +300,18 @@ function applyWorkReports(asset: Asset, tasks: Map<string, Task>, reports: WorkR
           asset.routeOriginSince = eventTime;
       } else if (unresolvedReturns.size && state === "done") asset.routeOriginSince = eventTime;
     } else {
-      applyQueue(asset, tasks, {
-        ...report.queue,
-        taskIds: report.queue.taskIds.filter((id) => tasks.has(id)),
-      });
+      applyQueue(asset, tasks, report.queue);
     }
     if (unresolvedReturns.size && previous !== asset.running?.taskId)
       asset.routeOriginSince = eventTime(report);
   }
+  return asset.running;
 }
 
 function markStale(asset: Asset, tasks: Map<string, Task>) {
   if (asset.contact.status === "no") {
-    asset.staleWork = {
-      queues: true,
-      taskIds: [...tasks.values()]
-        .filter((task) => task.assetId === asset.id && unfinished(task))
-        .map((task) => task.id),
-    };
+    const open = [...tasks.values()].filter(task => task.assetId === asset.id && unfinished(task));
+    asset.staleWork = { queues: true, taskIds: open.map(task => task.id) };
   } else delete asset.staleWork;
 }
 
@@ -404,16 +407,30 @@ export function openRun(
   data: string,
   mode: Api["RunMode"],
   clock: () => Date,
-  send: (records: Records, lateReport?: Api["LateReport"]) => void,
+  send: (records: RunRecords, lateReport?: Api["LateReport"]) => void,
   heightAt?: HeightAt,
   initialAdmin?: Api["Login"],
   restarting = true,
 ) {
   const now = () => clock().toISOString();
+  const decided = <T extends Api["Entry"]["actor"]>(actor: T, decidedAt = now()) =>
+    ({ source: "core", actor, decidedAt } as const);
   const startedAt = now();
   const active = resumeRun(data);
   const run = active?.run ?? startedAt;
   const path = join(data, run + ".jsonl");
+  function recordReport(
+    sender: string, input: Api["ObserveRequest"] | Api["ReportRequest"] | Api["QueueRequest"] | Api["TaskRequest"],
+    receivedAt: string,
+  ) {
+    const source = input.type === "observe" ? { pluginId: sender } : { gatewayId: sender, assetId: input.assetId };
+    const reading = input.type === "queue" ? { report: input.type, effectiveAt: input.queue.effectiveAt }
+      : input.type === "task" ? { report: input.type, eventTime: input.update.eventTime }
+      : { report: input.measurement.report, measuredAt: input.measurement.report === "observation"
+          ? input.measurement.observedAt : input.measurement.measuredAt };
+    const trace = { run, ...source, reportId: input.reportId, ...reading, receivedAt };
+    appendFileSync(join(data, "diagnostics.log"), JSON.stringify(trace) + "\n");
+  }
   const uploads = join(data, "uploads");
   mkdirSync(uploads, { recursive: true });
   const db = new DatabaseSync(join(data, "atlas.sqlite"));
@@ -426,42 +443,42 @@ export function openRun(
   }
 
   const tasks = new Map<string, Task>();
-  const assetSources = new Map<string, string>();
-  const objects = new Map<string, Api["FileEvent"]["object"]>();
+  const files = new Map<string, { object: Api["FileEvent"]["object"]; assetId?: string }>();
   let area: Api["OperatingArea"] | undefined;
   // The active log owns progress. Carry the last value into the next Run at archive time.
   db.exec("CREATE TABLE IF NOT EXISTS operatingArea(id INTEGER PRIMARY KEY, value TEXT NOT NULL)");
   if (!active) {
     const saved = db.prepare("SELECT value FROM operatingArea WHERE id=1").get();
-    if (saved) area = JSON.parse(String(saved.value));
+    if (saved) {
+      const value: unknown = JSON.parse(String(saved.value));
+      if (!isOperatingArea(value)) throw Error("Invalid operating area");
+      area = value;
+    }
   }
-  const features = new Map<string, Api["FeatureEvent"][]>();
+  const features = new Map<string, [Api["FeatureEvent"], ...Api["FeatureEvent"][]]>();
   const terrain = new AbortController();
   const threads = new Map<
     string,
     { latest: Api["Sighting"]; sightings: Map<string, Api["Sighting"]> }
   >();
   const lastThread = new Map<string, number>();
-  const sent = new Set<string>();
-  const handedOff = new Set<string>();
+  const delivery = new Map<string, "dispatched" | "handedOff">();
   const activity: Api["ActivityEvent"][] = [];
   const devices = new Map<string, Api["Device"]>();
   const pendingManagement = new Map<string, Api["ManagementEvent"]>();
-  const openGrants = new Set<string>();
+  const openGrants = new Map<string, boolean>();
   const control = (pluginId: string) => ({
     pluginId,
-    mayCommandAssets: auth ? auth.mayCommandAssets(pluginId) : openGrants.has(pluginId),
+    mayCommandAssets: auth ? auth.mayCommandAssets(pluginId) : openGrants.get(pluginId) ?? false,
   });
   type Job = Api["JobEvent"]["job"];
-  const resultsByJob = new Map<string, Api["WorkingResults"]>();
-  const jobs = new Map<string, Job>();
-  const ongoing = new Set<string>();
+  const jobs = new Map<string, { job: Job; ongoing: boolean; results: Api["WorkingResults"] }>();
   function unfinishedJob(job: Job) {
     return job.execution.state === "pending" || job.execution.state === "running";
   }
-  function pendingAndRunning(pluginId: string) {
-    return [...jobs.values()]
-      .filter((job) => job.pluginId === pluginId && unfinishedJob(job))
+  function unfinishedJobs(pluginId?: string) {
+    return Array.from(jobs.values(), entry => entry.job)
+      .filter(job => (!pluginId || job.pluginId === pluginId) && unfinishedJob(job))
       .map(liveJob);
   }
   function liveJob(job: Job) {
@@ -469,31 +486,28 @@ export function openRun(
     return { ...job, stale };
   }
   const plugins = new Map<string, NonNullable<Records["plugins"]>[number]>();
+  const availablePlugin = (id: string) => auth && !auth.hasRegistration(id) ? undefined : plugins.get(id);
   db.exec(
     "CREATE TABLE IF NOT EXISTS installations(hash BLOB PRIMARY KEY, run TEXT NOT NULL, pluginId TEXT NOT NULL)",
   );
   const gateways = new Map<string, GatewayRecord>();
-  const history = new Map<
-    string,
-    {
-      registration: Api["AssetRegistered"];
-      work: WorkChange[];
-      decisions: Api["WorkDecision"][];
-      verdict: Asset["contact"];
-      connections: (Api["Connected"] | Api["Disconnected"] | Api["Started"])[];
-      changes: (
-        | Api["BacklogReceived"]
-        | Api["ContactReceived"]
-        | Api["AvailabilityReceived"]
-        | Api["SettingRequested"]
-        | Api["Measured"]
-      )[];
-    }
-  >();
-  const assets = new Map<string, Asset>();
-  function publish(records: Records, lateReport?: Api["LateReport"]) {
-    for (const asset of records.assets) markStale(asset, tasks);
-    send(records, lateReport);
+  const participants = { interface: devices, plugin: plugins, gateway: gateways };
+  type Timeline = {
+    registration: Api["AssetRegistered"];
+    current: Asset;
+    work: WorkChange[];
+    verdict: Asset["contact"];
+    connections: (Api["Connected"] | Api["Disconnected"] | Api["Started"])[];
+    changes: AssetChange[];
+  };
+  const assets = new Map<string, Timeline>();
+  function registered(gatewayId: string, assetId: string) {
+    const timeline = assets.get(assetId);
+    if (timeline?.registration.source === gatewayId) return timeline;
+  }
+  function publish({ gateways = [], assets = [], ...changes }: Partial<RunRecords> = {}, lateReport?: Api["LateReport"]) {
+    for (const asset of assets) markStale(asset, tasks);
+    send({ gateways, assets, ...changes }, lateReport);
   }
   function writeEntry(entry: Api["Entry"]) {
     if (!isEntry(entry)) throw Error("Invalid Run entry");
@@ -522,72 +536,56 @@ export function openRun(
       threads.set(key, timeline);
       return;
     }
-    if (entry.type === "dispatched") sent.add(entry.taskId);
-    else if (entry.type === "jobResultsReplaced") {
-      const { results, ...summary } = entry;
-      resultsByJob.set(entry.job.id, results);
-      activity.push(summary);
-    } else if (isActivityEvent(entry))
-      activity.push(entry.type === "registered" ? structuredClone(entry) : entry);
-    if (entry.type === "fileUploaded" && entry.source !== "core")
-      assetSources.set(entry.object.id, entry.source);
-    if (entry.type === "jobStarted") {
-      const { id, pluginId, type } = entry.job;
-      const declaration = plugins.get(pluginId)!.pluginJobTypes.find((item) => item.type === type);
-      if (declaration?.mode === "ongoing") ongoing.add(id);
+    if (entry.type === "dispatched" || entry.type === "handedOff") delivery.set(entry.taskId, entry.type);
+    if ("job" in entry) {
+      const { job } = entry;
+      if (entry.type === "jobStarted") {
+        const declaration = plugins.get(job.pluginId)!.pluginJobTypes.find(item => item.type === job.type);
+        jobs.set(job.id, { job, ongoing: declaration?.mode === "ongoing", results: [] });
+      } else {
+        const current = jobs.get(job.id)!;
+        current.job = job;
+        if (entry.type === "jobResultsReplaced") {
+          const { results, ...summary } = entry;
+          current.results = results;
+          activity.push(summary);
+          return;
+        }
+      }
     }
-    if ("job" in entry) jobs.set(entry.job.id, entry.job);
-    if ("object" in entry) objects.set(entry.object.id, entry.object);
+    if (isActivityEvent(entry)) activity.push(entry);
+    if ("object" in entry) {
+      const { object, source } = entry;
+      const assetId = source === "core" ? files.get(object.id)?.assetId : source;
+      files.set(object.id, { object, assetId });
+    }
     if ("feature" in entry) {
-      const timeline = features.get(entry.feature.id) ?? [];
-      timeline.push(entry);
-      features.set(entry.feature.id, timeline);
+      const timeline = features.get(entry.feature.id);
+      if (timeline) timeline.push(entry);
+      else features.set(entry.feature.id, [entry]);
     }
-    if (entry.type === "pluginControl" && mode === "open") {
-      if (entry.mayCommandAssets) openGrants.add(entry.pluginId);
-      else openGrants.delete(entry.pluginId);
-    }
+    if (entry.type === "pluginControl" && mode === "open")
+      openGrants.set(entry.pluginId, entry.mayCommandAssets);
     if (entry.type === "started") {
-      for (const plugin of plugins.values()) plugin.contact.status = "no";
-      for (const gateway of gateways.values()) gateway.contact.status = "no";
-      for (const device of devices.values()) device.contact.status = "no";
-      for (const timeline of history.values()) timeline.connections.push(entry);
+      for (const table of [plugins, gateways, devices])
+        for (const participant of table.values()) participant.contact.status = "no";
+      for (const timeline of assets.values()) timeline.connections.push(entry);
     }
     if (entry.type === "connected" || entry.type === "disconnected") {
       const session = entry.type === "connected" ? entry.actor : entry.session;
-      if (session.kind === "interface") {
-        if (entry.type === "connected")
-          devices.set(session.id, {
-            ...session,
-            contact: { status: "yes", lastContactAt: entry.decidedAt },
-          });
-        else devices.get(session.id)!.contact.status = "no";
-        return;
+      const { id, name } = session;
+      if (entry.type === "disconnected") participants[session.kind].get(id)!.contact.status = "no";
+      else {
+        const contact = { status: "yes", lastContactAt: entry.decidedAt } as const;
+        switch (session.kind) {
+          case "interface": devices.set(id, { ...session, contact }); break;
+          case "plugin": plugins.set(id, { id, name, contact, pluginJobTypes: entry.pluginJobTypes ?? [] }); break;
+          case "gateway": gateways.set(id, { assetIds: [], ...gateways.get(id), id, name, contact }); break;
+        }
       }
-      if (session.kind === "plugin") {
-        if (entry.type === "connected")
-          plugins.set(session.id, {
-            id: session.id,
-            name: session.name,
-            pluginJobTypes: entry.pluginJobTypes ?? [],
-            contact: { status: "yes", lastContactAt: entry.decidedAt },
-          });
-        else plugins.get(session.id)!.contact.status = "no";
-        return;
-      }
-      const gateway = gateways.get(session.id) ?? {
-        id: session.id,
-        name: session.name,
-        assetIds: [],
-        contact: { status: "unknown" },
-      };
-      gateway.name = session.name;
-      gateway.contact =
-        entry.type === "connected"
-          ? { status: "yes", lastContactAt: entry.decidedAt }
-          : { ...gateway.contact, status: "no" };
-      gateways.set(session.id, gateway);
-      for (const id of gateway.assetIds) history.get(id)!.connections.push(entry);
+      if (session.kind === "gateway")
+        for (const assetId of gateways.get(id)!.assetIds) assets.get(assetId)!.connections.push(entry);
+      return;
     }
     if (entry.type === "management") {
       const { action, outcome, managementId, gatewayId } = entry;
@@ -604,100 +602,24 @@ export function openRun(
         ...structuredClone(entry.details),
       });
     if (entry.type === "health") gateways.get(entry.source)!.health = entry.health;
-    if (entry.type === "contact") history.get(entry.source)!.verdict = { status: entry.status };
-    if (entry.type === "settingRequested") history.get(entry.assetId)!.changes.push(entry);
-    if (entry.type === "task") {
-      const timeline = history.get(entry.source)!;
-      timeline.work.push(entry);
-      timeline.decisions.push({
-        type: entry.type,
-        receivedAt: entry.receivedAt,
-        gatewayId: entry.actor.id,
-        update: entry.update,
-      });
-    }
-    if (entry.type === "queue") {
-      const timeline = history.get(entry.source)!;
-      timeline.work.push(entry);
-      timeline.decisions.push({
-        type: entry.type,
-        receivedAt: entry.receivedAt,
-        gatewayId: entry.actor.id,
-        queue: entry.queue,
-      });
-    }
-    if (entry.type === "confirmedUnsent" || entry.type === "handedOff") {
-      const timeline = history.get(entry.assetId)!;
-      if (entry.type === "confirmedUnsent") timeline.work.push(entry);
-      else handedOff.add(entry.taskId);
-      timeline.decisions.push({
-        type: entry.type,
-        receivedAt: entry.receivedAt,
-        taskId: entry.taskId,
-        gatewayId: entry.actor.id,
-      });
-    }
-    if (entry.type === "cancelRequested") {
-      const timeline = history.get(entry.assetId)!;
-      timeline.work.push(entry);
-      timeline.decisions.push({
-        type: entry.type,
-        decidedAt: entry.decidedAt,
-        targets: entry.targets,
-        requestedBy: credit(entry.actor),
-      });
-    }
-    if (entry.type === "reordered") {
-      const timeline = history.get(entry.assetId)!;
-      timeline.work.push(entry);
-      timeline.decisions.push({
-        type: entry.type,
-        decidedAt: entry.decidedAt,
-        wantedQueue: entry.wantedQueue,
-        requestedBy: credit(entry.actor),
-      });
-    }
-    if (entry.type === "taskRequested") {
-      // Reserve creation order across Assets before reconciling each Asset separately.
-      tasks.set(entry.task.id, entry.task);
-      const timeline = history.get(entry.task.assetId)!;
-      timeline.work.push(entry);
-      timeline.decisions.push({
-        type: "accepted",
-        decidedAt: entry.decidedAt,
-        task: entry.task,
-        targets: entry.targets,
-      });
-    }
-    if (entry.type === "commandRefused") {
-      const { assetId, action, reason, decidedAt, doItNow } = entry;
-      history.get(assetId)?.decisions.push({
-        type: "refused",
-        action,
-        reason,
-        decidedAt,
-        doItNow,
-        requestedBy: entry.actor.kind === "gateway" ? undefined : credit(entry.actor),
-      });
-    }
     if (entry.type === "registered") {
       gateways.get(entry.source)!.assetIds.push(entry.asset.id);
-      history.set(entry.asset.id, {
-        registration: structuredClone(entry),
-        work: [],
-        decisions: [],
-        changes: [],
-        verdict: entry.asset.contact,
-        connections: [],
+      assets.set(entry.asset.id, {
+        registration: entry, current: structuredClone(entry.asset), verdict: entry.asset.contact,
+        work: [], changes: [], connections: [],
       });
+    } else if (entry.type === "taskRequested") {
+      // Reserve creation order across Assets before reconciling each Asset separately.
+      tasks.set(entry.task.id, entry.task);
+      assets.get(entry.task.assetId)!.work.push(entry);
+    } else if (entry.type === "settingRequested") assets.get(entry.assetId)!.changes.push(entry);
+    else if ("assetId" in entry) assets.get(entry.assetId)?.work.push(entry);
+    else if (entry.type === "task" || entry.type === "queue") assets.get(entry.source)!.work.push(entry);
+    else if (entry.type === "backlog" || entry.type === "contact" || entry.type === "availability" || entry.type === "measured") {
+      const timeline = assets.get(entry.source)!;
+      if (entry.type === "contact") timeline.verdict = { status: entry.status };
+      timeline.changes.push(entry);
     }
-    if (
-      entry.type === "backlog" ||
-      entry.type === "contact" ||
-      entry.type === "availability" ||
-      entry.type === "measured"
-    )
-      history.get(entry.source)!.changes.push(entry);
   }
   if (active) {
     for (const line of active.lines) {
@@ -712,18 +634,11 @@ export function openRun(
   const auth = mode === "normal" ? access(db, clock, initialAdmin) : undefined;
   if (restarting && area?.status === "failed") area = { ...area, status: "downloading" };
   // Rebuild contact and work with the new start, but leave the log untouched until replay succeeds.
-  const started: Api["Started"] = {
-    type: "started",
-    mode,
-    source: "core",
-    actor: "core",
-    decidedAt: startedAt,
-    area,
-  };
+  const started: Api["Started"] = { type: "started", mode, ...decided("core", startedAt), area };
   index(started);
-  for (const id of history.keys()) {
-    const restored = assetAt(id)!;
-    assets.set(id, restored.asset);
+  for (const timeline of assets.values()) {
+    const restored = replay(timeline);
+    timeline.current = restored.asset;
     for (const task of restored.tasks ?? []) tasks.set(task.id, task);
   }
   if (active?.tornLog) saveIncompleteEntry(data, run, active.tornLog, startedAt);
@@ -731,110 +646,79 @@ export function openRun(
   writeEntry(started);
   interruptManagement("Core restarted");
 
-  function connection(id: string, entry: Api["Connected"] | Api["Disconnected"]) {
-    append(entry);
+  function presence(session: Api["Session"], online: boolean) {
+    const { id } = session;
+    if (session.kind === "interface") return publish();
+    if (session.kind === "plugin") return publish({
+      plugins: [plugins.get(id)!], jobs: unfinishedJobs(id), pluginControls: online ? [control(id)] : undefined,
+    });
     const gateway = gateways.get(id)!;
-    const online = entry.type === "connected";
-    const affected = gateway.assetIds.map((id) => {
-      const timeline = history.get(id)!;
-      const asset = assets.get(id)!;
-      asset.contact = online ? timeline.verdict : { status: "no" };
-      return asset;
+    const affected = gateway.assetIds.map(assetId => {
+      const { current, verdict } = assets.get(assetId)!;
+      current.contact = online ? verdict : { status: "no" };
+      return current;
     });
     publish({ gateways: [gateway], assets: affected });
   }
+  function restartsGateway({ action }: Api["ManagementEvent"]) {
+    return action.type === "restart" && action.target === "gateway";
+  }
   function interruptManagement(reason: string, disconnectedGatewayId?: string) {
     for (const pending of pendingManagement.values()) {
-      if (disconnectedGatewayId) {
-        if (pending.gatewayId !== disconnectedGatewayId) continue;
-        if (pending.action.type === "restart" && pending.action.target === "gateway") continue;
-      }
+      if (disconnectedGatewayId && (pending.gatewayId !== disconnectedGatewayId || restartsGateway(pending))) continue;
       append({ ...pending, decidedAt: now(), outcome: { status: "unknown", reason } });
     }
   }
   function disconnect(session: Api["Session"], actor: Api["Disconnected"]["actor"] = "core") {
     if (session.kind === "gateway") interruptManagement("Gateway disconnected", session.id);
-    const entry: Api["Disconnected"] = {
-      type: "disconnected",
-      source: "core",
-      actor,
-      session,
-      decidedAt: now(),
-    };
-    if (session.kind === "gateway") connection(session.id, entry);
-    else {
-      append(entry);
-      publish({
-        gateways: [],
-        assets: [],
-        jobs: session.kind === "plugin" ? pendingAndRunning(session.id) : undefined,
-        plugins: session.kind === "plugin" ? [plugins.get(session.id)!] : undefined,
-      });
-    }
+    append({ type: "disconnected", ...decided(actor), session });
+    presence(session, false);
   }
-  function identify(
-    input:
-      | Api["GatewayConnect"]
-      | Api["InterfaceSession"]
-      | Api["PluginConnect"]
-      | {
-          kind: "plugin";
-          name: string;
-          pluginId?: string;
-          keyId: string;
-          pluginJobTypes?: Api["PluginConnect"]["pluginJobTypes"];
-        },
-  ): Api["Session"] | "busy" | "unknown" | "invalid" {
-    if (input.kind === "interface") {
-      const actor = input;
-      append({ type: "connected", actor, source: "core", decidedAt: now() });
-      publish({ gateways: [], assets: [] });
+  function identify(input: Api["Connect"]) {
+    const { kind, name } = input;
+    if (auth && !("key" in input || "ticket" in input)) return "signIn";
+    if (kind === "interface") {
+      if ("ticket" in input && !auth) return "open";
+      const user = "ticket" in input ? auth?.consume(input.ticket) : { id: input.deviceId, role: "admin" as const };
+      if (!user) return "ticket";
+      const actor = { kind, name, ...user };
+      append({ type: "connected", ...decided(actor) });
+      presence(actor, true);
       return actor;
     }
-    if (input.kind === "plugin") {
+    const key = "key" in input ? auth?.program(kind, input.key, run) : undefined;
+    if ("key" in input && !key) return "key";
+    if (kind === "plugin") {
       const { pluginJobTypes = [] } = input;
-      const types = new Set<string>();
-      for (const job of pluginJobTypes) {
-        if (!job.type.trim() || types.has(job.type)) return "invalid";
-        types.add(job.type);
-        const names = new Set<string>();
-        for (const option of job.options) {
-          if (!option.name.trim() || names.has(option.name)) return "invalid";
-          if (option.kind === "choice" && !option.choices.includes(option.default))
-            return "invalid";
-          names.add(option.name);
-        }
+      const distinct = (names: string[]) => names.every(name => name.trim()) && new Set(names).size === names.length;
+      if (!distinct(pluginJobTypes.map(job => job.type))) return "invalid";
+      for (const { options } of pluginJobTypes) {
+        if (!distinct(options.map(option => option.name))) return "invalid";
+        if (options.some(option => option.kind === "choice" && !option.choices.includes(option.default))) return "invalid";
       }
-      const hash =
-        "installationId" in input
-          ? createHash("sha256").update(input.installationId).digest()
-          : undefined;
-      const resume =
-        "installationId" in input
-          ? (db.prepare("SELECT pluginId FROM installations WHERE hash=? AND run=?").get(hash!, run)
-              ?.pluginId as string | undefined)
-          : input.pluginId;
-      if (resume && plugins.get(resume)?.contact.status === "yes") return "busy";
-      const actor = { kind: input.kind, name: input.name, id: resume ?? id("P") };
-      append({ type: "connected", actor, source: "core", decidedAt: now(), pluginJobTypes });
-      if ("keyId" in input) auth!.bind(input.keyId, run, actor.id);
+      const hash = "installationId" in input ? createHash("sha256").update(input.installationId).digest() : undefined;
+      const resume = hash
+        ? db.prepare("SELECT pluginId FROM installations WHERE hash=? AND run=?").get(hash, run)?.pluginId
+        : key?.registrationId;
+      const pluginId = typeof resume === "string" ? resume : id("P");
+      if (plugins.get(pluginId)?.contact.status === "yes") return "busy";
+      const actor = { kind, name, id: pluginId };
+      append({ type: "connected", ...decided(actor), pluginJobTypes });
+      if (key) auth?.bind(key.id, run, pluginId);
       if (hash && !resume)
-        db.prepare("INSERT OR REPLACE INTO installations VALUES(?,?,?)").run(hash, run, actor.id);
-      publish({
-        gateways: [],
-        assets: [],
-        plugins: [plugins.get(actor.id)!],
-        jobs: pendingAndRunning(actor.id),
-        pluginControls: [control(actor.id)],
-      });
+        db.prepare("INSERT OR REPLACE INTO installations VALUES(?,?,?)").run(hash, run, pluginId);
+      presence(actor, true);
       return actor;
     }
-    const resume = input.previousRun && input.previousRun !== run ? undefined : input.gatewayId;
+    const resume = "key" in input ? key?.registrationId
+      : !input.previousRun || input.previousRun === run ? input.gatewayId : undefined;
     const existing = resume ? gateways.get(resume) : undefined;
     if (resume && !existing) return "unknown";
-    if (existing && existing.contact.status === "yes") return "busy";
-    const actor = { kind: input.kind, id: resume ?? id("G"), name: input.name };
-    connection(actor.id, { type: "connected", actor, source: "core", decidedAt: now() });
+    if (existing?.contact.status === "yes") return "busy";
+    const actor = { kind, id: resume ?? id("G"), name };
+    append({ type: "connected", ...decided(actor) });
+    presence(actor, true);
+    if (key) auth?.bind(key.id, run, actor.id);
     return actor;
   }
   function refusedCommand(
@@ -844,27 +728,18 @@ export function openRun(
     reason: string,
     doItNow?: true,
   ) {
-    append({
-      type: "commandRefused",
-      doItNow,
-      source: "core",
-      actor,
-      decidedAt: now(),
-      assetId,
-      action,
-      reason,
-    });
-    publish({ gateways: [], assets: [] });
+    append({ type: "commandRefused", ...decided(actor), assetId, action, reason, doItNow });
+    publish();
   }
   function cancellationTarget(task: Task): Api["CancellationTargets"][number] {
-    return { taskId: task.id, ...(!sent.has(task.id) && { confirmedBy: "core" }) };
+    return { taskId: task.id, ...(!delivery.has(task.id) && { confirmedBy: "core" }) };
   }
   function inspectRun(): Api["RunInspection"] {
     return {
       run,
       warning: "Ending a Run cannot stop physical motion.",
       ...(jobs.size && {
-        unfinishedJobs: structuredClone([...jobs.values()].filter(unfinishedJob).map(liveJob)),
+        unfinishedJobs: structuredClone(unfinishedJobs()),
       }),
       unfinished: structuredClone([...tasks.values()].filter(unfinished)),
     };
@@ -883,7 +758,7 @@ export function openRun(
   ): Api["ManagementAccepted"] | Api["Refused"] {
     const { gatewayId, action, requestId } = message;
     let reason;
-    if (actor.kind !== "interface" || actor.role !== "admin") reason = "Only an Admin can do this.";
+    if (!admin(actor)) reason = "Only an Admin can do this.";
     else if (!online) reason = "The Gateway is offline. Try again when it reconnects.";
     else if (action.type === "edit") {
       const setting = editable(gatewayId, action);
@@ -899,16 +774,10 @@ export function openRun(
     }
     const managementId = randomUUID();
     append({
-      type: "management",
-      actor,
-      gatewayId,
-      managementId,
-      action,
-      source: "core",
-      decidedAt: now(),
+      type: "management", ...decided(actor), gatewayId, managementId, action,
       outcome: reason ? { status: "refused", reason } : { status: "relayed" },
     });
-    publish({ gateways: [], assets: [] });
+    publish();
     return reason
       ? { type: "refused", requestId, reason }
       : { type: "accepted", requestId, managementId };
@@ -921,28 +790,15 @@ export function openRun(
   ) {
     const region = regionFor(measurement.location);
     if (!region) return false;
-    append({
-      type: "observed",
-      source: measurement.sourceId,
-      actor,
-      measurement,
-      region,
-      receivedAt,
-    });
+    append({ type: "observed", source: measurement.sourceId, actor, measurement, region, receivedAt });
     const { sourceId, thread, observedAt, sensor, location } = measurement;
     const timeline = threads.get(sourceId + "." + thread)!;
     const sighting = timeline.sightings.get(observedAt)!;
-    const share = () => {
-      if (timeline.latest === sighting)
-        publish({ gateways: [], assets: [], observations: [sighting] });
-      else
-        publish(
-          { gateways: [], assets: [] },
-          actor.kind === "plugin"
-            ? { pluginId: sourceId, ...sighting }
-            : { assetId: sourceId, ...sighting },
-        );
-    };
+    const late = actor.kind === "plugin" ? { pluginId: sourceId } : { assetId: sourceId };
+    function share() {
+      if (timeline.latest === sighting) publish({ observations: [sighting] });
+      else publish({}, { ...late, ...sighting });
+    }
     share();
     if (
       heightAt &&
@@ -952,16 +808,7 @@ export function openRun(
       void terrainRegion(location, heightAt, terrain.signal).then((region) => {
         if (!region || terrain.signal.aborted || timeline.sightings.get(observedAt) !== sighting)
           return;
-        append({
-          type: "refined",
-          source: "core",
-          actor: "core",
-          sourceId,
-          thread,
-          observedAt,
-          region,
-          decidedAt: now(),
-        });
+        append({ type: "refined", ...decided("core"), sourceId, thread, observedAt, region });
         share();
       });
     }
@@ -978,6 +825,27 @@ export function openRun(
     const feature = features.get(target)?.at(-1)?.feature;
     return kind === "geo-feature" && !!feature && !("deletedAt" in feature);
   }
+  function changeAsset({ current: asset, work }: Timeline, change: AssetChange) {
+    append(change);
+    if (!applyChange(asset, change) && change.type === "measured") {
+      const { measurement, receivedAt } = change;
+      return publish({}, { assetId: asset.id, receivedAt, measurement });
+    }
+    if (change.type === "backlog") reconcile(asset, work);
+    publish({ assets: [asset] });
+  }
+
+  function initialWork(actor: Api["Contributor"], createdAt: string) {
+    return {
+      attribution: { createdBy: credit(actor), createdAt },
+      execution: { state: "pending", eventTime: createdAt, cancelRequested: false },
+    } as const;
+  }
+  function requestWork(asset: Asset, entry: Api["CancelRequested"] | Api["TaskRequested"]) {
+    append(entry);
+    publish({ assets: [asset], tasks: applyRequest(asset, tasks, entry) });
+  }
+
   function request(
     actor: Api["Session"],
     message: Exclude<
@@ -991,76 +859,53 @@ export function openRun(
     >,
   ): Reply {
     const { requestId } = message;
-    const refuse = (reason: string): Reply => ({ type: "refused", requestId, reason });
-    if (message.type === "selectArea") {
-      if (actor.kind !== "interface" || actor.role !== "admin")
-        return refuse("Only an Admin can do this.");
-      const { outline } = message;
-      if (outline.west >= outline.east || outline.south >= outline.north)
-        return refuse("Draw a rectangle from southwest to northeast.");
-      const selected: Api["OperatingArea"] = { outline, percent: 0, status: "downloading" };
-      append({ type: "areaSelected", source: "core", actor, decidedAt: now(), area: selected });
-      publish({ gateways: [], assets: [], area: selected });
-      return { type: "accepted", requestId };
+    const accepted = { type: "accepted", requestId } as const;
+    const refuse = (reason: string): Reply => {
+      if (message.type === "command")
+        refusedCommand(actor, message.assetId, message.action, reason, message.doItNow);
+      return { type: "refused", requestId, reason };
+    };
+    if (message.type === "selectArea" || message.type === "inspectRun" || message.type === "setPluginControl") {
+      if (!admin(actor)) return refuse("Only an Admin can do this.");
+      if (message.type === "inspectRun") return { ...accepted, inspection: inspectRun() };
+      if (message.type === "selectArea") {
+        const { outline } = message;
+        if (outline.west >= outline.east || outline.south >= outline.north)
+          return refuse("Draw a rectangle from southwest to northeast.");
+        const selected: Api["OperatingArea"] = { outline, percent: 0, status: "downloading" };
+        append({ type: "areaSelected", ...decided(actor), area: selected });
+        publish({ area: selected });
+        return accepted;
+      }
+      const { pluginId, mayCommandAssets } = message;
+      if (!availablePlugin(pluginId))
+        return refuse("Choose a Plugin with access to this Run.");
+      append({ type: "pluginControl", ...decided(actor), pluginId, mayCommandAssets });
+      auth?.setPluginControl(pluginId, mayCommandAssets);
+      publish({ pluginControls: [control(pluginId)] });
+      return accepted;
     }
     if (message.type === "observe") {
-      const { measurement, reportId } = message;
+      const { measurement } = message;
       if (actor.kind !== "plugin" || measurement.sourceId !== actor.id)
         return refuse("A Plugin can only send its own sightings.");
       const receivedAt = now();
       if (!observe(actor, measurement, receivedAt)) return refuse("Invalid Observation polygon");
-      const trace = {
-        run,
-        pluginId: actor.id,
-        reportId,
-        report: measurement.report,
-        measuredAt: measurement.observedAt,
-        receivedAt,
-      };
-      appendFileSync(join(data, "diagnostics.log"), JSON.stringify(trace) + "\n");
-      return { type: "accepted", requestId };
+      recordReport(actor.id, message, receivedAt);
+      return accepted;
     }
-    if (message.type === "setPluginControl") {
-      if (actor.kind !== "interface" || actor.role !== "admin")
-        return refuse("Only an Admin can do this.");
-      const { pluginId, mayCommandAssets } = message;
-      if (!plugins.has(pluginId) || (auth && !auth.hasRegistration(pluginId)))
-        return refuse("Choose a Plugin with access to this Run.");
-      append({
-        type: "pluginControl",
-        source: "core",
-        actor,
-        decidedAt: now(),
-        pluginId,
-        mayCommandAssets,
-      });
-      auth?.setPluginControl(pluginId, mayCommandAssets);
-      publish({ gateways: [], assets: [], pluginControls: [control(pluginId)] });
-      return { type: "accepted", requestId };
-    }
+    if (actor.kind === "interface" && actor.role === "observer") return refuse("Only an Operator or Admin can do this.");
     if (message.type === "devices") {
-      if (actor.kind !== "interface" || actor.role === "observer")
-        return refuse("Only an Operator or Admin can do this.");
-      return { type: "accepted", requestId, devices: [...devices.values()] };
-    }
-    if (message.type === "inspectRun") {
-      if (actor.kind !== "interface" || actor.role !== "admin")
-        return refuse("Only an Admin can do this.");
-      return { type: "accepted", requestId, inspection: inspectRun() };
-    }
-    if (actor.kind === "interface" && actor.role === "observer") {
-      const reason = "Only an Operator or Admin can do this.";
-      if (message.type === "command")
-        refusedCommand(actor, message.assetId, message.action, reason, message.doItNow);
-      return refuse(reason);
+      if (actor.kind !== "interface") return refuse("Only an Operator or Admin can do this.");
+      return { ...accepted, devices: [...devices.values()] };
     }
     if (message.type === "startJob") {
       if (actor.kind === "gateway") return refuse("Interface or Plugin required");
       const { pluginId, jobType, target, options } = message;
       if (actor.kind === "plugin" && actor.id === pluginId)
         return refuse("Another Plugin required");
-      const plugin = plugins.get(pluginId);
-      if (!plugin || (auth && !auth.hasRegistration(pluginId)))
+      const plugin = availablePlugin(pluginId);
+      if (!plugin)
         return refuse("Choose a Plugin with access to this Run.");
       const declaration = plugin.pluginJobTypes.find((item) => item.type === jobType);
       if (!declaration) return refuse("Choose a Job this Plugin offers.");
@@ -1077,39 +922,26 @@ export function openRun(
       if (Object.keys(options).length !== declaration.options.length)
         return refuse("Fill in each option listed for this Job.");
       for (const option of declaration.options) {
-        const value = options[option.name];
-        if (
-          !Object.hasOwn(options, option.name) ||
-          (option.kind === "number"
-            ? typeof value !== "number"
-            : typeof value !== "string" ||
-              (option.kind === "choice" && !option.choices.includes(value)))
-        ) {
-          if (option.kind === "choice")
-            return refuse(`Choose a listed value for “${option.label}”.`);
-          const format = option.kind === "number" ? "a number" : "text";
-          return refuse(`Enter ${format} for “${option.label}”.`);
-        }
+        const { kind, name, label } = option;
+        const value = Object.hasOwn(options, name) ? options[name] : undefined;
+        if (kind === "choice" && (typeof value !== "string" || !option.choices.includes(value)))
+          return refuse(`Choose a listed value for “${label}”.`);
+        if (kind === "number" && typeof value !== "number") return refuse(`Enter a number for “${label}”.`);
+        if (kind === "text" && typeof value !== "string") return refuse(`Enter text for “${label}”.`);
       }
       const decidedAt = now();
       const job: Job = {
-        id: id("J"),
-        pluginId,
-        type: jobType,
-        target,
-        options,
-        attribution: { createdBy: credit(actor), createdAt: decidedAt },
-        execution: { state: "pending", eventTime: decidedAt, cancelRequested: false },
-        resultCount: 0,
+        id: id("J"), pluginId, type: jobType, target, options, ...initialWork(actor, decidedAt), resultCount: 0,
       };
-      append({ type: "jobStarted", source: "core", actor, decidedAt, job });
-      publish({ gateways: [], assets: [], jobs: [liveJob(job)] });
-      return { type: "accepted", requestId, jobId: job.id };
+      append({ type: "jobStarted", ...decided(actor, decidedAt), job });
+      publish({ jobs: [liveJob(job)] });
+      return { ...accepted, jobId: job.id };
     }
     if (message.type === "cancelJob" || message.type === "reportJob") {
       const { jobId } = message;
-      const previous = jobs.get(jobId);
-      if (!previous) return refuse("This Job is not in this Run.");
+      const current = jobs.get(jobId);
+      if (!current) return refuse("This Job is not in this Run.");
+      const { job: previous, ongoing } = current;
       const { execution } = previous;
       if (!unfinishedJob(previous)) return refuse("This Job has already ended.");
       let job: Job;
@@ -1118,11 +950,11 @@ export function openRun(
           return refuse("Operator or another Plugin required");
         if (execution.cancelRequested) return refuse("Someone has already requested cancellation.");
         job = { ...previous, execution: { ...execution, cancelRequested: true } };
-        append({ type: "jobCancelRequested", source: "core", actor, decidedAt: now(), job });
+        append({ type: "jobCancelRequested", ...decided(actor), job });
       } else {
         if (actor.kind !== "plugin" || actor.id !== previous.pluginId)
           return refuse("Only the Plugin assigned to this Job can report its progress or results.");
-        if (ongoing.has(previous.id)) {
+        if (ongoing) {
           if (message.state === "done") return refuse("Ongoing Jobs cannot report done");
           if (message.state === "cancelled" && !execution.cancelRequested)
             return refuse("Stop request required");
@@ -1138,29 +970,29 @@ export function openRun(
         };
         append({ type: "jobReported", source: actor.id, actor, receivedAt: now(), job });
       }
-      publish({ gateways: [], assets: [], jobs: [liveJob(job)] });
-      return { type: "accepted", requestId, jobId };
+      publish({ jobs: [liveJob(job)] });
+      return { ...accepted, jobId };
     }
     if (message.type === "replaceFileNote" || message.type === "deleteFile") {
       if (actor.kind === "gateway") return refuse("Interface or Plugin required");
       const { objectId } = message;
-      const previous = objects.get(objectId);
+      const previous = files.get(objectId)?.object;
       if (!previous || "deletedAt" in previous) return refuse("This file is no longer available.");
       const decidedAt = now();
       const { id, attribution } = previous;
-      const decision = { source: "core" as const, actor, decidedAt };
+      const decision = decided(actor, decidedAt);
       const entry: Api["FileEvent"] =
         message.type === "deleteFile"
           ? { ...decision, type: "fileDeleted", object: { id, attribution, deletedAt: decidedAt } }
           : { ...decision, type: "fileNoteReplaced", object: { ...previous, note: message.note } };
       append(entry);
-      publish({ gateways: [], assets: [], objects: [entry.object] });
-      return { type: "accepted", requestId, objectId };
+      publish({ objects: [entry.object] });
+      return { ...accepted, objectId };
     }
     if (message.type === "saveJobResult") {
       if (actor.kind !== "interface") return refuse("Only an Operator or Admin can do this.");
       const { jobId, result } = message;
-      const feature = resultsByJob.get(jobId)?.find((item) => isDeepStrictEqual(item, result));
+      const feature = jobs.get(jobId)?.results.find((item) => isDeepStrictEqual(item, result));
       if (!feature) return refuse("Choose a result still in the list.");
       if (!feature.label.trim()) return refuse("Give the drawing a label before sharing it.");
       message = { type: "createFeature", requestId, feature };
@@ -1173,19 +1005,15 @@ export function openRun(
       if (actor.kind === "gateway") return refuse("Interface or Plugin required");
       if ("feature" in message && !validGeometry(message.feature.geometry))
         return refuse("Check the drawing for crossing edges or missing points.");
-      const previous =
-        "featureId" in message ? features.get(message.featureId)?.at(-1)?.feature : undefined;
+      const previous = "featureId" in message ? features.get(message.featureId)?.at(-1)?.feature : undefined;
       if ("featureId" in message && (!previous || "deletedAt" in previous))
         return refuse("This drawing is no longer on the map.");
       const decidedAt = now();
       const identity = {
         id: previous?.id ?? id("M"),
-        attribution: previous?.attribution ?? {
-          createdBy: credit(actor),
-          createdAt: decidedAt,
-        },
+        attribution: previous?.attribution ?? { createdBy: credit(actor), createdAt: decidedAt },
       };
-      const decision = { source: "core" as const, actor, decidedAt };
+      const decision = decided(actor, decidedAt);
       const entry: Api["FeatureEvent"] =
         message.type === "deleteFeature"
           ? { ...decision, type: "featureDeleted", feature: { ...identity, deletedAt: decidedAt } }
@@ -1195,128 +1023,72 @@ export function openRun(
               feature: { ...identity, ...message.feature },
             };
       append(entry);
-      publish({ gateways: [], assets: [], features: [entry.feature] });
-      return { type: "accepted", requestId, featureId: identity.id };
+      publish({ features: [entry.feature] });
+      return { ...accepted, featureId: identity.id };
     }
-    if (
-      actor.kind === "plugin" &&
-      !control(actor.id).mayCommandAssets &&
-      (message.type === "command" ||
-        message.type === "cancel" ||
-        message.type === "setting" ||
-        message.type === "reorder")
-    ) {
-      const reason = controlDenied;
-      if (message.type === "command")
-        refusedCommand(actor, message.assetId, message.action, reason, message.doItNow);
-      return refuse(reason);
-    }
-    if (message.type === "cancel") {
-      if (actor.kind === "gateway") return refuse("Interface required");
-      const task = tasks.get(message.taskId);
-      if (!task || !unfinished(task))
-        return refuse("Choose a Task that is still in progress or waiting.");
-      if (task.execution.cancelRequested)
-        return refuse("Someone has already requested cancellation.");
-      const asset = assets.get(task.assetId)!;
-      const entry: Api["CancelRequested"] = {
-        type: "cancelRequested",
-        source: "core",
-        actor,
-        assetId: asset.id,
-        decidedAt: now(),
-        targets: [cancellationTarget(task)],
-      };
-      append(entry);
-      publish({ gateways: [], assets: [asset], tasks: applyCancellation(asset, tasks, entry) });
-      return { type: "accepted", requestId };
-    }
-    if (message.type === "reorder") {
-      if (actor.kind === "gateway") return refuse("Interface required");
-      const { assetId, wantedQueue } = message;
-      const asset = assets.get(assetId);
-      if (!asset) return refuse("This Asset is not in this Run.");
-      const current = new Set(asset.wantedQueue);
-      if (wantedQueue.length !== current.size || wantedQueue.some((id) => !current.has(id)))
-        return refuse("Include each Task in the queue once.");
-      if (asset.running && wantedQueue[0] !== asset.running.taskId)
-        return refuse("Keep the running Task first.");
-      if (asset.wantedQueue.some((id, i) => id !== wantedQueue[i] && !waiting(tasks.get(id)!)))
-        return refuse("Only waiting Tasks can be reordered.");
-      append({ type: "reordered", source: "core", actor, assetId, wantedQueue, decidedAt: now() });
-      asset.wantedQueue = [...wantedQueue];
-      publish({ gateways: [], assets: [asset] });
-      return { type: "accepted", requestId };
-    }
-    if (message.type === "setting") {
-      if (actor.kind === "gateway") return refuse("Interface required");
-      const { assetId, setting } = message;
-      const asset = assets.get(assetId);
-      if (!asset) return refuse("This Asset is not in this Run.");
-      if (!asset.description.settings.includes(setting.setting))
-        return refuse("This Asset cannot pause.");
-      append({
-        type: "settingRequested",
-        source: "core",
-        actor,
-        assetId,
-        setting,
-        decidedAt: now(),
-      });
-      asset.requestedSettings[setting.setting] = setting.value;
-      publish({ gateways: [], assets: [asset] });
-      return { type: "accepted", requestId };
-    }
-    if (message.type === "command") {
-      const { assetId, action } = message;
-      const reject = (reason: string) => {
-        refusedCommand(actor, assetId, action, reason, message.doItNow);
-        return refuse(reason);
-      };
-      if (actor.kind === "gateway") return reject("Send Commands from the Interface.");
-      const asset = assets.get(assetId);
-      if (!asset) return reject("This Asset is not in this Run.");
-      if (auth && !auth.hasRegistration(history.get(assetId)!.registration.source))
-        return reject(
-          "This Gateway can no longer accept new Tasks. Choose an Asset on another Gateway.",
-        );
+    if (message.type === "command" || message.type === "cancel" || message.type === "setting" || message.type === "reorder") {
+      if (actor.kind === "plugin" && !control(actor.id).mayCommandAssets) return refuse(controlDenied);
+      if (actor.kind === "gateway")
+        return refuse(message.type === "command" ? "Send Commands from the Interface." : "Interface required");
+      if (message.type === "cancel") {
+        const task = tasks.get(message.taskId);
+        if (!task || !unfinished(task))
+          return refuse("Choose a Task that is still in progress or waiting.");
+        if (task.execution.cancelRequested)
+          return refuse("Someone has already requested cancellation.");
+        const asset = assets.get(task.assetId)!.current;
+        requestWork(asset, {
+          type: "cancelRequested", ...decided(actor), assetId: asset.id, targets: [cancellationTarget(task)],
+        });
+        return accepted;
+      }
+      const { assetId } = message;
+      const timeline = assets.get(assetId);
+      if (!timeline) return refuse("This Asset is not in this Run.");
+      const { current: asset, registration } = timeline;
+      if (message.type === "reorder") {
+        const { wantedQueue } = message;
+        const current = new Set(asset.wantedQueue);
+        if (wantedQueue.length !== current.size || wantedQueue.some((id) => !current.has(id)))
+          return refuse("Include each Task in the queue once.");
+        if (asset.running && wantedQueue[0] !== asset.running.taskId)
+          return refuse("Keep the running Task first.");
+        if (asset.wantedQueue.some((id, i) => id !== wantedQueue[i] && !waiting(tasks.get(id)!)))
+          return refuse("Only waiting Tasks can be reordered.");
+        append({ type: "reordered", ...decided(actor), assetId, wantedQueue });
+        asset.wantedQueue = [...wantedQueue];
+        publish({ assets: [asset] });
+        return accepted;
+      }
+      if (message.type === "setting") {
+        const { setting } = message;
+        if (!asset.description.settings.includes(setting.setting)) return refuse("This Asset cannot pause.");
+        changeAsset(timeline, { type: "settingRequested", ...decided(actor), assetId, setting });
+        return accepted;
+      }
+      const { action } = message;
+      if (auth && !auth.hasRegistration(registration.source))
+        return refuse("This Gateway can no longer accept new Tasks. Choose an Asset on another Gateway.");
       if (!asset.description.commands.includes(action.command))
-        return reject(`This Asset cannot ${actions[action.command]}.`);
+        return refuse(`This Asset cannot ${actions[action.command]}.`);
       const { maxAltitude } = asset.description.limits;
-      const altitude =
-        action.command === "move-to"
-          ? action.position.altitude
-          : action.command === "takeoff"
-            ? action.altitude
-            : undefined;
+      const altitude = action.command === "move-to" ? action.position.altitude
+        : action.command === "takeoff" ? action.altitude : undefined;
       if (altitude !== undefined && maxAltitude !== undefined && altitude > maxAltitude)
-        return reject(
+        return refuse(
           `Too high. The limit is ${maxAltitude.toLocaleString("en-US", { maximumSignificantDigits: 21 })} m above sea level.`,
         );
       const decidedAt = now();
       const task: Api["TaskRequested"]["task"] = {
-        id: id("T"),
-        assetId,
-        action,
-        attribution: { createdBy: credit(actor), createdAt: decidedAt },
-        execution: { state: "pending", eventTime: decidedAt, cancelRequested: false },
+        id: id("T"), assetId, action, ...initialWork(actor, decidedAt),
       };
       const targets = message.doItNow
         ? [...tasks.values()]
             .filter((old) => old.assetId === assetId && unfinished(old))
             .map(cancellationTarget)
         : undefined;
-      const entry: Api["TaskRequested"] = {
-        type: "taskRequested",
-        source: "core",
-        actor,
-        decidedAt,
-        task,
-        targets,
-      };
-      append(entry);
-      publish({ gateways: [], assets: [asset], tasks: applyRequest(asset, tasks, entry) });
-      return { type: "accepted", requestId, taskId: task.id };
+      requestWork(asset, { type: "taskRequested", ...decided(actor, decidedAt), task, targets });
+      return { ...accepted, taskId: task.id };
     }
     if (actor.kind !== "gateway") return refuse("Only a Gateway can send this request.");
 
@@ -1333,175 +1105,98 @@ export function openRun(
         } else if ("value" in outcome) return refuse("Restart has no setting value");
       }
       // Core may have accepted another restart just before the old connection closed.
-      const restart = pending.action.type === "restart" && pending.action.target === "gateway";
       const decidedAt = now();
-      const answered = restart
-        ? [...pendingManagement.values()].filter(
-            (r) => r.gatewayId === actor.id && r.action.type === "restart" && r.action.target === "gateway",
-          )
+      const answered = restartsGateway(pending)
+        ? [...pendingManagement.values()].filter(r => r.gatewayId === actor.id && restartsGateway(r))
         : [pending];
       for (const request of answered) append({ ...request, outcome, source: actor.id, decidedAt });
-      publish({ gateways: "value" in outcome ? [gateway] : [], assets: [] });
-      return { type: "accepted", requestId };
+      publish({ gateways: "value" in outcome ? [gateway] : [] });
+      return accepted;
     }
     if (message.type === "gatewayDetails") {
       const { details } = message;
       append({ type: "gatewayDetails", source: actor.id, actor, details, receivedAt: now() });
-      publish({ gateways: [gateways.get(actor.id)!], assets: [] });
-      return { type: "accepted", requestId };
+      publish({ gateways: [gateways.get(actor.id)!] });
+      return accepted;
     }
     if (message.type === "health") {
       const { health } = message;
       if (gateway.health !== health) {
         append({ type: "health", source: actor.id, actor, health, receivedAt: now() });
-        publish({ gateways: [gateway], assets: [] });
+        publish({ gateways: [gateway] });
       }
-      return { type: "accepted", requestId };
+      return accepted;
     }
     if (message.type !== "register") {
       const { assetId } = message;
-      if (!gateway.assetIds.includes(assetId))
-        return refuse("Asset is not registered to this Gateway");
-      const asset = assets.get(assetId)!;
+      const timeline = registered(actor.id, assetId);
+      if (!timeline) return refuse("Asset is not registered to this Gateway");
+      const { current: asset, work } = timeline;
       if (message.type === "resumeAsset")
-        return { type: "accepted", requestId, assetId, lastThread: lastThread.get(assetId) ?? 0 };
+        return { ...accepted, assetId, lastThread: lastThread.get(assetId) ?? 0 };
       if (message.type === "confirmUnsent" || message.type === "handoff") {
         const task = tasks.get(message.taskId);
         if (!task || task.assetId !== assetId) return refuse("Unknown Task for this Asset");
+        const receipt = { actor, source: actor.id, assetId, taskId: task.id };
         if (message.type === "handoff") {
           if (!unfinished(task)) return refuse("Unfinished Task required");
-          append({
-            type: "handedOff",
-            actor,
-            source: actor.id,
-            assetId,
-            taskId: task.id,
-            receivedAt: now(),
-          });
-          publish({ gateways: [], assets: [] });
-          return { type: "accepted", requestId };
+          append({ type: "handedOff", ...receipt, receivedAt: now() });
+          publish();
+          return accepted;
         }
-        if (
-          !task.execution.cancelRequested ||
-          task.execution.state !== "pending" ||
-          handedOff.has(task.id)
-        )
+        if (!task.execution.cancelRequested || task.execution.state !== "pending" || delivery.get(task.id) === "handedOff")
           return refuse("Pending cancellation before Fieldlink handoff required");
-        const entry: Api["ConfirmedUnsent"] = {
-          type: "confirmedUnsent",
-          actor,
-          source: actor.id,
-          assetId,
-          taskId: task.id,
-          receivedAt: now(),
-        };
+        const entry: Api["ConfirmedUnsent"] = { type: "confirmedUnsent", ...receipt, receivedAt: now() };
         append(entry);
-        publish({ gateways: [], assets: [asset], tasks: confirmUnsent(asset, tasks, entry) });
-        return { type: "accepted", requestId };
+        publish({ assets: [asset], tasks: [confirmUnsent(asset, tasks, entry)!] });
+        return accepted;
       }
       if (message.type === "queue" || message.type === "task") {
         const ids = message.type === "queue" ? message.queue.taskIds : [message.update.taskId];
         if (ids.some((id) => tasks.get(id)?.assetId !== assetId))
           return refuse("Unknown Task for this Asset");
         const receivedAt = now();
-        const origin = { source: assetId, actor, receivedAt };
-        const trace = {
-          run,
-          gatewayId: actor.id,
-          assetId,
-          reportId: message.reportId,
-          report: message.type,
-          receivedAt,
-          ...(message.type === "queue"
-            ? { effectiveAt: message.queue.effectiveAt }
-            : { eventTime: message.update.eventTime }),
-        };
-        append(
-          message.type === "queue"
-            ? { ...origin, type: "queue", queue: message.queue }
-            : { ...origin, type: "task", update: message.update },
-        );
-        appendFileSync(join(data, "diagnostics.log"), JSON.stringify(trace) + "\n");
+        const { reportId, requestId, assetId: source, ...report } = message;
+        append({ ...report, source, actor, receivedAt });
+        recordReport(actor.id, message, receivedAt);
         const changed: Task[] = [];
-        for (const [id, task] of reconcile(asset, history.get(assetId)!.work)) {
+        for (const [id, task] of reconcile(asset, work)) {
           if (isDeepStrictEqual(task, tasks.get(id))) continue;
           tasks.set(id, task);
           changed.push(task);
         }
-        publish({ gateways: [], assets: [asset], tasks: changed });
-        return { type: "accepted", requestId };
+        publish({ assets: [asset], tasks: changed });
+        return accepted;
       }
-      if (message.type === "backlog") {
-        const { gatewayPending, fieldlinkPending } = message;
-        const catchingUp = gatewayPending || fieldlinkPending;
-        if (asset.catchingUp !== catchingUp) {
-          append({
-            type: "backlog",
-            source: assetId,
-            actor,
-            gatewayPending,
-            fieldlinkPending,
-            receivedAt: now(),
-          });
-          asset.catchingUp = catchingUp;
-          reconcile(asset, history.get(assetId)!.work);
-          publish({ gateways: [], assets: [asset] });
+      if (message.type === "backlog" || message.type === "contact" || message.type === "availability") {
+        if (message.type === "backlog" && asset.catchingUp === (message.gatewayPending || message.fieldlinkPending))
+          return accepted;
+        if (message.type === "contact" && asset.contact.status === message.status) return accepted;
+        if (message.type === "availability") {
+          const command = unsupported(message.availableCommands, asset.description.commands);
+          if (command) return refuse(`Command ${command} not declared`);
         }
-        return { type: "accepted", requestId };
+        const { assetId: source, requestId, ...update } = message;
+        changeAsset(timeline, { ...update, source, actor, receivedAt: now() });
+        return accepted;
       }
-      if (message.type === "contact") {
-        const { status } = message;
-        if (asset.contact.status !== status) {
-          append({ type: "contact", source: assetId, actor, status, receivedAt: now() });
-          asset.contact = { status };
-          publish({ gateways: [], assets: [asset] });
-        }
-        return { type: "accepted", requestId };
-      }
-      if (message.type === "availability") {
-        const { availableCommands } = message;
-        const command = unsupported(availableCommands, asset.description.commands);
-        if (command) return refuse(`Command ${command} not declared`);
-        append({
-          type: "availability",
-          source: assetId,
-          actor,
-          availableCommands,
-          receivedAt: now(),
-        });
-        asset.availability = availableCommands;
-        publish({ gateways: [], assets: [asset] });
-        return { type: "accepted", requestId };
-      }
-      const { measurement, reportId } = message;
+      const { measurement } = message;
       if (measurement.report === "setting") {
         if (!asset.description.settings.includes(measurement.setting))
           return refuse(`Setting ${measurement.setting} not declared`);
       } else if (!asset.description.reports.includes(measurement.report)) {
         const kind = measurement.report;
-        return refuse(`${kind[0].toUpperCase() + kind.slice(1)} not declared`);
+        return refuse(`${kind.charAt(0).toUpperCase() + kind.slice(1)} not declared`);
       }
       const receivedAt = now();
       if (measurement.report === "observation") {
         if (measurement.sourceId !== assetId) return refuse("Observation source must match Asset");
         if (!observe(actor, measurement, receivedAt)) return refuse("Invalid Observation polygon");
       } else {
-        append({ type: "measured", source: assetId, actor, measurement, receivedAt });
-        if (applyReport(asset, measurement, receivedAt)) publish({ gateways: [], assets: [asset] });
-        else publish({ gateways: [], assets: [] }, { assetId, receivedAt, measurement });
+        changeAsset(timeline, { type: "measured", source: assetId, actor, measurement, receivedAt });
       }
-      const trace = {
-        run,
-        gatewayId: actor.id,
-        assetId,
-        reportId,
-        report: measurement.report,
-        measuredAt:
-          measurement.report === "observation" ? measurement.observedAt : measurement.measuredAt,
-        receivedAt,
-      };
-      appendFileSync(join(data, "diagnostics.log"), JSON.stringify(trace) + "\n");
-      return { type: "accepted", requestId };
+      recordReport(actor.id, message, receivedAt);
+      return accepted;
     }
     const { name, description, availableCommands } = message.asset;
     const command = unsupported(availableCommands, description.commands);
@@ -1518,36 +1213,21 @@ export function openRun(
       wantedQueue: [],
     };
     append({ type: "registered", source: actor.id, actor, asset, decidedAt: now() });
-    assets.set(asset.id, asset);
     publish({ gateways: [gateway], assets: [asset] });
-    return { type: "accepted", requestId, assetId: asset.id, lastThread: 0 };
+    return { ...accepted, assetId: asset.id, lastThread: 0 };
   }
-  function assetAt(assetId: string, at?: string) {
-    const timeline = history.get(assetId);
-    if (!timeline || (at && timeline.registration.decidedAt > at)) return;
+  function replay(timeline: Timeline, at?: string) {
     const asset = structuredClone(timeline.registration.asset);
-    for (const change of timeline.changes) {
-      if (change.type === "settingRequested") {
-        if (!at || change.decidedAt <= at)
-          asset.requestedSettings[change.setting.setting] = change.setting.value;
-      } else if (change.type === "backlog") {
-        if (!at || change.receivedAt <= at)
-          asset.catchingUp = change.gatewayPending || change.fieldlinkPending;
-      } else if (change.type === "contact") {
-        if (!at || change.receivedAt <= at) asset.contact = { status: change.status };
-      } else if (change.type === "availability") {
-        if (!at || change.receivedAt <= at) asset.availability = change.availableCommands;
-      } else if (!at || change.measurement.measuredAt <= at)
-        applyReport(asset, change.measurement, change.receivedAt);
-    }
+    for (const change of timeline.changes)
+      if (!at || eventTime(change) <= at) applyChange(asset, change);
     const connection = timeline.connections.findLast((event) => !at || event.decidedAt <= at);
     if (connection && connection.type !== "connected") asset.contact = { status: "no" };
     const past = reconcile(asset, timeline.work, at);
     markStale(asset, past);
-    return { run, at, asset, tasks: past.size ? [...past.values()] : undefined };
+    return { asset, tasks: past.size ? [...past.values()] : undefined };
   }
   function trail(assetId: string) {
-    const timeline = history.get(assetId);
+    const timeline = assets.get(assetId);
     if (!timeline) return;
     const points: Api["TrailPoint"][] = [];
     for (const change of timeline.changes) {
@@ -1565,7 +1245,7 @@ export function openRun(
       interfaces: [...devices.values()].filter((d) => d.contact.status === "yes").length,
       plugins: [...plugins.values()].filter((p) => p.contact.status === "yes").length,
       gateways: [...gateways.values()].filter((g) => g.contact.status === "yes").length,
-      assets: [...assets.values()].filter((a) => a.contact.status === "yes").length,
+      assets: [...assets.values()].filter(a => a.current.contact.status === "yes").length,
     }),
     identify,
     manage,
@@ -1575,65 +1255,43 @@ export function openRun(
       if (area)
         db.prepare("INSERT OR REPLACE INTO operatingArea VALUES (1, ?)").run(JSON.stringify(area));
       interruptManagement("Run ended");
-      append({ type: "ended", source: "core", actor, decidedAt: now(), stop });
+      append({ type: "ended", ...decided(actor), stop });
       finishArchive(data, run);
       db.close();
     },
     recordDispatch(gatewayId: string, records: Records) {
-      const owned = gateways.get(gatewayId)!.assetIds;
       for (const task of records.tasks ?? []) {
-        if (!owned.includes(task.assetId) || sent.has(task.id) || !unfinished(tasks.get(task.id)!))
-          continue;
-        append({
-          type: "dispatched",
-          source: "core",
-          actor: "core",
-          gatewayId,
-          taskId: task.id,
-          decidedAt: now(),
-        });
+        if (delivery.has(task.id) || !unfinished(task) || !registered(gatewayId, task.assetId)) continue;
+        append({ type: "dispatched", ...decided("core"), gatewayId, taskId: task.id });
       }
     },
-    revoked(id: string) {
-      if (plugins.has(id)) publish({ gateways: [], assets: [], pluginControls: [control(id)] });
+    revoked: (id: string) => {
+      if (plugins.has(id)) publish({ pluginControls: [control(id)] });
     },
     lastThread: (id: string) => lastThread.get(id) ?? 0,
     disconnect,
     heartbeat(session: Api["Session"]) {
-      if (session.kind === "interface") {
-        devices.get(session.id)!.contact.lastContactAt = now();
-        return;
-      }
-      if (session.kind === "plugin") {
-        const plugin = plugins.get(session.id)!;
-        plugin.contact.lastContactAt = now();
-        publish({ gateways: [], assets: [], plugins: [plugin] });
-        return;
-      }
-      const gateway = gateways.get(session.id)!;
-      gateway.contact.lastContactAt = now();
-      publish({ gateways: [gateway], assets: [] });
+      const record = participants[session.kind].get(session.id)!;
+      record.contact.lastContactAt = now();
+      if ("assetIds" in record) publish({ gateways: [record] });
+      if ("pluginJobTypes" in record) publish({ plugins: [record] });
     },
     request,
     refusedCommand,
     providersSelected(actor: Api["InterfaceSession"], { tiles, terrain }: Api["MapProviders"]) {
-      append({
-        type: "providersSelected",
-        source: "core",
-        actor,
-        decidedAt: now(),
-        tiles: tiles.provider,
-        terrain: terrain.provider,
-      });
-      publish({ gateways: [], assets: [] });
+      append({ type: "providersSelected", ...decided(actor), tiles: tiles.provider, terrain: terrain.provider });
+      publish();
     },
     get activityCount() {
       return activity.length;
     },
     activity: (after: number, through: number) => activity.slice(after, through).sort(byEventTime),
-    workHistory: (assetId: string) => history.get(assetId)?.decisions.toSorted(byEventTime),
+    workHistory: (assetId: string) => assets.get(assetId)?.work.toSorted(byEventTime),
     trail,
-    assetAt,
+    assetAt(assetId: string, at: string) {
+      const timeline = assets.get(assetId);
+      if (timeline && timeline.registration.decidedAt <= at) return replay(timeline, at);
+    },
     sightings(sourceId: string, thread: number) {
       const timeline = threads.get(sourceId + "." + thread);
       if (!timeline) return;
@@ -1641,13 +1299,13 @@ export function openRun(
         a.measurement.observedAt.localeCompare(b.measurement.observedAt),
       );
     },
-    assetSource: (id: string) => assetSources.get(id),
+    assetSource: (id: string) => files.get(id)?.assetId,
     upload(actor: Api["Session"], input: Api["Upload"], bytes: Uint8Array): Api["UploadReply"] {
       const { requestId, name, note } = input;
       let origin;
       let createdBy: string;
       if (actor.kind === "gateway") {
-        if (!input.assetId || !gateways.get(actor.id)!.assetIds.includes(input.assetId))
+        if (!input.assetId || !registered(actor.id, input.assetId))
           return { type: "refused", requestId, reason: "Registered Asset required" };
         origin = { source: input.assetId, actor };
         createdBy = input.assetId;
@@ -1667,20 +1325,20 @@ export function openRun(
       const object = { id: id("F"), name, note, attribution: { createdAt: decidedAt, createdBy } };
       writeFileSync(join(uploads, object.id), bytes, { flag: "wx" });
       append({ type: "fileUploaded", ...origin, decidedAt, object });
-      publish({ gateways: [], assets: [], objects: [object] });
+      publish({ objects: [object] });
       return { type: "accepted", requestId, objectId: object.id };
     },
     download(objectId: string) {
-      const file = objects.get(objectId);
+      const file = files.get(objectId)?.object;
       if (file && !("deletedAt" in file)) return readFileSync(join(uploads, objectId));
     },
-    jobResults: (id: string) => (jobs.has(id) ? (resultsByJob.get(id) ?? []) : undefined),
+    jobResults: (id: string) => jobs.get(id)?.results,
     replaceJobResults(
       actor: Api["Session"],
       jobId: string,
       { requestId, results }: Api["ReplaceJobResults"],
     ): Api["JobResultsReply"] {
-      const previous = jobs.get(jobId);
+      const previous = jobs.get(jobId)?.job;
       if (actor.kind !== "plugin" || actor.id !== previous?.pluginId)
         return {
           type: "refused",
@@ -1690,15 +1348,8 @@ export function openRun(
       if (results.some((result) => !validGeometry(result.geometry)))
         return { type: "refused", requestId, reason: "Invalid result geometry" };
       const job = { ...previous, resultCount: results.length };
-      append({
-        type: "jobResultsReplaced",
-        source: actor.id,
-        actor,
-        receivedAt: now(),
-        job,
-        results,
-      });
-      publish({ gateways: [], assets: [], jobs: [liveJob(job)] });
+      append({ type: "jobResultsReplaced", source: actor.id, actor, receivedAt: now(), job, results });
+      publish({ jobs: [liveJob(job)] });
       return { type: "accepted", requestId, jobId };
     },
     featureHistory: (id: string) => features.get(id),
@@ -1712,29 +1363,23 @@ export function openRun(
         percent: percent ?? area.percent,
         status: percent === 100 ? "ready" : status,
       };
-      append({
-        type: status === "failed" ? "areaFailed" : "areaProgress",
-        source: "core",
-        actor: "core",
-        decidedAt: now(),
-        area: updated,
-      });
-      publish({ gateways: [], assets: [], area: updated });
+      append({ type: status === "failed" ? "areaFailed" : "areaProgress", ...decided("core"), area: updated });
+      publish({ area: updated });
     },
-    records: () => ({
+    records: (): RunRecords => ({
       ...(area && { area }),
-      ...(objects.size && { objects: [...objects.values()] }),
+      ...(files.size && { objects: Array.from(files.values(), file => file.object) }),
       ...(features.size && {
         features: Array.from(features.values(), (events) => events.at(-1)!.feature),
       }),
       ...(threads.size && { observations: Array.from(threads.values(), (t) => t.latest) }),
-      ...(jobs.size && { jobs: Array.from(jobs.values(), liveJob) }),
+      ...(jobs.size && { jobs: Array.from(jobs.values(), entry => liveJob(entry.job)) }),
       ...(plugins.size && {
         plugins: [...plugins.values()],
         pluginControls: [...plugins.keys()].map(control),
       }),
       gateways: [...gateways.values()],
-      assets: [...assets.values()],
+      assets: Array.from(assets.values(), a => a.current),
       tasks: [...tasks.values()],
     }),
     close() {

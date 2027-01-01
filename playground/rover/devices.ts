@@ -1,8 +1,7 @@
 import type { Declaration, AssetEnd } from "@atlas-field-systems/gateway/sdk";
-import { isReport, type Availability, type Observation, type Position } from "@atlas-field-systems/protocol";
-import type { AtRover, Rover } from "../model.ts";
-
-export type RoverStart = Rover & { position?: Position };
+import { isReport, type Availability, type Observation } from "@atlas-field-systems/protocol";
+import type { AtRover } from "../model.ts";
+import type { RoverStart } from "../setup.ts";
 
 export function flightState(rover: RoverStart, position = rover.position ?? rover.route[0], ground = rover.route[0].altitude) {
   if (rover.type !== "quadcopter") return;

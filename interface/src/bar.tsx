@@ -22,7 +22,7 @@ export function Bar() {
       <button className="find" onClick={() => useUi.setState({ palette: true })}><Search /><span>Find</span><kbd>{/Mac/.test(navigator.userAgent) ? "⌘K" : "Ctrl K"}</kbd></button>
       {status === "live" ? <span>Core <b>live</b></span>
         : status === "closed" ? <span data-tone="bad">Core ended this connection. <button className="text-button" onClick={() => location.reload()}>Connect again</button></span>
-        : <span data-tone="bad">Core lost {span(now - (staleSince ?? now))} ago. Last picture shown.</span>}
+        : <span data-tone="bad">Core lost {span(now - staleSince)} ago. Last picture shown.</span>}
       <time title="Local time where the map is">{clock(now)} <span>{zoneName(now)}</span></time>
       <time title="UTC">{zulu(now)}</time>
     </header>

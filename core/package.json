@@ -15,7 +15,8 @@
     "jsts": "^2.12.1",
     "pbf": "^5.2.1",
     "sharp": "^0.35.6",
-    "ws": "^8.18.3"
+    "ws": "^8.18.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@atlas-field-systems/client": "*",

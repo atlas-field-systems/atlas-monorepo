@@ -1,18 +1,18 @@
 // What the System page shows in the map's place. Core in the middle and everything connected to it, wired up.
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { desk, report, useCurrentFix, useNow, usePicture, type Asset, type Gateway } from "./core";
+import { desk, report, useCurrentFix, useNow, useLive, usePicture, type Asset, type Gateway } from "./core";
 import { age, minute, reportAge, speed, whole } from "./format";
 import { assetSymbol } from "./map/symbols";
 import { shared } from "./moves";
 import { Mark, partOf, type Info } from "./panels/list";
 import { marks, Meter } from "./panels/system";
 import { battery, doing } from "./state";
-import { sourceName, supplies, useSystem, useSystemFeed, type SourceId } from "./system";
+import { sourceName, supplies, useSystem, useSystemFeed } from "./system";
 import { useUi, type Selected } from "./ui";
 
 const since = (now: number, heard?: string | null): Info => ({ text: heard ? age(now - Date.parse(heard)) : undefined });
 function Node({ item, mark, name, fresh, info, end, onLook }: {
-  item: Selected; mark: ReactNode; name: string; fresh?: Info; info: (Info | undefined | false)[]; end?: Info; onLook(id?: string): void;
+  item: Selected; mark: ReactNode; name: string; fresh?: Info; info: (Info | undefined | false)[]; end?: Info; onLook: (id?: string) => void;
 }) {
   const selected = useUi(u => u.open && u.selected?.type === item.type && u.selected.id === item.id);
   const of = (part?: string) => item.type === "asset" ? partOf(item, part) : {}; // Other screens show an Asset in other shapes, so its parts move on their own.
@@ -69,7 +69,7 @@ function Wires({ wires, lit }: { wires: Wire[]; lit?: string }) {
 
 function CoreNode() {
   const service = useSystem(s => s.service);
-  const live = usePicture(p => p.status === "live");
+  const live = useLive();
   const gigabytes = (bytes: number) => whole(bytes / 1e9);
   const full = service?.health === "storageFull";
   return (
@@ -86,7 +86,7 @@ function CoreNode() {
   );
 }
 
-function AssetNode({ asset, onLook }: { asset: Asset; onLook(id?: string): void }) {
+function AssetNode({ asset, onLook }: { asset: Asset; onLook: (id?: string) => void }) {
   const now = useNow();
   const tasks = usePicture(p => p.tasks);
   const fix = useCurrentFix(asset.id);
@@ -97,7 +97,7 @@ function AssetNode({ asset, onLook }: { asset: Asset; onLook(id?: string): void 
     fresh={{ text: position && reportAge(now, position.measuredAt) }} info={[{ ...doing(asset, tasks, fix), part: "state" }, reached && fix?.speed !== undefined && fix.speed > 0.3 && { text: speed(fix.speed), part: "Speed" }]} end={{ ...battery(asset), part: "Battery" }} />;
 }
 
-function GatewayNode({ gateway, own, onLook }: { gateway: Gateway; own: Asset[]; onLook(id?: string): void }) {
+function GatewayNode({ gateway, own, onLook }: { gateway: Gateway; own: Asset[]; onLook: (id?: string) => void }) {
   const now = useNow();
   const { status, lastContactAt } = gateway.contact;
   const lost = status !== "yes";
@@ -133,7 +133,7 @@ export function Board({ brief }: { brief?: boolean }) {
   const here = desk.session.id;
   const connected = devices.filter(d => d.contact.status === "yes").sort((a, b) => Number(b.id === here) - Number(a.id === here) || byName(a, b));
   const branches = gateways.map(gateway => ({
-    gateway, own: assets.filter(a => (gateway.assetIds as string[]).includes(a.id)).sort(byName),
+    gateway, own: assets.filter(a => gateway.assetIds.includes(a.id)).sort(byName),
   }));
   const wires = useMemo<Wire[]>(() => brief ? gateways.map(g => ({ from: "core", to: g.id, lost: g.contact.status !== "yes" })) : [
     ...connected.map(d => ({ from: d.id, to: "core", input: 0 })),
@@ -166,7 +166,7 @@ export function Board({ brief }: { brief?: boolean }) {
         </section>
         <section>
           <h3>Map sources</h3>
-          {sources && (["tiles", "terrain"] as SourceId[]).map(id => <Node key={id} item={{ type: "source", id }} mark={marks[id]} name={sourceName[sources[id].provider]} info={[{ text: supplies[id] }]}
+          {sources && (["tiles", "terrain"] as const).map(id => <Node key={id} item={{ type: "source", id }} mark={marks[id]} name={sourceName[sources[id].provider]} info={[{ text: supplies[id] }]}
             fresh={area && { text: area.status === "ready" ? "Area saved" : area.percent + "% saved", tone: area.status === "failed" ? "bad" : undefined }} onLook={setLooked} />)}
         </section>
       </div>}

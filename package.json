@@ -15,6 +15,7 @@
     "playground:setup": "npm ci --prefix protocol && npm ci && npm ci --prefix interface && npm ci --prefix playground && npm run build:integration",
     "build": "npm --prefix protocol run build && npm run build -w packages/atlas-api && npm run build -w packages/atlas-client && npm run build -w core",
     "build:integration": "npm run build && npm --prefix gateway run build && npm --prefix interface run build",
+    "lint": "oxlint --type-aware --ignore-pattern '*.js' core packages gateway interface playground && oxlint */package-cli.js packages/atlas-api/*.js protocol/*.js",
     "test": "npm run build && tsc --strict --noEmit --module nodenext core/test/location.ts && node --test --test-timeout=15000 test/boundaries.test.js core/test/*.test.js",
     "exercise": "npm run build && ATLAS_EVIDENCE=core/dist/exercise node --test --test-timeout=15000 core/test/rover.test.js",
     "test:browser": "npm run build && node --test --test-timeout=30000 core/test/browser/*.test.js",
@@ -25,7 +26,10 @@
   "devDependencies": {
     "@types/node": "^24",
     "esbuild": "^0.28.2",
+    "oxlint": "^1.100.0",
+    "oxlint-tsgolint": "^7.1.2000",
     "playwright-core": "^1.66.1",
-    "typescript": "^7.1.2"
+    "typescript": "^7.1.2",
+    "zod": "^4.6.7"
   }
 }

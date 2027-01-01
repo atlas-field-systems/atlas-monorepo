@@ -17,9 +17,10 @@ function tile(kind: string, z: number, x: number, y: number) {
   return bytes;
 }
 addProtocol("atlas", async ({ url }) => {
-  const [, kind, z, x, y] = /atlas:\/\/(\w+)\/(\d+)\/(\d+)\/(\d+)/.exec(url)!;
+  const { hostname, pathname } = new URL(url);
+  const [, z, x, y] = pathname.split("/");
   // MapLibre hands the buffer to a worker, so give it a copy.
-  return { data: (await tile(kind, Number(z), Number(x), Number(y))).slice(0) };
+  return { data: (await tile(hostname, Number(z), Number(x), Number(y))).slice(0) };
 });
 
 const zoom = 12;
@@ -34,7 +35,7 @@ function locate(lng: number, lat: number) {
   return { x: Math.floor(x), y: Math.floor(y), px: (x % 1) * size - 0.5, py: (y % 1) * size - 0.5 };
 }
 /** Ground heights for drawing aircraft above the terrain. */
-export const sampler: ElevationSampler = {
+export const sampler = {
   sample(lng, lat) {
     const { x, y, px, py } = locate(lng, lat);
     const known = heights.get(x + "/" + y);
@@ -42,7 +43,7 @@ export const sampler: ElevationSampler = {
     const inside = (value: number) => Math.min(size - 1, Math.max(0, value));
     const left = Math.floor(px), top = Math.floor(py);
     const row = (line: number) => {
-      const a = known[inside(line) * size + inside(left)], b = known[inside(line) * size + inside(left + 1)];
+      const a = known[inside(line) * size + inside(left)]!, b = known[inside(line) * size + inside(left + 1)]!;
       return a + (b - a) * (px - left);
     };
     return row(top) + (row(top + 1) - row(top)) * (py - top);
@@ -61,9 +62,11 @@ export const sampler: ElevationSampler = {
       const context = new OffscreenCanvas(size, size).getContext("2d")!;
       context.drawImage(bitmap, 0, 0);
       const { data } = context.getImageData(0, 0, size, size);
-      heights.set(key, Float32Array.from({ length: size * size }, (_, i) => data[i * 4] * 256 + data[i * 4 + 1] + data[i * 4 + 2] / 256 - 32768));
+      // Terrarium encodes (height + 32768) * 256 in the RGB bytes. Discard alpha.
+      const rgba = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      heights.set(key, Float32Array.from({ length: size * size }, (_, i) => (rgba.getUint32(i * 4) >>> 8) / 256 - 32768));
       return true;
     }));
     if (loaded.some(Boolean)) useHeights.setState(known => known + 1, true);
   },
-};
+} satisfies ElevationSampler;

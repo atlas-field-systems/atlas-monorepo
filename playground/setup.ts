@@ -1,10 +1,9 @@
 import { z } from "zod";
-import { sameLink, type Action, type Setup } from "./model.ts";
 
 const key = z.string().regex(/^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/, "Use letters, digits, underscores or hyphens");
 const name = z.string().trim().min(1);
 const mode = z.enum(["auto", "manual"]);
-const position = z.object({
+export const position = z.object({
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
   altitude: z.number().optional(),
@@ -20,10 +19,17 @@ const rover = z.object({
   staged: z.boolean(),
 }).refine(r => !r.type || r.type === "rover" || (r.route.length === 1 && r.route[0].altitude !== undefined),
   "Supply one starting Position with altitude for a quadcopter or sensor");
-const link = z.discriminatedUnion("kind", [
+export const link = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("field"), rover: key }),
   z.object({ kind: z.literal("uplink"), gateway: key }),
 ]);
+export type Link = z.infer<typeof link>;
+export function sameLink(a: Link, b: Link) {
+  return a.kind === "field"
+    ? b.kind === "field" && a.rover === b.rover
+    : b.kind === "uplink" && a.gateway === b.gateway;
+}
+
 const conditions = z
   .object({
     delayMs: z.number().nonnegative(),
@@ -33,7 +39,7 @@ const conditions = z
   })
   .refine((c) => !c.jitterMs || c.delayMs > 0, "Set a delay before adding jitter");
 const profile = z.object({ link, up: conditions, down: conditions });
-const setup = z
+export const setup = z
   .object({
     gateways: z.array(gateway),
     rovers: z.array(rover),
@@ -54,11 +60,12 @@ const setup = z
     }
   });
 
-export function parseSetup(input: unknown): Setup {
-  return setup.parse(input);
-}
+export type Setup = z.infer<typeof setup>;
+export const parseSetup = (value: unknown) => setup.parse(value);
+export const roverStart = rover.safeExtend({ position: position.optional() });
+export type RoverStart = z.infer<typeof roverStart>;
 
-const action = z.discriminatedUnion("kind", [
+export const action = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("load"), setup }),
   z.object({ kind: z.literal("addGateway"), gateway }),
   z.object({ kind: z.literal("addRover"), rover }),
@@ -77,6 +84,7 @@ const action = z.discriminatedUnion("kind", [
   z.object({ kind: z.enum(["start", "finish"]), rover: key, task: name }),
   z.object({ kind: z.literal("fail"), rover: key, task: name, reason: name }),
 ]);
+export type Action = z.infer<typeof action>;
 export const request = z.object({ actor: name, run: name, action });
 
 export function editedSetup(current: Setup, input: Action): Setup {
@@ -97,15 +105,10 @@ export function editedSetup(current: Setup, input: Action): Setup {
         profiles: [...current.profiles.filter((p) => !sameLink(p.link, input.profile.link)), input.profile],
       });
     case "mode":
-      return {
-        ...current,
-        rovers: current.rovers.map((r) => (r.key === input.rover ? { ...r, mode: input.mode } : r)),
-      };
-    case "connect":
-      return {
-        ...current,
-        rovers: current.rovers.map((r) => (r.key === input.rover ? { ...r, staged: false } : r)),
-      };
+    case "connect": {
+      const update = input.kind === "mode" ? { mode: input.mode } : { staged: false };
+      return { ...current, rovers: current.rovers.map(r => r.key === input.rover ? { ...r, ...update } : r) };
+    }
     default:
       return current;
   }

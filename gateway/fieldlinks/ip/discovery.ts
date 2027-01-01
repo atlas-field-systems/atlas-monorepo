@@ -39,7 +39,7 @@ export async function advertise(listenPort: number, health: (ready: boolean) => 
         udp.addMembership(group, address);
         ready = true;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENODEV") throw error;
+        if (!(error instanceof Error && "code" in error && error.code === "ENODEV")) throw error;
         joined = undefined;
       }
     }

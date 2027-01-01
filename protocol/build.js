@@ -23,7 +23,7 @@ const schema = {
   $defs: Object.fromEntries(names.map((name) => [name, definitions.get(name)])),
 };
 
-const ajv = new Ajv({ strict: true, inlineRefs: false, allowUnionTypes: true, code: { source: true } });
+const ajv = new Ajv({ strict: true, inlineRefs: false, allowUnionTypes: true, code: { source: true, esm: true } });
 formats(ajv);
 addProtocolKeywords(ajv);
 ajv.addSchema(schema);
@@ -31,17 +31,22 @@ ajv.addSchema(schema);
 const validators = Object.fromEntries(names.map((name) => ["is" + name, schema.$id + "#/$defs/" + name]));
 await mkdir("dist", { recursive: true });
 await writeFile("dist/protocol.json", JSON.stringify(schema, null, 2) + "\n");
-await build({
-  stdin: {
-    contents: standalone(ajv, validators),
-    resolveDir: process.cwd(),
-    loader: "js",
-  },
-  bundle: true,
-  platform: "browser",
-  format: "esm",
-  outfile: "dist/validators.js",
-});
+// Small consumers can load a single validator without the rest of the catalogue.
+async function emit(entry, checks) {
+  await build({
+    stdin: { contents: standalone(ajv, checks), resolveDir: process.cwd() },
+    bundle: true,
+    platform: "browser",
+    format: "esm",
+    outfile: `dist/${entry}.js`,
+  });
+}
+await emit("index", validators);
+for (const name of ["Command", "Geometry"]) {
+  const entry = name.toLowerCase(), check = "is" + name;
+  await emit(entry, { [check]: validators[check] });
+  await writeFile(`dist/${entry}.d.ts`, `export { ${check} } from "./index.js";\n`);
+}
 
 const properties = Object.fromEntries(names.map((name) => [name, { $ref: "#/$defs/" + name }]));
 const types = await compile(
@@ -64,11 +69,5 @@ export interface Validator<T> {
   (value: unknown): value is T;
   errors?: { instancePath: string; keyword: string; message?: string }[] | null;
 }
-`,
-);
-await writeFile(
-  "dist/index.js",
-  `import validators from "./validators.js";
-export const { ${Object.keys(validators).join(", ")} } = validators;
 `,
 );

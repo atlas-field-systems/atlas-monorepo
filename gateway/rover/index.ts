@@ -18,8 +18,8 @@ const link = await join(values.file, {
   paused = undefined;
   next = route.length;
   console.log(JSON.stringify({ event: "assigned", at: new Date().toISOString(), ...assignment }));
-}).catch(error => {
-  console.log(JSON.stringify({ event: "refused", at: new Date().toISOString(), reason: error.message }));
+}).catch((error: unknown) => {
+  console.log(JSON.stringify({ event: "refused", at: new Date().toISOString(), reason: error instanceof Error ? error.message : String(error) }));
   process.exit(1);
 });
 console.log(JSON.stringify({ event: "assigned", at: new Date().toISOString(), ...link.assignment }));
@@ -29,7 +29,7 @@ const route = [
   { latitude: 35.00001, longitude: -81 },
   { latitude: 35.00002, longitude: -81 },
   { latitude: 35.00002, longitude: -80.99999 },
-];
+] as const;
 let position: Position = route[0];
 let next = link.switched ? route.length : 1;
 let tasks: Work["tasks"] = [];
@@ -67,14 +67,17 @@ function drive() {
     console.log(JSON.stringify({ event: "held", at: new Date().toISOString(), position }));
     return;
   }
-  if (!tasks.length) {
-    if (next < route.length) {
-      position = route[next++];
+  const head = tasks[0];
+  if (!head) {
+    const point = route[next];
+    if (point) {
+      position = point;
+      next++;
       measure();
     }
     return;
   }
-  const { id: taskId, action } = tasks[0];
+  const { id: taskId, action } = head;
   if (action.command === "move-to" && action.position.altitude !== undefined) {
     update({ taskId, state: "failed", reason: "Ground rover cannot set altitude", eventTime: new Date().toISOString() });
     confirm();
@@ -87,7 +90,7 @@ function drive() {
     update({ taskId, state: "done", eventTime: new Date().toISOString() });
     confirm();
   } else {
-    running = tasks[0];
+    running = head;
     update({ taskId, state: "running", eventTime: new Date().toISOString() });
     position = {
       latitude: (position.latitude + target.latitude) / 2,

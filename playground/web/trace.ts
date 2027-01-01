@@ -1,5 +1,6 @@
+import { element } from "./dom.ts";
 import type { Action, Frame, Link, Rover } from "../model.ts";
-import { coords, element, taskName, time } from "./network.ts";
+import { coords, taskName, time } from "./network.ts";
 
 type Focus = { gateway: string; rovers: Rover[] };
 

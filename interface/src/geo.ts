@@ -1,3 +1,5 @@
+import type { Coordinate, Geometry, Polygon } from "@atlas-field-systems/api";
+
 export type Point = { latitude: number; longitude: number };
 
 const M = 111_320;
@@ -20,23 +22,26 @@ export function between(a: Point, b: Point, part: number): Point {
     longitude: a.longitude + (b.longitude - a.longitude) * part,
   };
 }
-type Coordinates = readonly (readonly number[])[];
-export const point = ([longitude, latitude]: readonly number[]): Point => ({ latitude, longitude });
-export const lengthOf = (line: Coordinates) => line.slice(1).reduce((sum, here, i) => sum + metres(point(line[i]), point(here)), 0);
-export function areaOf([outer, ...holes]: readonly Coordinates[]) {
-  const ring = (points: Coordinates) => Math.abs(points.slice(1).reduce((sum, [x, y], i) => sum + points[i][0] * y - x * points[i][1], 0) / 2) * M * east(outer[0][1]);
+type Coordinates = readonly Coordinate[];
+export const lngLat = ({ latitude, longitude }: Point): [number, number] => [longitude, latitude];
+export const point = ([longitude, latitude]: Readonly<Coordinate>): Point => ({ latitude, longitude });
+export const segments = <T>(points: readonly T[]) => points.slice(1).map((end, i) => [points[i]!, end] as const);
+export const lengthOf = (line: Coordinates) => segments(line).reduce((sum, [a, b]) => sum + metres(point(a), point(b)), 0);
+export function areaOf([outer, ...holes]: Polygon["coordinates"]) {
+  const ring = (points: Coordinates) => Math.abs(segments(points).reduce(
+    (sum, [[left, bottom], [x, y]]) => sum + left * y - x * bottom, 0,
+  ) / 2) * M * east(outer[0][1]);
   return holes.reduce((sum, hole) => sum - ring(hole), ring(outer));
 }
 export function inside({ latitude, longitude }: Point, rings: readonly Coordinates[]) {
   let odd = false;
-  for (const ring of rings) ring.slice(1).forEach(([x, y], i) => {
-    const [fromX, fromY] = ring[i];
+  for (const ring of rings) segments(ring).forEach(([[fromX, fromY], [x, y]]) => {
     if (y > latitude !== fromY > latitude && longitude < fromX + ((x - fromX) * (latitude - fromY)) / (y - fromY)) odd = !odd;
   });
   return odd;
 }
 /** The middle of a shape's outline, for centering the map on it. */
-export function middleOf(geometry: { type: "Point"; coordinates: readonly number[] } | { type: "LineString"; coordinates: Coordinates } | { type: "Polygon"; coordinates: readonly Coordinates[] }): Point {
+export function middleOf(geometry: Geometry): Point {
   if (geometry.type === "Point") return point(geometry.coordinates);
   const all = geometry.type === "Polygon" ? geometry.coordinates[0] : geometry.coordinates;
   const half = (axis: 0 | 1) => { const values = all.map(c => c[axis]); return (Math.min(...values) + Math.max(...values)) / 2; };

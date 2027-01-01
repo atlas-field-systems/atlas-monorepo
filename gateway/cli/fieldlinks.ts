@@ -1,3 +1,4 @@
+import * as z from "zod/mini";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -15,16 +16,20 @@ export const links = new Map<string, FieldlinkModule>([[ip.type, ip]]);
 function packages(dir: string) {
   const manifest = join(dir, "package.json");
   if (!existsSync(manifest)) return [];
-  return Object.keys(JSON.parse(readFileSync(manifest, "utf8")).dependencies);
+  const data = z.object({ dependencies: z.record(z.string(), z.string()) });
+  return Object.keys(data.parse(JSON.parse(readFileSync(manifest, "utf8"))).dependencies);
 }
 
 async function load(dir: string, name: string) {
   const require = createRequire(join(dir, "package.json"));
-  const link: FieldlinkModule = await import(pathToFileURL(require.resolve(name)).href);
-  if (typeof link.default !== "function" || typeof link.type !== "string" || !link.type ||
-      !Array.isArray(link.options) || !link.options.every(o => o.name && o.label))
-    throw Error("Expected a type, options and a Fieldlink factory.");
-  return link;
+  const module: unknown = await import(pathToFileURL(require.resolve(name)).href);
+  const text = z.string().check(z.minLength(1));
+  const result = z.object({
+    default: z.custom<FieldlinkModule["default"]>(value => typeof value === "function"),
+    type: text, options: z.array(z.object({ name: text, label: text, path: z.optional(z.boolean()) })),
+  }).safeParse(module);
+  if (!result.success) throw Error("Expected a type, options and a Fieldlink factory.");
+  return result.data;
 }
 
 export async function loadFieldlinks() {
@@ -33,7 +38,7 @@ export async function loadFieldlinks() {
       const link = await load(folder, name);
       links.set(link.type, link);
     } catch (error) {
-      failures.push(name + " could not load. " + (error as Error).message);
+      failures.push(name + " could not load. " + (error instanceof Error ? error.message : String(error)));
     }
   }
 }
@@ -45,11 +50,10 @@ export async function install(file: string) {
   const trial = mkdtempSync(join(tmpdir(), "atlas-fieldlink-"));
   try {
     add(trial);
-    const [name] = packages(trial);
-    await load(trial, name);
+    await load(trial, packages(trial)[0]!);
   } catch (error) {
-    const reason = (error as NodeJS.ErrnoException).code === "MODULE_NOT_FOUND"
-      ? "No loadable entry point." : (error as Error).message.split("\n")[0];
+    const reason = error instanceof Error && "code" in error && error.code === "MODULE_NOT_FOUND"
+      ? "No loadable entry point." : (error instanceof Error ? error.message : String(error)).split("\n")[0];
     throw Error(basename(file) + " is not a usable Fieldlink. " + reason);
   } finally {
     rmSync(trial, { recursive: true, force: true });

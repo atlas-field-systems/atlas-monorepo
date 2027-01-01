@@ -1,5 +1,10 @@
+import { isAvailability } from "@atlas-field-systems/protocol";
+import { invalidRequest, isDeclaration } from "@atlas-field-systems/api";
+import { assignment as previousAssignment } from "../../sdk/index.js";
+import { validReport } from "../../src/reports.js";
+import * as z from "zod/mini";
 import { once } from "node:events";
-import type { AddressInfo, Socket } from "node:net";
+import type { Socket } from "node:net";
 import { channel } from "./channel.js";
 import { createServer, type TLSSocket } from "node:tls";
 import type { FieldlinkFactory, Gateway } from "@atlas-field-systems/gateway/sdk";
@@ -11,12 +16,16 @@ function refuse(reason: string, socket?: TLSSocket) {
   if (socket?.writable) socket.end(JSON.stringify({ refused: reason }) + "\n");
 }
 
+const hello = z.looseObject({ fieldlinkPending: z.boolean(), previous: z.optional(previousAssignment) });
+const fragment = z.looseObject({ sequence: z.number(), chunk: z.optional(z.string()) });
+
 async function serve(socket: TLSSocket, localId: string, gateway: Gateway, chunkSize: number) {
   const { messages, send, close } = channel(socket);
   const uploads = new Map<number, { chunks: Buffer[]; offset: number }>();
   const first = await messages.next();
   if (first.done) return refuse("Rover disconnected before its declaration");
-  const { fieldlinkPending, previous, ...asset } = first.value;
+  const { fieldlinkPending, previous, ...asset } = hello.parse(first.value);
+  if (!isDeclaration(asset)) throw Error(invalidRequest({ type: "register", requestId: "ip", asset }));
   const assignment = await gateway.register(localId, asset, previous);
   if (!assignment) return close();
   await gateway.backlog(localId, fieldlinkPending);
@@ -25,22 +34,24 @@ async function serve(socket: TLSSocket, localId: string, gateway: Gateway, chunk
   try {
     for await (const message of messages) {
       if (socket.destroyed) break;
-      if ("availableCommands" in message) await gateway.availability(localId, message.availableCommands);
-      else if ("fieldlinkPending" in message) await gateway.backlog(localId, message.fieldlinkPending);
-      else if ("chunk" in message) {
-        const file = uploads.get(message.sequence) ?? { chunks: [], offset: 0 };
-        const chunk = Buffer.from(message.chunk, "base64");
-        file.chunks.push(chunk);
-        file.offset += chunk.length;
-        uploads.set(message.sequence, file);
-        send({ more: message.sequence, offset: file.offset });
-      } else {
-        const { sequence, ...report } = message;
-        if ("upload" in report) {
-          report.upload.bytes = Buffer.concat(uploads.get(sequence)?.chunks ?? []);
+      if (isAvailability(message.availableCommands)) await gateway.availability(localId, message.availableCommands);
+      else if (typeof message.fieldlinkPending === "boolean") await gateway.backlog(localId, message.fieldlinkPending);
+      else {
+        const { sequence, chunk, ...report } = fragment.parse(message);
+        if (chunk !== undefined) {
+          const file = uploads.get(sequence) ?? { chunks: [], offset: 0 };
+          const bytes = Buffer.from(chunk, "base64");
+          file.chunks.push(bytes);
+          file.offset += bytes.length;
+          uploads.set(sequence, file);
+          send({ more: sequence, offset: file.offset });
+          continue;
+        }
+        if (report.upload && typeof report.upload === "object") {
+          report.upload = { ...report.upload, bytes: Buffer.concat(uploads.get(sequence)?.chunks ?? []) };
           uploads.delete(sequence);
         }
-        await gateway.report(localId, report);
+        if (validReport(report, assignment.assetId, new Date().toISOString())) await gateway.report(localId, report);
         send({ received: sequence });
       }
     }
@@ -91,7 +102,7 @@ const ip: FieldlinkFactory = ({ trust }) => {
       const listener = createServer({
         ...tls,
         pskCallback(socket, identity) {
-          const rover = trustedRovers(trust).get(identity);
+          const rover = trustedRovers(trust!).get(identity);
           if (!rover) return null;
           identities.set(socket, rover.localId);
           return rover.psk;
@@ -112,14 +123,16 @@ const ip: FieldlinkFactory = ({ trust }) => {
       });
       server = listener;
       // TCP accepts the socket before TLS identifies the rover.
-      server.on("connection", socket => {
+      server.on("connection", (socket: Socket) => {
         accepted.add(socket);
         socket.once("close", () => accepted.delete(socket));
       });
       server.on("tlsClientError", () => refuse("Could not verify rover file"));
       server.listen(0, network);
       await once(server, "listening");
-      withdraw = await advertise((server.address() as AddressInfo).port, ready => {
+      const address = server.address();
+      if (!address || typeof address === "string") throw Error("Expected a listening port");
+      withdraw = await advertise(address.port, ready => {
         if (!ready) this.reset();
         return gateway.health(ready, ready ? undefined : "Waiting for a network.");
       });

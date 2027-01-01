@@ -1,21 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { queueFor } from "./commands";
-import { desk, useAsset, useMotion, usePicture } from "./core";
+import { desk, useAsset, useMotion, useLive, usePicture } from "./core";
 import { degrees, distance, meters, place } from "./format";
-import { bearing, metres, type Point } from "./geo";
+import { bearing, lngLat, metres, type Point } from "./geo";
 import { legsOf } from "./legs";
 import type { MapView } from "./map";
 import { useUi } from "./ui";
 import { submit } from "./work";
 
 /** Keeps an element beside a place on the map while the map moves. */
-export function useAnchor(view: MapView, point: Point) {
+function useAnchor(view: MapView, point: Point) {
   const ref = useRef<HTMLFormElement>(null);
   useLayoutEffect(() => {
     const { map, covered } = view;
     function put() {
       const box = ref.current!;
-      const { x, y } = map.project([point.longitude, point.latitude]);
+      const { x, y } = map.project(lngLat(point));
       const { clientWidth, clientHeight } = map.getContainer(), sides = covered();
       const right = clientWidth - sides.right - 12;
       const left = x + 26 + box.offsetWidth > right ? x - 26 - box.offsetWidth : x + 26;
@@ -33,7 +33,7 @@ export function SendTask({ view }: { view: MapView }) {
   const draft = useUi(u => u.draft)!;
   const asset = useAsset(draft.assetId)!;
   const tasks = usePicture(p => p.tasks);
-  const live = usePicture(p => p.status === "live");
+  const live = useLive();
   const fix = useMotion(m => m[draft.assetId]?.last);
   const aircraft = asset.description.type === "quadcopter" || asset.description.type === "fixed-wing";
   const hasFlightHeight = aircraft && fix?.altitude !== undefined;
@@ -45,7 +45,7 @@ export function SendTask({ view }: { view: MapView }) {
   useLayoutEffect(() => {
     let current = true;
     setGround("Reading");
-    desk.heightAt(draft).catch(() => "Unavailable" as const).then(h => { if (current) setGround(h); });
+    void desk.heightAt(draft).catch(() => "Unavailable" as const).then(h => { if (current) setGround(h); });
     return () => { current = false; };
   }, [draft]);
   useEffect(() => form.current?.querySelector<HTMLElement>("input, .primary")?.focus(), []);

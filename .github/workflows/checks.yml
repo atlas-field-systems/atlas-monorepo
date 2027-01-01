@@ -57,6 +57,7 @@ jobs:
               npm --prefix gateway run build
               npm --prefix interface run build
               npm --prefix playground run check
+              npm run lint
               npm --prefix playground test
           - name: Playground in Chrome, 2 of 3
             part: 2/3

@@ -41,7 +41,9 @@ bash gateway/test/routed.sh
 npm run test:browser
 npm --prefix interface run build && npm --prefix interface test
 npm run test:integration
-npm ci --prefix playground && npm --prefix playground run check && npm --prefix playground test
+npm ci --prefix playground && npm --prefix playground run check
+npm run lint
+npm --prefix playground test
 docker pull node:26-slim
 npm run test:docker
 npm run test:installer

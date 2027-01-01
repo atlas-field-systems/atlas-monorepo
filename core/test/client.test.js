@@ -393,6 +393,31 @@ test("Interface replaces the stale snapshot before notifying restored Gateway an
   assert.deepEqual(await late, lateReport);
 });
 
+test("A picture watcher can close the client during reconnection without a later live notification", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  let peer;
+  const url = await controlled(t, socket => {
+    peer = socket;
+    welcome(socket, { kind: "interface", name: "Desk", id: "west", role: "admin" });
+  });
+  const client = await connect(url, { kind: "interface", deviceId: "west", name: "Desk" });
+  t.after(client.close);
+  const changes = [];
+  const stale = Promise.withResolvers(), closed = Promise.withResolvers();
+  client.watchStatus(status => {
+    changes.push(status);
+    if (status === "stale") stale.resolve();
+    if (status === "closed") closed.resolve();
+  });
+  client.watchPicture(() => { if (changes.length) client.close(); });
+  peer.terminate();
+  await stale.promise;
+  t.mock.timers.tick(1000);
+  await closed.promise;
+  assert.deepEqual(changes, ["stale", "closed"]);
+  assert.equal(client.status(), "closed");
+});
+
 test("A Gateway rejects attributed Tasks on the socket and in HTTPS work history", async (t) => {
   const run = "2026-12-25T10:00:01.000Z";
   const session = { kind: "gateway", id: "G1", name: "North" };
