@@ -1,4 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
+import sharp from "sharp";
 import { join } from "node:path";
 import { scenario, current } from "../../simulator/evidence.js";
 import { readdirSync } from "node:fs";
@@ -130,6 +131,27 @@ test("One running Task through separate and simultaneous link losses and restart
   same("only T1 ever crossed the link", [...new Set(scout.record.flatMap(e => e.work?.tasks.map(t => t.id) ?? []))], ["T1"]);
 });
 
+// The route runs due north through the middle of a blank test map.
+// Check the pixels visible to the operator as well as the renderer inputs.
+async function paintedRoute(page) {
+  const timeline = await page.locator(".timeline").boundingBox();
+  const clip = { x: timeline.x + timeline.width / 2 - 16, y: 0, width: 32, height: timeline.y };
+  const png = await page.screenshot({ clip, scale: "css" });
+  const { data, info: { width, height } } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  let marker = false, trailRows = 0;
+  for (let y = 0; y < height; y++) {
+    let cyan = 0;
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 3;
+      if (data[i + 2] > data[i + 1] && data[i + 1] > data[i] + 30) cyan++;
+    }
+    if (cyan >= 8) marker = true;
+    else if (marker && cyan) trailRows++;
+  }
+  // The marker spans several pixels. The narrower trail extends well below it.
+  return marker && trailRows > 50;
+}
+
 test("Scout moves and fails offline during Move", async t => {
   const field = await lab(t);
   const { desk } = field;
@@ -196,6 +218,10 @@ test("Scout moves and fails offline during Move", async t => {
     [...new Set(window.trail?.map(p => p[1].toFixed(5)))]), [first, ...points.slice(0, 3)].map(p => p.latitude.toFixed(5)));
   const draws = await page.evaluate(() => window.draws);
   proof.record("map", draws);
+  same("Marker stayed on Scout's longitude", draws.every(([lon]) => lon.toFixed(5) === first.longitude.toFixed(5)), true);
+  same("Recovered trail stayed on Scout's longitude", await page.evaluate(lon =>
+    window.trail.every(([x]) => x.toFixed(5) === lon), first.longitude.toFixed(5)), true);
+  await expect("Scout and its trail are painted on the map", () => paintedRoute(page), true);
   same("Live marker never moved back", draws.every(([, lat], i) => !i || lat >= draws[i - 1][1]), true);
   console.log({ run: desk.run, asset: scout.id, task: task.id, trail, draws, outcome: desk.task(task.id).execution });
 });
