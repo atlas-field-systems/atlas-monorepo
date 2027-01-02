@@ -204,13 +204,13 @@ Core shares the full wedge immediately so the next Position can pass through. Wh
 
 ## Tracks
 
-An Observation is one sighting from one source. A Track is Atlas's best estimate of one real thing, built from Observations. For example, two cameras each report a car, and Core turns their Observations into a single Track.
+An Observation is one sighting from one source. A Track represents one physical object. A single sighting can start a Track even when the source only knows a direction. Core will own the shared identity and the estimate operators see.
 
-- A fusion module inside Core decides how much weight to give each Observation and builds Tracks using Asset positions and terrain. It can be swapped for another without changing the rest of Atlas. It is not a Plugin.
+- Core runs a replaceable fusion engine. A capable Asset can run the same engine locally and update its own estimate for an assigned Track without waiting for Core.
 - Core records Tracks in the Run log and shares them in the picture. The map shows them alongside Observations.
 - Each Track lists the Observations it was built from. Observations stay as reported and never point to a Track.
 
-Fusion comes after the current [rehearsals](build.md#rehearsals). The [draft Track](../../protocol/README.md#tracks) defines the shared estimate and links to its sightings.
+Fusion comes after the current [rehearsals](build.md#rehearsals). The [draft Track](../../protocol/README.md#tracks) illustrates the shared estimate and links to its sightings. The [ridgeline scenario](observations.md#the-truck-behind-the-ridge) explains how an Asset could look for a Track offline and contribute new evidence on return.
 
 ## How Core judges contact
 

@@ -49,7 +49,7 @@ Atlas defines what a supported capability does. Asset software owns execution. F
 
 Device-specific adapters belong in Asset software and are outside this build. Peer discovery by Assets and their requests or subscriptions for wider Atlas data remain open.
 
-[Plugins](plugins.md) can supply Observations and accept Plugin Jobs. A replaceable fusion module inside Core will turn Observations into [Tracks](core.md#tracks).
+[Plugins](plugins.md) can supply Observations and accept Plugin Jobs. The [Observation SDK and fusion design](observations.md) proposes a shared [Track](core.md#tracks) identity. Core owns the estimate operators see. An Asset can maintain a local estimate for its work, including while disconnected.
 
 [Simulator and Playground](../../simulator/docs/simulator.md#shared-simulation) share simulated Assets, network conditions and field launch. Simulated Assets use the same Fieldlinks and Gateways as physical Assets. Simulator drives the built Interface or uses the Atlas client library directly.
 
