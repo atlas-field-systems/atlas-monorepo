@@ -8,7 +8,7 @@ import { fixAt, type MapView } from "../map";
 import { assetSymbol, sightingSymbol } from "../map/symbols";
 import { shared } from "../moves";
 import { openReports, useReports, useSeen } from "../seen";
-import { battery, doing, pauseOf, typeName } from "../state";
+import { battery, contactName, doing, pauseOf, typeName } from "../state";
 import { idOf, landingOf, sensorName, size, spotOf, timeOf as seenAt, titleOf } from "../sightings";
 import { useTracks } from "../tracks";
 import { useUi, type Selected } from "../ui";
@@ -138,16 +138,16 @@ export function Readings({ asset, view, without = [] }: { asset: Asset; view: Ma
   const aim = (c?: typeof camera) => c && `${degrees(c.orientation.bearing)}, ${Math.abs(c.orientation.elevation)}° ${c.orientation.elevation < 0 ? "down" : "up"}`;
 
   const rows: [string, ReactNode, ReactNode, string?, ("bad" | "warn")?][] = [];
-  rows.push(["Contact", asset.contact.status === "yes" ? "Via " + gateway?.name : asset.contact.status === "no" ? "Lost" : "Unknown",
-    then && (then.asset.contact.status === "yes" ? "Yes" : "Lost"), undefined, asset.contact.status === "no" ? "bad" : undefined]);
+  rows.push(["Contact", asset.contact.status === "yes" ? "Via " + gateway?.name : contactName[asset.contact.status],
+    then && contactName[then.asset.contact.status], undefined, asset.contact.status === "no" ? "bad" : undefined]);
   if (asset.catchingUp) rows.push(["History", "Catching up", undefined, undefined, "warn"]);
   if (asset.description.commands.length) rows.push(["Task", taskOf(asset.running && desk.task(asset.running.taskId)), then && taskOf(then.tasks.find(t => t.id === then.asset.running?.taskId))]);
   if (fix) {
     rows.push(["Position", position(fix), past && position(past), measured("position")]);
     if (fix.altitude !== undefined) {
       rows.push(["Altitude", meters(fix.altitude), past?.altitude !== undefined && meters(past.altitude), measured("position")]);
-      rows.push(["Above ground", ground !== undefined && meters(fix.altitude - ground), past?.altitude !== undefined && groundThen !== undefined && meters(past.altitude - groundThen)]);
-    } else rows.push(["Ground", ground !== undefined && meters(ground), past && groundThen !== undefined && meters(groundThen)]);
+      rows.push(["Above ground", ground === undefined ? "Unknown" : meters(fix.altitude - ground), past?.altitude !== undefined && groundThen !== undefined && meters(past.altitude - groundThen)]);
+    } else rows.push(["Ground", ground === undefined ? "Unknown" : meters(ground), past && groundThen !== undefined && meters(groundThen)]);
     if (asset.description.type !== "sensor") rows.push(["Speed", speed(fix.speed), past && speed(past.speed)]);
     if (fix.heading !== undefined) rows.push(["Heading", degrees(fix.heading), past?.heading !== undefined && degrees(past.heading)]);
   } else if (trail?.length) {

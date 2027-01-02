@@ -1,7 +1,7 @@
 // The System page's side of the sidebar. The Run, the offline area and recent changes, then one connected thing at a time.
 import { Monitor, Mountain, Plug, RadioTower, Route } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { desk, useActivity, useNow, useLive, usePicture, type Asset, type Gateway } from "../core";
+import { desk, useActivity, useNow, useLive, usePicture, type Gateway } from "../core";
 import { age, clock, distance, taskName } from "../format";
 import { metres } from "../geo";
 import type { MapView } from "../map";
@@ -11,6 +11,7 @@ import { idOf } from "../sightings";
 import { useUi, type Outline } from "../ui";
 import { ask, timeOf, unfinished } from "../work";
 import { linesOf, useNames } from "./activity";
+import { AssetTab } from "./assets";
 import { Confirm, Facts, Head } from "./list";
 import { ObservationTab } from "./observations";
 
@@ -164,16 +165,6 @@ function SettingRow({ gateway, target, name, setting, edit }: {
   );
 }
 
-function AssetRow({ asset }: { asset: Asset }) {
-  const lost = asset.contact.status === "no";
-  return (
-    <button className="row link-row" onClick={() => useUi.getState().select({ type: "asset", id: asset.id })}>
-      <img src={symbolUrl(assetSymbol(asset).sidc)} alt="" /><b>{asset.name}</b>
-      <span className="end" data-tone={lost ? "bad" : undefined}>{lost ? "No contact" : "In contact"}</span>
-    </button>
-  );
-}
-
 export function GatewayDetails({ id }: { id: string }) {
   const gateway = usePicture(() => desk.gateway(id));
   const assets = usePicture(p => p.assets);
@@ -210,7 +201,7 @@ export function GatewayDetails({ id }: { id: string }) {
           ...Object.values(link?.diagnostics ?? {}).map(({ description, value, unit }): [string, string] => [description, [value, unit].filter(part => part !== undefined).join(" ")]),
         ]} />
         {settings.length > 0 && <section><h3>Settings</h3>{settings.map(one => <SettingRow key={one.target + one.name} gateway={gateway} {...one} />)}</section>}
-        <section><h3>Assets</h3>{own.map(asset => <AssetRow key={asset.id} asset={asset} />)}</section>
+        <section><h3>Assets</h3>{own.map(asset => <AssetTab key={asset.id} asset={asset} />)}</section>
         <Log id={id} />
       </div>
     </>

@@ -2,12 +2,12 @@ import { openTrail, report, useCurrentFix, useNow, usePicture, type Asset } from
 import { meters, reportAge, speed } from "../format";
 import { assetSymbol } from "../map/symbols";
 import type { Selected } from "../ui";
-import { battery, doing, typeName } from "../state";
+import { battery, contactName, doing, typeName } from "../state";
 import { Mark, PanelHead, Tab, useSearch } from "./list";
 
 export function useAssetSummary(asset: Asset) {
   const now = useNow(), fix = useCurrentFix(asset.id);
-  const state = doing(asset, fix);
+  const state = asset.contact.status === "unknown" ? { text: contactName[asset.contact.status] } : doing(asset, fix);
   const position = report(asset, "position");
   const live = asset.contact.status === "yes" ? fix : undefined;
   const item: Selected = { type: "asset", id: asset.id };

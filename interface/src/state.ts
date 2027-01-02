@@ -41,4 +41,5 @@ export function battery(asset: Asset) {
   const percentage = report(asset, "battery")?.percentage;
   return percentage === undefined ? undefined : { text: Math.round(percentage) + "%", tone: percentage < 15 ? "bad" as const : percentage < 30 ? "warn" as const : undefined };
 }
+export const contactName = { yes: "Yes", no: "Lost", unknown: "Unknown" };
 export const typeName = { rover: "Rover", quadcopter: "Quadcopter", "fixed-wing": "Fixed wing", sensor: "Sensor" } as const;

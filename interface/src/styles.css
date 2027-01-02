@@ -128,8 +128,6 @@ input[type="search"]::-webkit-search-cancel-button { appearance: none; }
 .row span[data-tone="warn"] { color: var(--warn); }
 .event-row { grid-template-columns: 54px 1fr; align-items: start; padding-top: 5px; padding-bottom: 5px; }
 .event-row time { color: var(--key); }
-.link-row { grid-template-columns: 18px 1fr auto; }
-.link-row span { color: var(--key); }
 .check-row { grid-template-columns: 1fr auto; cursor: pointer; }
 .bordered { min-height: 33px; border-block: 1px solid var(--line); }
 .work-row { grid-template-columns: 18px auto 1fr auto; }
