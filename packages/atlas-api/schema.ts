@@ -245,7 +245,7 @@ class Definitions {
     "ReportRequest", "HealthRequest", "ContactRequest", "BacklogRequest", "CommandRequest",
     "SettingRequest", "ReorderRequest", "QueueRequest", "TaskRequest", "CancelRequest",
     "ConfirmedUnsentRequest", "HandedOffRequest", "AccountRequest", "DevicesRequest", "ServiceRequest",
-    "DisconnectDeviceRequest", "KeyRequest", "GatewayDetailsRequest", "ManageGatewayRequest",
+    "DisconnectDeviceRequest", "KeyRequest", "ListAccountsRequest", "GatewayDetailsRequest", "ManageGatewayRequest",
     "ManagementResultRequest", "ResumeAssetRequest", "ReplaceFileNoteRequest", "DeleteFileRequest",
     "CreateFeatureRequest", "ReplaceFeatureRequest", "DeleteFeatureRequest", "ObserveRequest",
     "SetPluginControlRequest", "StartJobRequest", "CancelJobRequest", "ReportJobRequest",
@@ -255,7 +255,7 @@ class Definitions {
   Refused = message("refused", { reason: nonempty });
   Reply = union(
     "RunInspected", "Registered", "Refused", "Reported", "TaskAccepted", "Devices", "ServiceReply",
-    "KeyCreated", "KeyList", "ManagementAccepted", "ObjectAccepted", "FeatureAccepted", "JobAccepted",
+    "KeyCreated", "KeyList", "AccountList", "ManagementAccepted", "ObjectAccepted", "FeatureAccepted", "JobAccepted",
   );
   ServerMessage = union("Snapshot", "Update", "Reply", "VersionMismatch", "Heartbeat", "Management");
   Started = tagged("started", {
@@ -406,13 +406,16 @@ class Definitions {
     "CreateAccountRequest", "ResetPasswordRequest", "ChangeRoleRequest", "DeleteAccountRequest",
     "ChangePasswordRequest",
   );
+  Account = object({ username: requestId, role: ref("Role") });
+  ListAccountsRequest = message("listAccounts");
+  AccountList = accepted({ accounts: list(ref("Account")) });
   Device = object({ ...interfaceSession, contact: field("Contact") });
   Devices = accepted({ devices: list(ref("Device")) });
   DevicesRequest = message("devices");
   DisconnectDeviceRequest = message("disconnectDevice", { deviceId: requestId });
   ProgramKey: Schema = { type: "string", pattern: "^[A-Za-z0-9_-]{43}$" };
 
-  KeyMetadata = object({ id: requestId, ...keyFields, createdAt: instant });
+  KeyMetadata = object({ id: requestId, ...keyFields, createdAt: instant, programId: optional(oneOf(gatewayId, pluginId)) });
   CreateKeyRequest = message("createKey", keyFields);
   ListKeysRequest = message("listKeys");
   RevokeKeyRequest = message("revokeKey", { keyId: requestId });

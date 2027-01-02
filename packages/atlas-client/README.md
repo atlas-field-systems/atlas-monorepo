@@ -209,7 +209,7 @@ After reload call `resume` directly. Each connection uses a fresh single-use tic
 
 Operators and Admins can inspect devices. An Admin sends `disconnectDevice` with `deviceId` from the selected record's `id`. Names can repeat. Use `desk.request` with a unique request ID for each account action.
 
-Signed-in users can change their own password. Admins can create and delete accounts, reset passwords and change roles. See the [account request schema](../atlas-api/schema.ts) for the exact fields.
+Signed-in users can change their own password. Admins can list, create and delete accounts, reset passwords and change roles. See the [account request schema](../atlas-api/schema.ts) for the exact fields.
 
 Role values are `observer`, `operator` and `admin`. Core lowercases usernames and retains them on past work.
 
@@ -236,7 +236,7 @@ if (issued.type === "accepted" && "metadata" in issued) {
 }
 ```
 
-The list contains metadata only. A rejected key raises `AuthenticationError` on initial connection. Revocation moves a connected client to `closed` and stops retries. A different key starts a new registration even with the same name.
+The list contains metadata only. `programId` names the Gateway or Plugin that used a key in this Run. A rejected key raises `AuthenticationError` on initial connection. Revocation moves a connected client to `closed` and stops retries. A different key starts a new registration even with the same name.
 
 ## Review an outage
 

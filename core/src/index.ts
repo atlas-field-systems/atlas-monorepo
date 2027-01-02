@@ -532,7 +532,7 @@ export async function startCore(options: Options) {
         if (api.isKeyRequest(input)) {
           if (!state.auth || !admin(session))
             return refuse("Sign in as an Admin to manage keys.");
-          const reply = state.auth.keys(input, id => {
+          const reply = state.auth.keys(input, state.run, id => {
             state.revoked(id);
             for (const [peer, user] of ready) {
               if (user.kind === "interface" || user.id !== id) continue;
@@ -541,6 +541,10 @@ export async function startCore(options: Options) {
             }
           });
           return send(socket, reply);
+        }
+        if (input.type === "listAccounts") {
+          if (!state.auth || !admin(session)) return refuse("Sign in as an Admin to manage accounts.");
+          return send(socket, state.auth.accounts(input.requestId));
         }
         if (api.isAccountRequest(input)) {
           if (

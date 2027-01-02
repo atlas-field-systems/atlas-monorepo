@@ -824,6 +824,7 @@ export function openRun(
       | Api["ServiceRequest"]
       | Api["EndRunRequest"]
       | Api["AccountRequest"]
+      | Api["ListAccountsRequest"]
       | Api["DisconnectDeviceRequest"]
     >,
   ): Reply {

@@ -146,6 +146,7 @@ function admin(session: Api["Session"]) {
 function unexpectedReply(reply: Reply, { session, mode, run }: Welcome) {
   if (reply.type === "refused") return;
   if (("key" in reply || "keys" in reply) && (!admin(session) || mode !== "normal")) return "program key reply";
+  if ("accounts" in reply && (!admin(session) || mode !== "normal")) return "account list";
   if ("managementId" in reply && !admin(session)) return "management acceptance";
   if ("status" in reply && session.kind !== "interface") return "service status";
   if ("devices" in reply && (session.kind !== "interface" || session.role === "observer")) return "device list";

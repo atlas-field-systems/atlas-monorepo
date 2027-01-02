@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { isKeyList, isLogin, isRole, type Api } from "@atlas-field-systems/api";
+import { isAccountList, isKeyList, isLogin, isRole, type Api } from "@atlas-field-systems/api";
 
 const cost = { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
 function verifier(password: string) {
@@ -74,12 +74,13 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
     bind(keyId: string, run: string, registrationId: string) {
       db.prepare("UPDATE programKeys SET run=?,registrationId=? WHERE id=?").run(run, registrationId, keyId);
     },
-    keys(input: Api["KeyRequest"], revoked: (id: string) => void): Api["Reply"] {
+    keys(input: Api["KeyRequest"], run: string, revoked: (id: string) => void): Api["Reply"] {
       const { requestId } = input;
       if (input.type === "listKeys") {
         const keys = db
-          .prepare("SELECT id, kind, label, createdAt FROM programKeys ORDER BY rowid")
-          .all();
+          .prepare("SELECT id, kind, label, createdAt, iif(run=?, registrationId, NULL) AS programId FROM programKeys ORDER BY rowid")
+          .all(run)
+          .map(({ programId, ...key }) => ({ ...key, ...(programId !== null && { programId }) }));
         const reply = { type: "accepted", requestId, keys };
         if (!isKeyList(reply)) throw Error("Invalid key metadata");
         return reply;
@@ -118,6 +119,12 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
       devices.set(id, authorization);
       sessions.set(authorization, { username, role: current.role, id });
       return { token };
+    },
+    accounts(requestId: string): Api["AccountList"] {
+      const accounts = db.prepare("SELECT username, role FROM accounts ORDER BY username").all();
+      const reply = { type: "accepted", requestId, accounts };
+      if (!isAccountList(reply)) throw Error("Invalid account list");
+      return reply;
     },
     change(actor: Pick<Api["InterfaceSession"], "username">, request: Api["AccountRequest"]) {
       const username =

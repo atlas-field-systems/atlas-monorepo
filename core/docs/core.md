@@ -111,6 +111,7 @@ The Core CLI creates the first Admin during installation. The username defaults 
 ## Accounts
 
 - An Admin can create an account (username, password, role), reset its password, change its role and delete it. Each of these ends that person's open sessions.
+- Only an Admin can list accounts. The list shows usernames and roles.
 - Things a deleted person made keep their username.
 - Core stores usernames in lowercase, so they are unique whatever the case.
 - On the Core machine, the Core CLI can reset any account's password, which ends its sessions, or create another Admin. This is the way back in when no Admin can sign in.
@@ -118,7 +119,7 @@ The Core CLI creates the first Admin during installation. The username defaults 
 ## API keys
 
 - Only an Admin can create a key. The Interface sends the program kind (Gateway or Plugin) and a label through the shared client. For a Plugin, the Admin pastes the key into the Core CLI when installing it.
-- A key is shown once. Core stores only a hash of it. The key list shows label, kind and creation time, never the key.
+- A key is shown once. Core stores only a hash of it. The key list shows label, kind, creation time and the Gateway or Plugin that used the key this Run, never the key.
 - An Admin can delete a key. Core closes that program's connection straight away. A Gateway's Assets go out of contact. Core then refuses new Tasks for those Assets and new Plugin Jobs for that Plugin.
 
 ## Plugin permissions
