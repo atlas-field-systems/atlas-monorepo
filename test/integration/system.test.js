@@ -2,7 +2,7 @@ import { scenario } from "../../simulator/evidence.js";
 import { readdirSync } from "node:fs";
 import { connect } from "@atlas-field-systems/client";
 import { lab, expect, same } from "../../simulator/lab.js";
-import { browsers, button, clickButton, map, order, reading, visible } from "./parity.js";
+import { browsers, button, clickButton, map, order, panel, reading, visible } from "./parity.js";
 
 const test = scenario("system");
 test("A normal Run keeps the signed-in operator on the map through a reload", async t => {
@@ -20,9 +20,18 @@ test("A normal Run keeps the signed-in operator on the map through a reload", as
   await page.getByRole("link", { name: "Map", exact: true }).click();
   const session = frames.find(f => f.type === "snapshot").session;
   same("Core identity", [session.username, session.role], [username, "operator"]);
+  const { key } = await field.desk.send({ type: "createKey", kind: "gateway", label: "North" });
+  const gateway = await connect(field.url, { kind: "gateway", name: "North", key });
+  t.after(gateway.close);
+  const { managementId } = await field.desk.send({ type: "manageGateway", gatewayId: gateway.session.id, action: { type: "restart", target: "gateway" } });
+  const result = await gateway.send({ type: "managementResult", managementId, outcome: { status: "failed", reason: "Busy" } });
+  same("Core recorded the failure", result.type, "accepted");
   await page.reload();
   await button(page, "Show all Assets").waitFor();
   same("same session after reload", frames.filter(f => f.type === "snapshot").map(f => f.session), [session, session]);
+  await panel(page, "Activity");
+  await visible(page.locator(".event-row"), "Run started");
+  same("operator sees the failed restart", await page.locator('.event-row [data-tone="bad"]').allTextContents(), ["North restart failed"]);
 });
 
 test("Cancelling an offline area clears the box. Only the next drag reaches Core", async t => {
