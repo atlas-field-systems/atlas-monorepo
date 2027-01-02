@@ -1,9 +1,7 @@
 name: Atlas overnight
 
 on:
-  schedule:
-    - cron: '0 5 * * *'
-      timezone: America/New_York
+  workflow_dispatch:
 
 permissions:
   contents: read

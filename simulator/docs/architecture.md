@@ -81,7 +81,7 @@ On a new commit, collect outstanding failed plans from the PR's earlier revision
 
 ### Overnight and morning handoff
 
-[Schedule a separate workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) on `main` at **5 a.m. Eastern** every day (`0 5 * * *`, `America/New_York`). Start with two parallel one-hour jobs. One explores fresh combinations of Assets, operators and network conditions. The other keeps one Run active under sustained traffic and repeated outages. Both use the PR runner and checks.
+At **5 a.m. Eastern** every day, the [systemd timer on the T3 machine](../README.md#install-the-overnight-timer) triggers the [overnight workflow](../../.github/workflows/overnight.yml) on `main` through the GitHub CLI. This avoids delays in GitHub's scheduler. GitHub runs two parallel one-hour jobs. One explores fresh combinations of Assets, operators and network conditions. The other keeps one Run active under sustained traffic and repeated outages. Both use the PR runner and checks.
 
 If either job finds a failure, publish one `overnight-failures` artifact for that run. Include a short summary per failure, its impact, the tested revision, evidence and the local replay command. A clean run publishes no handoff.
 
