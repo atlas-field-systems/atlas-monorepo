@@ -1,15 +1,66 @@
 // Drawing, changing and measuring on the ground. Ridgeline handles the corners. What comes out goes to drawings.ts.
-import { Marker } from "maplibre-gl";
+import { Marker, type DataDrivenPropertyValueSpecification, type ExpressionSpecification, type LineLayerSpecification, type SymbolLayerSpecification } from "maplibre-gl";
 import { attachDrawing, shapeGeometry, type Viewport } from "ridgeline-map";
 import { usePicture } from "../core";
-import { change, finish, geometry as drawingGeometry, useDrawings, useMeasured, useSketch, type Geometry } from "../drawings";
+import { change, featureColors, finish, geometry as drawingGeometry, useDrawings, useMeasured, useSketch, type Drawing, type Geometry } from "../drawings";
 import { degrees, distance } from "../format";
-import { lngLat, areaOf, bearing, lengthOf, metres, point, type Point } from "../geo";
+import { lngLat, areaOf, bearing, lengthOf, metres, middleOf, point, segments, type Point } from "../geo";
 import { size } from "../sightings";
-import { useUi } from "../ui";
+import { useUi, type Selected } from "../ui";
+import { byField, lineOf, round, type Layers, type Line } from "./layers";
 
+export function openDrawing(viewport: Viewport, { map, flat, under, sources }: Layers, uncover: (spot: { x: number; y: number }) => void) {
+  const put = sources("features");
+  const shape = (type: string): ExpressionSpecification => ["==", ["geometry-type"], type];
+  // An area carries its name on one extra point in its middle. On the outline itself the name repeats in every tile.
+  const spot: ExpressionSpecification = ["all", shape("Point"), ["!", ["has", "middle"]]];
+  const wide = (idle: number): DataDrivenPropertyValueSpecification<number> => ["case", ["get", "selected"], idle * 2, idle];
+  map.addLayer({ id: "feature-fill", type: "fill", source: "features", filter: shape("Polygon"), paint: { "fill-color": ["get", "color"], "fill-opacity": ["case", ["get", "selected"], 0.17, 0.07] } }, flat);
+  const outline = { "line-color": ["get", "color"], "line-width": wide(1.5), "line-opacity": ["case", ["get", "selected"], 1, 0.8] } as const satisfies LineLayerSpecification["paint"];
+  map.addLayer({ id: "feature-line", type: "line", source: "features", filter: ["!", ["has", "private"]], layout: round, paint: outline }, flat);
+  map.addLayer({ id: "private-line", type: "line", source: "features", filter: ["has", "private"], paint: { ...outline, "line-width": ["case", ["get", "selected"], 2.5, 1.75], "line-dasharray": [3, 2] } }, flat);
+  map.addLayer({ id: "feature-reach", type: "line", source: "features", filter: ["has", "id"], paint: { "line-width": 16, "line-opacity": 0 } }, flat);
+  map.addLayer({ id: "feature-point", type: "circle", source: "features", filter: spot, paint: { "circle-color": ["get", "color"], "circle-radius": ["case", ["get", "selected"], 7, 5], "circle-stroke-color": ["case", ["get", "selected"], "#ffffff", "#0b0d0e"], "circle-stroke-width": 1.5 } }, under);
+  const named: SymbolLayerSpecification["paint"] = { "text-color": ["get", "color"], "text-halo-color": "#0b0d0e", "text-halo-width": 1.4 };
+  const name: SymbolLayerSpecification["layout"] = { "text-field": ["get", "label"], "text-font": ["Archivo"], "text-size": 12, "text-allow-overlap": true };
+  map.addLayer({ id: "feature-name", type: "symbol", source: "features", filter: ["has", "middle"], layout: { ...name, "text-offset": ["case", ["get", "held"], ["literal", [0, 1.7]], ["literal", [0, 0]]] }, paint: named }, under);
+  map.addLayer({ id: "feature-point-name", type: "symbol", source: "features", filter: spot, layout: { ...name, "text-anchor": "left", "text-offset": [0.9, 0] }, paint: named }, under);
+  map.addLayer({ id: "feature-line-name", type: "symbol", source: "features", filter: shape("LineString"), layout: { ...name, "symbol-placement": "line-center", "text-rotation-alignment": "viewport", "text-max-angle": 180, "text-anchor": "right", "text-offset": [-0.8, 0] }, paint: named }, under);
 
-export function openDrawing(viewport: Viewport, uncover: (spot: { x: number; y: number }) => void) {
+  /** Shared Geo features, the drawings only this device has, and what is being measured. A shape in someone's hand shows as it is now. */
+  function shapes() {
+    const { selected, layers, changing, tool } = useUi.getState(), { now } = useSketch.getState();
+    const shared = usePicture.getState().features.map((f): Drawing & { own?: true } => changing?.id === f.id ? { ...f, ...changing } : f);
+    const all = layers.features ? [...shared, ...useDrawings.getState().map(d => ({ ...d, own: true as const }))] : [];
+    if (now && !now.id && tool?.kind !== "measure") all.push({ id: "", label: "", colour: "blue", geometry: now.geometry, own: true });
+    const drawn = all.flatMap(({ id, label, colour, own, ...f }): Line[] => {
+      const geometry = now?.id === id ? now.geometry : f.geometry;
+      const properties = { id, label, color: featureColors[colour], selected: !id || selected?.id === id, held: now?.id === id, ...(own && { private: true }) };
+      const outline: Line = { type: "Feature", properties, geometry };
+      if (geometry.type !== "Polygon") return [outline];
+      return [outline, { type: "Feature", properties: { ...properties, middle: true }, geometry: { type: "Point", coordinates: lngLat(middleOf(geometry)) } }];
+    });
+    const measuring = now?.geometry.type === "LineString" && tool?.kind === "measure" ? [now.geometry.coordinates.map(point)] : [];
+    const measured = [...useMeasured.getState(), ...measuring].flatMap(points => segments(points).map(([start, end]): Line => ({
+      ...lineOf([start, end]), properties: { private: true, selected: true, color: "#ffffff", label: points.length > 2 ? distance(metres(start, end)) : "" },
+    })));
+    put("features", ...drawn, ...measured);
+  }
+  edit(viewport, uncover);
+  shapes();
+  for (const store of [useDrawings, useMeasured, useSketch]) store.subscribe(shapes);
+  usePicture.subscribe(p => p.features, shapes);
+  useUi.subscribe(u => [u.selected, u.changing, u.layers], shapes, byField);
+
+  return function onShape(point: { x: number; y: number }): Selected | undefined {
+    const shape = map.queryRenderedFeatures([point.x, point.y], { layers: ["feature-point", "feature-name", "feature-point-name", "feature-line-name", "feature-reach"] })
+      .find(({ properties }) => properties.id); // A measurement only shows its distance.
+    const id: unknown = shape?.properties.id;
+    if (typeof id === "string") return { type: shape?.properties.private ? "drawing" : "feature", id };
+  };
+}
+
+function edit(viewport: Viewport, uncover: (spot: { x: number; y: number }) => void) {
   const { map, container } = viewport;
   const placing = () => { const { tool } = useUi.getState(); return tool && tool.kind !== "Point" ? tool : undefined; };
   const drawn = (id: string) => useDrawings.getState().find(d => d.id === id) ?? usePicture.getState().features.find(f => f.id === id);
