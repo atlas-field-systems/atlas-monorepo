@@ -3,7 +3,7 @@ import { keys } from "../keys";
 import { Crosshair } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useActivity, useLive, usePicture } from "../core";
-import { featureColors, change, remove, shapeName, useDrawings, useSketch, type Geometry, type Look } from "../drawings";
+import { featureColors, change, remove, tools, useDrawings, useSketch, type Geometry, type Look } from "../drawings";
 import { clock, distance, place } from "../format";
 import { lengthOf, middleOf } from "../geo";
 import type { MapView } from "../map";
@@ -75,7 +75,7 @@ export function DrawingDetails({ id, view }: { id: string; view: MapView }) {
   }
   return (
     <>
-      <Head item={{ type: "drawing", id }} mark={<FeatureMark feature={drawing} />} state={sizeOf(geometry)} kind={shapeName[geometry.type]}
+      <Head item={{ type: "drawing", id }} mark={<FeatureMark feature={drawing} />} state={sizeOf(geometry)} kind={tools[geometry.type].name}
         name={<Name label={label} fresh={/^(Point|Line|Area) \d+$/.test(label)} onChange={edit} />} tools={<Center geometry={geometry} view={view} />} />
       {asking ? (
         <Confirm label="Delete" question={`Delete ${label}?`} cancel={() => setAsking(false)}>
@@ -118,7 +118,7 @@ export function FeatureDetails({ id, view }: { id: string; view: MapView }) {
     : [["Note", note]];
   return (
     <>
-      <Head item={{ type: "feature", id }} mark={<FeatureMark feature={{ colour, geometry }} />} state={sizeOf(geometry)} kind={shapeName[geometry.type] + " " + id}
+      <Head item={{ type: "feature", id }} mark={<FeatureMark feature={{ colour, geometry }} />} state={sizeOf(geometry)} kind={tools[geometry.type].name + " " + id}
         name={changing ? <Name label={label} onChange={edit} /> : label} tools={<Center geometry={geometry} view={view} />} />
       {asking ? (
         <Confirm label="Delete" question={`Delete ${label} for everyone?`} cancel={() => setAsking(false)}>
