@@ -142,7 +142,7 @@ Operators and Admins can create Objects by uploading files through the Interface
 
 ## Tracks
 
-The [placeholder Track](examples/track.json) illustrates Core's current location estimate, its time and references to the sightings behind it. Each reference includes the source, thread and observed time. The [fusion rules](../core/docs/core.md#tracks) remain open.
+The [placeholder Track](examples/track.json) illustrates Core's location estimate, its time and references to the sightings behind it. Each reference includes the source, thread and observed time. The [proposed design](../core/docs/observations.md) lets Core and an Asset refer to the same Track while maintaining separate estimates. The [fusion rules](../core/docs/core.md#tracks) and the format for sending Track context to an Asset remain open.
 
 ## Tasks and queues
 
