@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { button, clickButton, draft, drag, history, map, operatorMaps, place, queue, reading, sendTogether, visible } from "../../test/integration/parity.js";
+import { button, clickButton, draft, drag, history, operatorMaps, place, queue, reading, sendTogether, visible } from "../../test/integration/parity.js";
 import { manualResponses, move, screens, stationary } from "./screens.mjs";
 
 test("Operators: concurrent commands, reorder, pause, resume and cancellation", async (t) => {
@@ -72,7 +72,7 @@ test("Operators: concurrent commands, reorder, pause, resume and cancellation", 
 
 test("Navigation: move in Playground, replace queued work in Atlas and drive home automatically", async (t) => {
   const { desk, atlas, click, current, wait, capture } = await screens(t, stationary);
-  await map(atlas, "Scout");
+  await operatorMaps([atlas], "Scout");
   const home = place(stationary.rovers[0].route[0]);
   await reading(atlas, "Position", home);
   const parked = { latitude: 35.001, longitude: -81.002 };
