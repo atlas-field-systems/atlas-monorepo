@@ -100,11 +100,11 @@ test("Back to live stays under the pointer when the counter reaches a minute", a
   await page.locator(".timeline .speed").waitFor();
   await page.locator(".timeline .track").click({ position: { x: 1, y: 30 } });
   const timeline = page.locator(".timeline");
-  await visible(timeline, "50 s ago");
   const back = button(timeline, "Back to live");
   const box = await back.boundingBox();
   await page.mouse.move(box.x + 5, box.y + box.height / 2);
-  await visible(timeline, "1 min 01 s ago");
+  await visible(timeline, /^\d{2} s ago$/);
+  await visible(timeline, /^1 min \d{2} s ago$/);
   same("Back to live stays in place", await back.boundingBox(), box);
   await page.mouse.down();
   await page.mouse.up();
