@@ -83,18 +83,18 @@ function useGroundAlong(trail: Fix[] | undefined, from: number, now: number, wid
 }
 
 function useLanes(asset: Asset, span: Span): Lane[] {
+  const { type, reports, limits: { maxAltitude } } = asset.description;
   const { trail, from, now, width } = span;
   const fix = useCurrentFix(asset.id);
   const charge = useCharge(asset, trail);
-  const ground = useGroundAlong(trail, from, now, width);
+  const ground = useGroundAlong(type === "sensor" ? undefined : trail, from, now, width);
   const speeds = useMemo(() => (trail ?? []).flatMap(({ time, speed }) => speed === undefined ? [] : [{ time, value: speed }]), [trail]);
   const heights = useMemo(() => (trail ?? []).flatMap(({ time, altitude }) => altitude === undefined ? [] : [{ time, value: altitude }]), [trail]);
   const topSpeed = useMemo(() => peak(speeds), [speeds]);
   const highest = useMemo(() => peak(heights), [heights]);
-  const { type, reports, limits: { maxAltitude } } = asset.description;
   const lanes: Lane[] = [];
   if (type !== "sensor") lanes.push({ name: "Speed", now: fix && speed(fix.speed), line: speeds, low: 0, high: Math.max(1, topSpeed) * 1.1, format: speed });
-  if (type !== "sensor" && ground.length > 1) {
+  if (ground.length > 1) {
     const below = ground.at(-1)!.value, floor = Math.min(...ground.map(r => r.value));
     const roof = Math.max(peak(ground), highest, maxAltitude ?? -Infinity);
     const spare = Math.max(10, (roof - floor) * 0.12); // One that never moved still gets a scale.

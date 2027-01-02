@@ -57,7 +57,7 @@ function useThen(asset: Asset) {
 }
 
 const heights = new Map<string, number>(); // Kept, so another screen shows the height at once.
-function useGround(point?: { latitude: number; longitude: number }) {
+function useGround(point?: Point) {
   const key = point && [point.latitude.toFixed(4), point.longitude.toFixed(4)].join();
   const [reading, setReading] = useState<{ key: string; height?: number }>();
   useEffect(() => {
@@ -126,8 +126,9 @@ export function Readings({ asset, view, without = [] }: { asset: Asset; view: Ma
   const fix = useCurrentFix(asset.id);
   const gateway = usePicture(p => p.gateways.find(g => g.assetIds.includes(asset.id)));
   const past = at !== undefined && trail?.length ? fixAt(trail, at) : undefined;
-  const ground = useGround(fix);
-  const groundThen = useGround(past);
+  const terrain = !without.includes(fix?.altitude === undefined ? "Ground" : "Above ground");
+  const ground = useGround(terrain ? fix : undefined);
+  const groundThen = useGround(terrain ? past : undefined);
   const { reports, settings } = asset.description;
   const camera = report(asset, "camera"), cameraThen = then && report(then.asset, "camera");
   const taskOf = (task?: Task) => task ? taskName(task) : "None";

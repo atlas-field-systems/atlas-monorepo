@@ -77,7 +77,7 @@ type Ui = {
   seen: { from?: number; to?: number };
   /** Activity only shows what happened during this outage. */
   missed?: Missed;
-  layers: Record<Layer, boolean>; notices: (Notice & { id: number })[]; hovered?: string;
+  layers: Record<Layer, boolean>; notices: (Notice & { id: number })[];
   /** Marks something on the map and opens it in the sidebar. */
   select: (selected?: Selected, open?: boolean) => void;
   toggle: (panel: Panel) => void;

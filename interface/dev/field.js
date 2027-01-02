@@ -21,7 +21,8 @@ const bearing = (a, b) => {
 };
 const round = (value, digits) => Number(value.toFixed(digits)) || 0;
 
-function circle(center, radius, points = 72) {
+function circle(center, radius) {
+  const points = 72;
   return Array.from({ length: points + 1 }, (_, i) => {
     const turn = (i / points) * 2 * Math.PI;
     return offset(center, Math.cos(turn) * radius, Math.sin(turn) * radius);
@@ -91,8 +92,8 @@ async function vehicle({ name, description, own, home, speed = 0, altitude, char
     startAt = Date.now() + 2_000;
   }
 
-  function toward(target, seconds, pace = speed) {
-    let left = pace * seconds;
+  function toward(target, seconds) {
+    const left = speed * seconds;
     const gap = metres(position, target);
     if (gap > 0.5) heading = bearing(position, target);
     moving = true;
