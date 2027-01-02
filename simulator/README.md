@@ -41,6 +41,8 @@ A fixed plan selects the same test by name. Random and endurance plans save each
 
 [PR checks](../.github/workflows/checks.yml) keep the five fixed job names. Randomized testing and outstanding plan replay run in parallel with them. Make **Simulator revision** required in the repository rules. It reads all job attempts for the revision independently of artifact uploads. A retry cannot clear a failure. New commits collect distinct failed plans from previous revisions of the PR. If a plan index is missing, the collector also looks for failures in the evidence archive. The gate requires a recorded pass for each outstanding plan. A renamed or missing test cannot count as a successful replay.
 
-[Overnight](../.github/workflows/overnight.yml) schedules two one-hour jobs at 5 a.m. America/New_York on main. With `unzip` and read access to Actions through the GitHub CLI, run `node simulator/ci/handoff.js --request` for the latest completed night's report. Automatic lookup follows [the agent instructions](../AGENTS.md#overnight-simulator).
+[Overnight](../.github/workflows/overnight.yml) schedules two one-hour jobs at 5 a.m. Eastern on `main`. At 8 a.m. Eastern, a [scheduled T3 Code task](docs/architecture.md#overnight-and-morning-handoff) checks the result and pins a thread if the run failed or could not be verified.
+
+For the latest completed night's report, run `node simulator/ci/handoff.js --request` with `unzip` and read access to Actions through the GitHub CLI.
 
 [Requirements](docs/simulator.md) · [Architecture](docs/architecture.md)

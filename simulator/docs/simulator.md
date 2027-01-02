@@ -43,9 +43,9 @@ Every scenario reports pass or fail. A fixed or randomized failure blocks that P
 
 ## Morning handoff
 
-When the overnight run finds a failure, save a report for the next agent working on Atlas. At the first interaction after the run, briefly tell the owner what failed, why it matters and where to find the evidence. The owner can also ask about the overnight run directly.
+At 8 a.m. Eastern, check the overnight run in a dedicated T3 Code thread. On failure, pin the thread and tell the owner what failed, why it matters and where to find the evidence. The owner can also ask for the report directly.
 
-A clean run leaves no handoff artifact and prompts no message. [CI and replay](architecture.md#ci-and-replay) describes how the agent finds the report.
+A clean run leaves no handoff artifact and the thread settles quietly. [CI and replay](architecture.md#overnight-and-morning-handoff) describes the scheduled check.
 
 ## Investigating a failure
 
