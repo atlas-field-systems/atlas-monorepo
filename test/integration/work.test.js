@@ -1,6 +1,6 @@
 import { scenario } from "../../simulator/evidence.js";
 import { lab, expect, same } from "../../simulator/lab.js";
-import { browsers, button, clickButton, draft, drag, history, map, operatorMaps, order, panel, parity, queue, reading, sendTogether, visible } from "./parity.js";
+import { browsers, button, clickButton, draft, drag, history, map, operatorMaps, order, panel, parity, queue, reading, select, sendTogether, visible } from "./parity.js";
 
 const test = scenario("work");
 const outage = page => page.locator(".notices > div").filter({ hasText: "Core back after" });
@@ -141,11 +141,23 @@ test("A Move after Return home waits for a Position at or after arrival", async 
   await expect("completion at Core", () => field.desk.task("T1")?.execution.state, "done");
   const arrival = field.desk.task("T1").execution.eventTime;
   same("Core's earliest route Position", field.desk.asset(scout.id).routeOriginSince, arrival);
+  await clickButton(button(page, "Move"));
   await draft(page, "Scout");
   const editor = page.locator(".send");
   same("old Position cannot supply a distance", await editor.getByText("Unknown", { exact: true }).isVisible(), true);
   await scout.do("positionAt", arrival);
   await visible(editor, "Distance");
+  await clickButton(button(editor, "Cancel"));
+  same("Cancel clears Move", await page.locator(".hint").count(), 0);
+  const canvas = page.locator("canvas.maplibregl-canvas");
+  const position = { x: 720, y: 260 };
+  await canvas.click({ position });
+  same("a plain click stays out of Move", await editor.count(), 0);
+  await select(page, "Scout");
+  await canvas.click({ button: "right", position });
+  await page.getByRole("menuitem", { name: "Measure from here" }).click();
+  await clickButton(button(page, "Move"));
+  same("Move ended measurement", await page.locator(".hint").allTextContents(), ["Click where Scout should go. Esc cancels."]);
 });
 
 test("Live and newly joined operators see the same completed and cancelled Tasks", async t => {

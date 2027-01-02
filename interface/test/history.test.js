@@ -22,7 +22,7 @@ test("Pinned battery and ground readings belong to the selected Asset and instan
   await openPage(`
     import { createRoot } from "react-dom/client";
     import { openTrail, useAsset } from "./core";
-    import { Readings } from "./panels/details";
+    import { Readings } from "./panels/asset-details";
     import { useUi } from "./ui";
     function Panel() {
       const asset = useAsset(useUi(u => u.selected?.id));
@@ -37,6 +37,8 @@ test("Pinned battery and ground readings belong to the selected Asset and instan
   await pin("A1", first);
   await cell("Battery").getByText("83%").waitFor();
   await cell("Ground").getByText("140 m").waitFor();
+  await pin("A1", first - 1);
+  assert.equal(await cell("Position").innerText(), "", "before the first Position");
 
   const state = Promise.withResolvers(), ground = Promise.withResolvers();
   await page.route("**/A1/state?*", route => state.resolve(route), { times: 1 });

@@ -14,7 +14,8 @@ What the owner likes and dislikes, learned page by page. Read it before you buil
 
 ## Screens
 
-- Atlas opens on a home screen. The map and the System are screens of their own, opened from there. The map's icon strip only holds what belongs to the map.
+- Atlas opens on a home screen. The map, the System and Files are screens of their own, opened from there. The map's icon strip only holds what belongs to the map.
+- On the Files screen the list stays in the sidebar and the open file fills the rest. Images, text and CSV show there. Anything else downloads.
 - An Asset can fill the screen. The map takes about a quarter and follows it, and the rest shows everything known about it.
 
 ## Menus

@@ -32,6 +32,14 @@ export function describe(event: Event, name: (id?: string) => string, task: (id:
     case "featureCreated": return { text: `${event.feature.label} drawn by ${event.actor.name}` };
     case "featureReplaced": return { text: `${event.feature.label} changed by ${event.actor.name}` };
     case "featureDeleted": return { text: `${name(event.feature.id)} deleted by ${event.actor.name}` };
+    case "managementSummary": {
+      const { gatewayId, operation, target, status, actor } = event;
+      const what = (target === "fieldlink" ? "Fieldlink " : "") + (operation === "edit" ? "settings change" : "restart");
+      const subject = name(gatewayId) + " " + what;
+      if (status === "relayed") return { text: subject + " requested by " + actor.name };
+      if (status === "succeeded") return { text: subject + " succeeded" };
+      return { text: subject + " " + (status === "unknown" ? "outcome unknown" : status), tone: "bad" };
+    }
     case "management": {
       const { action, outcome, actor } = event;
       const gateway = name(event.gatewayId);
@@ -44,7 +52,12 @@ export function describe(event: Event, name: (id?: string) => string, task: (id:
     case "pluginControl": return { text: `${name(event.pluginId)} ${event.mayCommandAssets ? "may" : "may not"} command Assets, set by ${event.actor.name}` };
     case "areaSelected": return { text: "Offline area chosen by " + event.actor.name };
     case "providersSelected": return { text: "Map sources chosen by " + event.actor.name };
-    case "fileUploaded": return { text: event.object.name + " uploaded" };
-    default: return undefined;
+    case "fileUploaded": return { text: assetOf(event) ? who("uploaded " + event.object.name) : `${event.object.name} uploaded by ${event.actor.name}` };
+    case "fileNoteReplaced": return { text: `Note on ${event.object.name} changed by ${event.actor.name}` };
+    case "fileDeleted": return { text: `${name(event.object.id)} deleted by ${event.actor.name}` };
+    case "availability": case "backlog": case "queue": case "handedOff":
+    case "jobStarted": case "jobCancelRequested": case "jobReported": case "jobResultsReplaced":
+      return undefined;
+    default: event satisfies never;
   }
 }

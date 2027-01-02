@@ -156,7 +156,11 @@ test("A role change, reset, own password change or deletion ends only the affect
     b = await sign("East", username, secret);
   assert.equal(a.device.session.role, "operator");
   assert.equal((await ask(a.device, "deleteAccount", { username: "Admin" })).type, "refused");
+  assert.equal((await ask(a.device, "listAccounts")).type, "refused");
   await accept(admin, "changeRole", { username, role: "observer" });
+  assert.deepEqual((await accept(admin, "listAccounts")).accounts, [
+    { username: "admin", role: "admin" }, { username: "pat", role: "observer" },
+  ]);
   for (const { device, token } of [a, b]) {
     await closed(device);
     await assert.rejects(client.resume(url, "West", token), client.AuthenticationError);
@@ -173,6 +177,7 @@ test("A role change, reset, own password change or deletion ends only the affect
   const e = await sign("East", username, "new private");
   await accept(admin, "deleteAccount", { username });
   await closed(e.device);
+  assert.deepEqual((await accept(admin, "listAccounts")).accounts, [{ username: "admin", role: "admin" }]);
   await assert.rejects(client.login(url, username, "new private"), client.AuthenticationError);
   assert.equal(admin.status(), "live");
   const entries = readFileSync(join(data, core.inspectRun().run + ".jsonl"), "utf8");
@@ -355,6 +360,7 @@ test("Open devices retain local Admin rights but cannot edit accounts. A disconn
     "refused",
   );
   assert.equal((await ask(west, "listKeys")).type, "refused");
+  assert.equal((await ask(west, "listAccounts")).type, "refused");
   assert.equal((await ask(west, "createKey", { kind: "gateway", label: "Local" })).type, "refused");
   assert.equal((await ask(gateway, "devices")).type, "refused");
   assert.equal((await ask(gateway, "disconnectDevice", { deviceId: "east" })).type, "refused");
@@ -423,7 +429,7 @@ test("A missing initial Admin cannot begin a normal Run", async (t) => {
 });
 
 test("Only signed-in Admins issue one-time program keys and list metadata across Runs", async (t) => {
-  const { admin, sign, data } = await environment(t);
+  const { admin, sign, url, data } = await environment(t);
   const label = "Private fleet";
   const issued = [];
   for (const kind of ["gateway", "plugin"]) {
@@ -452,6 +458,12 @@ test("Only signed-in Admins issue one-time program keys and list metadata across
     ])
       assert.equal((await ask(device, type, fields)).type, "refused");
   }
+  const north = await client.connect(url, { kind: "gateway", name: "North", key: issued[0].key });
+  t.after(north.close);
+  assert.deepEqual((await accept(admin, "listKeys")).keys, [
+    { ...issued[0].metadata, programId: north.session.id }, issued[1].metadata,
+  ]);
+  north.close();
   await accept(admin, "endRun", { run: admin.run });
   const { device } = await sign("Next");
   assert.deepEqual(

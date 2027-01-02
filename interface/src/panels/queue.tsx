@@ -1,7 +1,7 @@
 // The Tasks an Asset was given, in the order wanted. Dragging a waiting one changes the order.
 import { GripVertical } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { desk, useMotion, useLive, useTasks, type Asset } from "../core";
+import { desk, useMotion, useMay, useTasks, type Asset } from "../core";
 import { clock, distance, ordinal, commandName } from "../format";
 import { metres } from "../geo";
 import { legsOf } from "../legs";
@@ -106,12 +106,12 @@ function useDragging(asset: Asset, waiting: string[], live: boolean) {
 export function Queue({ asset }: { asset: Asset }) {
   const timings = useTimings(asset.id);
   const tasks = useTasks(asset.id);
-  const live = useLive();
+  const may = useMay("operator");
   const fix = useMotion(m => m[asset.id]?.last);
   const moving = useUi(u => u.order?.assetId === asset.id && u.order);
   const wanted = orderOf(asset), confirmed = confirmedQueue(asset);
   const waiting = wanted.filter(isWaiting);
-  const { held, list, lift, step } = useDragging(asset, waiting, live);
+  const { held, list, lift, step } = useDragging(asset, waiting, may);
   const queue = tasksIn(wanted);
   const cancelling = tasks.filter(t => t.execution.cancelRequested && !wanted.includes(t.id));
   const { legs } = legsOf(asset, [...queue, ...cancelling], fix);
@@ -129,7 +129,7 @@ export function Queue({ asset }: { asset: Asset }) {
           const gap = from && to ? metres(from, to) : undefined;
           const timing = timings.get(id), name = commandName[action.command];
           const place = confirmed.indexOf(id), mine = wanted.includes(id);
-          const movable = live && waiting.length > 1 && waiting.includes(id) && !execution.cancelRequested;
+          const movable = may && waiting.length > 1 && waiting.includes(id) && !execution.cancelRequested;
           return (
             <div className="task" key={id} data-task={id} data-movable={movable} data-held={held === id} {...shared("task", id)} onPointerDown={movable ? lift(id) : undefined}>
               {movable && <button className="grip" title="Drag to reorder" aria-label={`Reorder ${name} ${id}`} onKeyDown={step(id)}><GripVertical /></button>}
@@ -139,7 +139,7 @@ export function Queue({ asset }: { asset: Asset }) {
               {!moving && mine && place >= 0 && place !== i && <span className="still" title={`${asset.name} has not confirmed the new order`}>Still {ordinal(place + 1)}</span>}
               {execution.cancelRequested
                 ? <span className="end" data-tone="warn">Cancel requested</span>
-                : <button className="text-button end" disabled={!live} onClick={() => ask({ type: "cancel", taskId: task.id })}>Cancel</button>}
+                : <button className="text-button end" disabled={!may} onClick={() => ask({ type: "cancel", taskId: task.id })}>Cancel</button>}
               {timing && <Steps timing={timing} />}
             </div>
           );

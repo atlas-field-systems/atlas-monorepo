@@ -9,9 +9,13 @@ import { useUi } from "./ui";
 export type Geometry = Feature["geometry"];
 export type Look = Pick<Feature, "label" | "colour" | "note">;
 export type Drawing = Look & { id: string; geometry: Geometry };
-export const shapeName = { Point: "Point", LineString: "Line", Polygon: "Area" } as const;
-export const toolName = { ...shapeName, measure: "Measure" } as const;
-export type Tool = keyof typeof toolName;
+export const tools = {
+  measure: { name: "Measure", action: "Measure distance", menu: "Measure from here", hint: "Click along the way. Double-click ends it." },
+  Point: { name: "Point", action: "Draw a point", menu: "Add point here", hint: "Click where the point goes." },
+  LineString: { name: "Line", action: "Draw a line", menu: "Draw line from here", hint: "Click along the line. Double-click ends it." },
+  Polygon: { name: "Area", action: "Draw an area", menu: "Draw area from here", hint: "Click each corner. Double-click ends it." },
+};
+export type Tool = keyof typeof tools;
 
 export const featureColors = { red: "#dc8074", orange: "#d59260", yellow: "#d3c275", green: "#82bd94", blue: "#7b9bda", purple: "#ac92db" } satisfies Record<Look["colour"], string>;
 const key = "atlas-drawings";
@@ -40,7 +44,7 @@ addEventListener("storage", e => { // Another tab changed them.
 });
 
 function add(geometry: Geometry) {
-  const all = useDrawings.getState(), name = shapeName[geometry.type], taken = all.map(d => d.label);
+  const all = useDrawings.getState(), name = tools[geometry.type].name, taken = all.map(d => d.label);
   let number = 1;
   while (taken.includes(name + " " + number)) number++;
   const id = crypto.randomUUID();

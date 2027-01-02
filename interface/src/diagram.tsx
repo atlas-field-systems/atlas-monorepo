@@ -1,6 +1,6 @@
 // What the System page shows in the map's place. Core in the middle and everything connected to it, wired up.
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { desk, useNow, useLive, usePicture, type Asset, type Gateway } from "./core";
+import { hasRole, me, useNow, useLive, usePicture, type Asset, type Gateway } from "./core";
 import { age, minute, whole } from "./format";
 import { useAssetSummary } from "./panels/assets";
 import { shared } from "./moves";
@@ -123,7 +123,7 @@ export function Board({ brief }: { brief?: boolean }) {
   const now = useNow();
   const [looked, setLooked] = useState<string>();
   const selected = useUi(u => u.open ? u.selected?.id : undefined);
-  const here = desk.session.id;
+  const here = me.id;
   const connected = devices.filter(d => d.contact.status === "yes").sort((a, b) => Number(b.id === here) - Number(a.id === here) || byName(a, b));
   const branches = gateways.map(gateway => ({
     gateway, own: assets.filter(a => gateway.assetIds.includes(a.id)).sort(byName),
@@ -141,11 +141,11 @@ export function Board({ brief }: { brief?: boolean }) {
     <div className="board" data-brief={brief}>
       <Wires wires={wires} lit={looked ?? (brief ? undefined : selected)} />
       {!brief && <div className="inputs">
-        <section>
+        {hasRole("operator") && <section>
           <h3>Devices</h3>
           {connected.map(device => <Node key={device.id} item={{ type: "device", id: device.id }} mark={marks.device} name={device.name} onLook={setLooked}
             info={[{ text: device.username ?? device.role }]} end={{ text: device.id === here ? "This browser" : undefined }} />)}
-        </section>
+        </section>}
         <section>
           <h3>Plugins</h3>
           {plugins.map(plugin => {

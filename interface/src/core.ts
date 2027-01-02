@@ -1,29 +1,34 @@
 // The live picture. Everything here comes from Core through the shared client.
 import { shallow } from "zustand/shallow";
-import type { Status } from "@atlas-field-systems/client";
+import { logout, type Status } from "@atlas-field-systems/client";
 import type { Api } from "@atlas-field-systems/api";
 import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
 import { between, metres, type Point } from "./geo";
 import { join } from "./join";
 import { idOf, landingOf } from "./sightings";
-import { useUi } from "./ui";
 
 export type Asset = Api["AssetRecord"];
 export type Task = Api["TaskRecord"];
 export type Gateway = Api["GatewayRecord"];
 export type Sighting = Api["Sighting"];
 export type Feature = Extract<Api["FeatureRecord"], { attribution: unknown; geometry: unknown }>;
+export type StoredFile = Extract<Api["ObjectRecord"], { attribution: unknown; name: unknown }>;
 export type Event = Api["ActivityEvent"];
 
 export const desk = await join();
+const { session } = desk;
+if (session.kind !== "interface") throw new Error("Core opened a session for a " + session.kind);
+/** Who is signed in here. Core ends the session when their role changes. */
+export const me = session;
 
 type Picture = Pick<typeof desk.current, "assets" | "tasks" | "gateways" | "plugins" | "pluginControls" | "area"> & {
-  run: string; sightings: Sighting[]; features: Feature[]; work: ReadonlyMap<string, readonly Task[]>;
+  run: string; sightings: Sighting[]; features: Feature[]; files: StoredFile[]; work: ReadonlyMap<string, readonly Task[]>;
 } & ({ status: "live"; staleSince?: never } | { status: Exclude<Status, "live">; staleSince: number });
 const byNumber = new Intl.Collator("en", { numeric: true });
 let observed: readonly Sighting[] | undefined;
 let shapes: readonly Api["FeatureRecord"][] | undefined;
+let stored: readonly Api["ObjectRecord"][] | undefined;
 const waits = new WeakMap<Sighting, "waiting" | "over">();
 /** Core sends the whole wedge a camera looks along first and the ground it lands on a moment later. The last landing stays up until then. */
 function steady(next: Sighting, shown?: Sighting) {
@@ -35,7 +40,7 @@ function steady(next: Sighting, shown?: Sighting) {
   return shown;
 }
 function read(previous?: Picture): Picture {
-  const { assets, tasks, gateways, plugins, pluginControls, observations, features, area } = desk.current;
+  const { assets, tasks, gateways, plugins, pluginControls, observations, features, objects, area } = desk.current;
   let sightings = previous?.sightings ?? [];
   if (observations !== observed) {
     observed = observations;
@@ -46,9 +51,11 @@ function read(previous?: Picture): Picture {
   const active = previous && features === shapes ? previous.features
     : features.filter((f): f is Feature => "geometry" in f && "attribution" in f);
   shapes = features;
+  const files = previous && objects === stored ? previous.files : objects.filter((o): o is StoredFile => "name" in o && "attribution" in o);
+  stored = objects;
   const status = desk.status();
   return {
-    run: desk.run, area, assets, tasks, gateways, plugins, pluginControls, sightings, features: active,
+    run: desk.run, area, assets, tasks, gateways, plugins, pluginControls, sightings, features: active, files,
     work: tasks === previous?.tasks ? previous.work : Map.groupBy(tasks, t => t.assetId),
     ...(status === "live" ? { status } : { status, staleSince: previous?.staleSince ?? Date.now() }),
   };
@@ -57,6 +64,16 @@ export const usePicture = create<Picture>()(subscribeWithSelector(() => read()))
 const noTasks: readonly Task[] = [];
 export const useTasks = (id: string) => usePicture(p => p.work.get(id) ?? noTasks);
 export const useLive = () => usePicture(p => p.status === "live");
+const roles = ["observer", "operator", "admin"] as const;
+/** Whether the person signed in has this role or a higher one. */
+export const hasRole = (role: typeof roles[number]) => roles.indexOf(me.role) >= roles.indexOf(role);
+/** Whether Core would take a request that needs this role right now. */
+export const useMay = (role: "operator" | "admin") => useLive() && hasRole(role);
+/** Ends this browser's session. The reload asks who signs in next. */
+export async function signOut() {
+  await logout(location.origin);
+  location.reload();
+}
 export const useAsset = (id?: string) => usePicture(() => id === undefined ? undefined : desk.asset(id));
 export const sourceName = (id: string) => desk.asset(id)?.name ?? desk.plugin(id)?.name ?? id;
 
@@ -164,8 +181,8 @@ export function history<T>(when: (value: T) => number, recalculate?: (list: T[],
 
 const trails = history<Fix>(fix => fix.time, speeds);
 export const useTrails = trails.useRows;
+export const retryTrail = trails.retry;
 export function openTrail(id: string) {
-  if (useUi.getState().selected?.id !== id) trails.retry(id);
   trails.open(id, add => ({
     duringRead: "live",
     read: async () => (await desk.trail(id)).points.map(p => sample(p.measurement)),
@@ -174,9 +191,6 @@ export function openTrail(id: string) {
     }),
   }));
 }
-useUi.subscribe(ui => ui.selected, item => {
-  if (item?.type === "asset") trails.retry(item.id);
-});
 
 export function assetOf(event: Event): string | undefined {
   if ("assetId" in event && typeof event.assetId === "string") return event.assetId;
@@ -241,12 +255,12 @@ function track(assets: readonly Asset[], before: readonly Asset[] = []) {
 }
 track(usePicture.getState().assets);
 
+export const beforeNewRun = new Set<() => void>();
 function sync() {
   const old = usePicture.getState();
   const next = read(old);
   if (next.run !== old.run) {
-    useUi.getState().select(); // What was selected, and the times picked, belong to the last Run.
-    useUi.setState(({ notices }) => ({ seen: {}, left: undefined, missed: undefined, notices: notices.filter(n => !n.missed) }));
+    for (const reset of beforeNewRun) reset();
     gaps = [];
     useActivity.setState(useActivity.getInitialState(), true);
     useMotion.setState({}, true);

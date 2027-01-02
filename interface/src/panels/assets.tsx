@@ -1,4 +1,4 @@
-import { openTrail, report, useCurrentFix, useNow, usePicture, type Asset } from "../core";
+import { openTrail, report, retryTrail, useCurrentFix, useNow, usePicture, type Asset } from "../core";
 import { meters, reportAge, speed } from "../format";
 import { assetSymbol } from "../map/symbols";
 import type { Selected } from "../ui";
@@ -27,7 +27,7 @@ export function AssetTab({ asset, search }: { asset: Asset; search?: ReturnType<
   const kind = typeName[asset.description.type];
   if (search && !search.matches(asset.name, asset.id, kind, state.text)) return null;
   if (altitude !== undefined) info.push({ text: meters(altitude), part: "Altitude" });
-  return <Tab {...summary} info={info} kind={kind + " " + asset.id} onNear={() => openTrail(asset.id)} />;
+  return <Tab {...summary} info={info} kind={kind + " " + asset.id} onNear={() => { retryTrail(asset.id); openTrail(asset.id); }} />;
 }
 
 export function Assets() {

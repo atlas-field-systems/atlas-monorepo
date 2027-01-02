@@ -18,6 +18,14 @@ for (const feature of features) {
   const reply = await desk.request({ type: "createFeature", requestId: randomUUID(), feature });
   if (reply.type !== "accepted") console.error("Geo feature", feature.label, reply);
 }
+const levels = Array.from({ length: 40 }, (_, i) => `${String(8 + Math.floor(i / 12)).padStart(2, "0")}:${String((i % 12) * 5).padStart(2, "0")},${98 - i},${(25.2 - i * 0.06).toFixed(2)}`);
+for (const [name, note, text] of [
+  ["radio-check.txt", undefined, "North and Ridge both clear on channel 4.\nDrover drops out behind Table Rock.\n"],
+  ["scout-battery.csv", "Scout's last patrol", ["time,percent,volts", ...levels].join("\n")],
+]) {
+  const reply = await desk.upload({ requestId: randomUUID(), name, ...(note && { note }) }, new TextEncoder().encode(text));
+  if (reply.type !== "accepted") console.error("File", name, reply);
+}
 // The ground around the fleet stays on this machine, so the map also works without internet.
 if (!desk.picture().area) {
   const reply = await desk.request({ type: "selectArea", requestId: randomUUID(), outline: { west: -81.9, east: -81.88, south: 35.885, north: 35.9 } });

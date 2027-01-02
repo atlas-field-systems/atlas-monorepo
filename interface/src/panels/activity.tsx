@@ -8,14 +8,17 @@ import { useUi } from "../ui";
 import { timeOf } from "../work";
 import { PanelHead, useSearch } from "./list";
 
-// A deleted drawing has no label in the live picture.
+// A deleted drawing or file has no name in the live picture.
 export function useNames() {
   const { events } = useActivity();
   const current = usePicture(useShallow(({ assets, gateways, plugins }) =>
     new Map([...assets, ...gateways, ...plugins].map(record => [record.id, record.name]))));
   return useMemo(() => {
     const names = new Map(current);
-    for (const e of events) if (e.type === "featureCreated" || e.type === "featureReplaced") names.set(e.feature.id, e.feature.label);
+    for (const e of events) {
+      if (e.type === "featureCreated" || e.type === "featureReplaced") names.set(e.feature.id, e.feature.label);
+      if (e.type === "fileUploaded") names.set(e.object.id, e.object.name);
+    }
     return (id = "") => names.get(id) ?? id;
   }, [current, events]);
 }

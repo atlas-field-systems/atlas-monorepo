@@ -16,6 +16,7 @@ export function pauseOf(asset: Asset) {
 
 export function doing(asset: Asset, fix?: Fix): Doing {
   if (asset.contact.status === "no") return { text: "No contact", tone: "bad" };
+  if (asset.contact.status === "unknown") return { text: "Contact unknown" };
   const { reported, pending } = pauseOf(asset);
   if (pending) return { text: pending, tone: "warn" };
   if (reported) return { text: "Paused", tone: "warn" };
@@ -41,4 +42,5 @@ export function battery(asset: Asset) {
   const percentage = report(asset, "battery")?.percentage;
   return percentage === undefined ? undefined : { text: Math.round(percentage) + "%", tone: percentage < 15 ? "bad" as const : percentage < 30 ? "warn" as const : undefined };
 }
+export const contactName = { yes: "Yes", no: "Lost", unknown: "Unknown" };
 export const typeName = { rover: "Rover", quadcopter: "Quadcopter", "fixed-wing": "Fixed wing", sensor: "Sensor" } as const;

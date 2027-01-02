@@ -428,7 +428,7 @@ test("A sandboxed tab reloads the same session, reconnects with a new ticket, an
   assert.equal(restored.devices[0].id, before.id);
   assert.equal(restored.devices[0].contact.status, "yes");
   const listed = await page.evaluate(() => desk.request({ type: "listKeys", requestId: "keys" }));
-  assert.deepEqual(listed.keys, [issued.metadata]);
+  assert.deepEqual(listed.keys, [{ ...issued.metadata, programId: "G1" }]);
   const { fieldlink, settings, health } = example;
   await gateway.request({
     type: "gatewayDetails",

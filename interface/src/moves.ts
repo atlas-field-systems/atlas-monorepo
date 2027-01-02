@@ -11,8 +11,8 @@ export const still = () => matchMedia("(prefers-reduced-motion: reduce)").matche
 /** Names a detail. When the next screen shows one with the same name, it slides there. */
 export const shared = (...name: (string | number)[]) => ({ "data-shared": name.join("/") });
 
-const panels = ".home > section, .rail, .sidebar, .timeline, .diagram, .asset-screen > section";
-const scrollers = ".scroll, .lanes-frame, .diagram";
+const panels = ".home > section, .rail, .sidebar, .timeline, .diagram, .file-view, .asset-screen > section";
+const scrollers = ".scroll, .lanes-frame, .diagram, .contents";
 const all = (what: string, where: ParentNode = document) => [...where.querySelectorAll<HTMLElement>(what)];
 
 type Place = { element: HTMLElement; outer: DOMRect; /** Around the text itself. */ inner: DOMRect; size: number; color: string; backgroundColor: string };

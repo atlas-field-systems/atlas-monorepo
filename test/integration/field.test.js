@@ -369,7 +369,7 @@ test("Wide readings and status changes keep their lines in Asset details", async
   await page.route("**/maps/height?*", route => route.fulfill({ status: 503 }));
   const next = { ...point, latitude: -38.89888 };
   await pilot.do("position", next);
-  await reading(page, "Above ground", "Not reported");
+  await reading(page, "Above ground", "Unknown");
   await check("missing terrain", 2);
   const positions = position.locator("td");
   same("latitude above longitude in both columns", await positions.allInnerTexts(),

@@ -36,7 +36,7 @@ Local presentation preferences change how values appear while preserving [Protoc
 - Use **MIL-STD-2525D/E** symbols. Use an Asset’s `sidc` when supplied, otherwise its type. Use Observation `kind` for sightings. Respect reported affiliation, defaulting to friendly for Assets and unknown for Observations.
 - For each Asset, independently toggle camera coverage on the terrain and numbered destinations connected in queue order. Planned stops look distinct from the trail of reported Positions.
 - One symbol stands for each [Track](../../core/docs/core.md#tracks). The Observations behind it show when you select the Track, one of them or the Asset that made them. Observations without a Track show on their own.
-- Operators hide Observations or show only those seen between two times. Older sightings never fade, and they stay in the shared picture. Filters also let you hide finished work. Files appear in a list.
+- Operators hide Observations or show only those seen between two times. Older sightings never fade, and they stay in the shared picture. Filters also let you hide finished work. Files have a [screen of their own](style-guide.md#screens).
 - Search by coordinates in the first build. Place names need a later Core service.
 
 ### Finding actions
@@ -82,6 +82,8 @@ Give each Interface a device name. Core tracks each connection separately. Opera
 | Observer | Read everything an Operator can see, including active Run history, files and Plugin results. Use private tools. Cannot start work or change shared state. |
 | Operator | Also send, reorder and cancel Tasks, pause or unpause Assets, run and cancel Plugin Jobs, upload files and edit shared Geo Features. |
 | Admin | Also end the Run and manage accounts, API keys, map providers, the offline operating area, Interface connections and online Gateways. |
+
+Everyone changes their own password on the System screen. An Admin opens **People and keys** there to add people, change roles, reset passwords and issue or delete API keys. A new key shows once. An Admin's own role and account can only be changed by another Admin.
 
 Several people can act at once. Core checks permissions and handles requests in arrival order. Nobody claims exclusive control. Operators can see who sent a Task, requested cancellation, changed configuration or edited a shared feature. Core keeps operator identities and administrative information out of Gateway data.
 

@@ -14,7 +14,7 @@ import { useUi, type Selected } from "./ui";
 
 type Reading = { time: number; value: number };
 type Lane = {
-  name: string; now?: string; note?: string; tone?: "bad" | "warn"; line: Reading[]; low: number; high: number; format: (value: number) => string; tick?: (value: number) => string;
+  name: string; now?: string; note?: string; tone?: "bad" | "warn"; line: Reading[]; low: number; high: number; format: (value: number) => string;
   /** The ground below something in the air. */
   ground?: Reading[]; limit?: [string, number];
 };
@@ -83,18 +83,18 @@ function useGroundAlong(trail: Fix[] | undefined, from: number, now: number, wid
 }
 
 function useLanes(asset: Asset, span: Span): Lane[] {
+  const { type, reports, limits: { maxAltitude } } = asset.description;
   const { trail, from, now, width } = span;
   const fix = useCurrentFix(asset.id);
   const charge = useCharge(asset, trail);
-  const ground = useGroundAlong(trail, from, now, width);
+  const ground = useGroundAlong(type === "sensor" ? undefined : trail, from, now, width);
   const speeds = useMemo(() => (trail ?? []).flatMap(({ time, speed }) => speed === undefined ? [] : [{ time, value: speed }]), [trail]);
   const heights = useMemo(() => (trail ?? []).flatMap(({ time, altitude }) => altitude === undefined ? [] : [{ time, value: altitude }]), [trail]);
   const topSpeed = useMemo(() => peak(speeds), [speeds]);
   const highest = useMemo(() => peak(heights), [heights]);
-  const { type, reports, limits: { maxAltitude } } = asset.description;
   const lanes: Lane[] = [];
-  if (type !== "sensor") lanes.push({ name: "Speed", now: fix && speed(fix.speed), line: speeds, low: 0, high: Math.max(1, topSpeed) * 1.1, format: speed, tick: value => whole(value) + " m/s" });
-  if (type !== "sensor" && ground.length > 1) {
+  if (type !== "sensor") lanes.push({ name: "Speed", now: fix && speed(fix.speed), line: speeds, low: 0, high: Math.max(1, topSpeed) * 1.1, format: speed });
+  if (ground.length > 1) {
     const below = ground.at(-1)!.value, floor = Math.min(...ground.map(r => r.value));
     const roof = Math.max(peak(ground), highest, maxAltitude ?? -Infinity);
     const spare = Math.max(10, (roof - floor) * 0.12); // One that never moved still gets a scale.
@@ -115,7 +115,7 @@ function useLanes(asset: Asset, span: Span): Lane[] {
   return lanes;
 }
 
-function Chart({ id, lane: { name, line, ground, limit, low, high, format, tick = format }, span: { from, x, width }, top, height }: { id: string; lane: Lane; span: Span; top: number; height: number }) {
+function Chart({ id, lane: { name, line, ground, limit, low, high, format }, span: { from, x, width }, top, height }: { id: string; lane: Lane; span: Span; top: number; height: number }) {
   const y = (value: number) => top + 8 + (1 - (value - low) / (high - low)) * (height - 14);
   const base = top + height - 6;
   const path = (points: [number, number][]) => "M" + points.map(([left, value]) => `${left},${y(value).toFixed(1)}`).join("L");
@@ -129,7 +129,7 @@ function Chart({ id, lane: { name, line, ground, limit, low, high, format, tick 
       {steps(low, high).map(value => <line className="tick" key={value} x2={width} y1={y(value)} y2={y(value)} />)}
       {limit && <g className="limit"><line x2={width} y1={y(limit[1])} y2={y(limit[1])} /><text x={width - 6} y={y(limit[1]) + 13} textAnchor="end">{limit[0]}</text></g>}
       {points.length > 1 && <g {...(name === "Speed" && shared("asset", id, "chart"))}>{!ground && <path className="area" d={under(points)} />}<path className="speed" d={path(points)} /></g>}
-      {steps(low, high).map(value => value > low && <text key={value} x={5} y={y(value) + 4}>{tick(value)}</text>)}
+      {steps(low, high).map(value => value > low && <text key={value} x={5} y={y(value) + 4}>{format(value)}</text>)}
       {end && <circle className="end-dot" cx={Math.min(width - 4, end[0])} cy={y(end[1])} r={3.5} />}
     </g>
   );
