@@ -37,6 +37,8 @@ test("Pinned battery and ground readings belong to the selected Asset and instan
   await pin("A1", first);
   await cell("Battery").getByText("83%").waitFor();
   await cell("Ground").getByText("140 m").waitFor();
+  await pin("A1", first - 1);
+  assert.equal(await cell("Position").innerText(), "", "before the first Position");
 
   const state = Promise.withResolvers(), ground = Promise.withResolvers();
   await page.route("**/A1/state?*", route => state.resolve(route), { times: 1 });

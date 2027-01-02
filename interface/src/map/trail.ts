@@ -15,15 +15,7 @@ function trailOf(trail: Fix[]) {
   return pieces;
 }
 
-export function fixAt(trail: Fix[], time: number) {
-  let low = 0, high = trail.length - 1;
-  while (low < high) {
-    const middle = (low + high + 1) >> 1;
-    if (trail[middle]!.time <= time) low = middle;
-    else high = middle - 1;
-  }
-  return trail[low];
-}
+export const fixAt = (trail: Fix[], time: number) => trail.findLast(f => f.time <= time);
 /** The closest fix, taking the latest pass where a road was driven more than once. */
 function nearest(trail: Fix[], point: Point) {
   const closest = trail.reduce((least, f) => Math.min(least, metres(f, point)), Infinity);
