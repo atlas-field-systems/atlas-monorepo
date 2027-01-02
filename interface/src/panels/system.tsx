@@ -1,18 +1,19 @@
 // The System page's side of the sidebar. The Run, the offline area and recent changes, then one connected thing at a time.
 import { Monitor, Mountain, Plug, RadioTower, Route } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { desk, hasRole, me, signOut, useActivity, useNow, useLive, useMay, usePicture, type Gateway } from "../core";
+import { desk, hasRole, me, useActivity, useNow, useMay, usePicture, type Gateway } from "../core";
 import { age, clock, distance, taskName } from "../format";
 import { metres } from "../geo";
 import type { MapView } from "../map";
 import { assetSymbol, symbolUrl } from "../map/symbols";
-import { changesTo, concerns, isChange, sourceName, supplies, useSystem, type Edit, type SourceId } from "../system";
+import { changesTo, concerns, isChange, roleName, sourceName, supplies, useSystem, type Edit, type SourceId } from "../system";
 import { idOf } from "../sightings";
 import { useUi, type Outline } from "../ui";
 import { ask, timeOf, unfinished } from "../work";
+import { Account } from "./access";
 import { linesOf, useNames } from "./activity";
 import { AssetTab } from "./assets";
-import { Confirm, Facts, Head } from "./list";
+import { Facts, Head, Sure } from "./list";
 import { ObservationTab } from "./observations";
 
 export const marks = { gateway: <RadioTower />, device: <Monitor />, plugin: <Plug />, tiles: <Route />, terrain: <Mountain /> };
@@ -30,18 +31,6 @@ function Log({ id }: { id?: string }) {
       <h3>History</h3>
       {lines.map(({ time, line }, i) => <p className="log" key={lines.length - i}><time>{clock(time)}</time><span data-tone={line.tone}>{line.text}</span></p>)}
     </section>
-  );
-}
-
-
-/** Asks before something that cannot be taken back, in the place of the button that was pressed. */
-function Sure({ question, note, act, cancel }: { question: string; note?: string; act: [string, () => void]; cancel: () => void }) {
-  const may = useMay("admin");
-  return (
-    <Confirm label={question} question={question} cancel={cancel}>
-      <button className="primary" disabled={!may} onClick={() => { cancel(); act[1](); }}>{act[0]}</button>
-      {note && <p className="note">{note}</p>}
-    </Confirm>
   );
 }
 
@@ -79,17 +68,6 @@ function Run() {
           {waiting.length > 1 && <button disabled={!may} onClick={() => waiting.forEach(task => void ask({ type: "cancel", taskId: task.id }))}>Cancel all Tasks</button>}
           <button disabled={!mayEnd} onClick={review}>End Run</button>
         </div>}
-    </section>
-  );
-}
-
-function Account() {
-  const live = useLive();
-  return (
-    <section>
-      <h3>Account</h3>
-      <Facts rows={[["User", me.username], ["Role", roleName[me.role]]]} />
-      <div className="commands"><button disabled={!live} onClick={signOut}>Sign out</button></div>
     </section>
   );
 }
@@ -220,7 +198,6 @@ export function GatewayDetails({ id }: { id: string }) {
   );
 }
 
-const roleName = { observer: "Observer", operator: "Operator", admin: "Admin" } as const;
 export function DeviceDetails({ id }: { id: string }) {
   const device = useSystem(s => s.devices.find(d => d.id === id));
   const { events } = useActivity();

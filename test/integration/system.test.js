@@ -64,6 +64,7 @@ test("Each role can use only what Core lets it do, and signs out for the next pe
     await page.locator(".logo").click();
     await page.locator(".home-system h2").click();
     await reading(page, "User", role);
+    same(role + " manages nobody", await button(page, "People and keys").count(), 0);
     same(role + " System controls", await enabled(["End Run", "Choose area", "Sign out"]), [false, false, true]);
     await visible(page.locator(".diagram"), "OpenFreeMap");
     same(role + " device list", await page.locator(".diagram").getByText("Devices", { exact: true }).count(), Number(works));
@@ -73,6 +74,69 @@ test("Each role can use only what Core lets it do, and signs out for the next pe
   }
   await page.reload();
   await page.getByLabel("Username").waitFor();
+});
+
+test("An Admin adds people and keys, and taking either away ends its connection", async t => {
+  const password = crypto.randomUUID(), fresh = crypto.randomUUID();
+  const field = await lab(t, { initialAdmin: { username: "admin", password } });
+  const [{ page }, other] = [await field.open(), await field.open(1)];
+  async function signIn(page, username, password) {
+    await page.getByLabel("Username").fill(username);
+    await page.getByLabel("Password").fill(password);
+    await clickButton(button(page, "Sign in"));
+    await page.locator(".logo").waitFor();
+  }
+  const sidebar = page.locator(".sidebar"), tab = name => sidebar.locator(".tab").filter({ hasText: name });
+  async function people() {
+    await page.locator(".home-system h2").click();
+    await clickButton(button(page, "People and keys"));
+  }
+  await signIn(page, "admin", password);
+  await people();
+  await clickButton(button(page, "Add person"));
+  await page.getByLabel("Username").fill("Pat");
+  await page.getByLabel("Password").fill(password);
+  await clickButton(button(page, "Observer"));
+  await clickButton(button(page, "Add"));
+  await visible(tab("pat"), "Signed out");
+  await signIn(other.page, "pat", password);
+  await tab("pat").filter({ hasNotText: "Signed out" }).click();
+  await clickButton(button(page, "Operator"));
+  await button(other.page, "Connect again").waitFor();
+  await page.locator('[aria-label="Role"] [aria-pressed="true"]').filter({ hasText: "Operator" }).waitFor();
+  await clickButton(button(page, "Delete"));
+  await clickButton(button(page.getByRole("alertdialog"), "Delete"));
+  await tab("admin").waitFor();
+  same("pat is gone", await tab("pat").count(), 0);
+
+  await clickButton(button(page, "New key"));
+  await page.getByLabel("Label").fill("North vehicle");
+  await clickButton(button(page, "Create"));
+  const key = await sidebar.locator(".secret").innerText();
+  await clickButton(button(page, "Done"));
+  await visible(tab("North vehicle"), "Not used this Run");
+  const gateway = await connect(field.url, { kind: "gateway", name: "North", key });
+  t.after(gateway.close);
+  const ended = new Promise(resolve => gateway.watchStatus(resolve));
+  await visible(tab("North vehicle"), "Used by North");
+  await tab("North vehicle").click();
+  same("the key shows once", await sidebar.locator(".secret").count(), 0);
+  await clickButton(button(page, "Delete"));
+  await visible(page.getByRole("alertdialog"), "North disconnects at once.");
+  await clickButton(button(page.getByRole("alertdialog"), "Delete"));
+  same("the Gateway's connection", await ended, "closed");
+  await button(page, "New key").waitFor();
+  same("no keys left", await tab("North vehicle").count(), 0);
+
+  await clickButton(button(page, "System"));
+  await clickButton(button(page, "Change password"));
+  await page.getByLabel("New password").fill(fresh);
+  await page.getByLabel("Again").fill(password);
+  await clickButton(button(page, "Change"));
+  await visible(sidebar, "The two passwords differ.");
+  await page.getByLabel("Again").fill(fresh);
+  await clickButton(button(page, "Change"));
+  await signIn(page, "admin", fresh);
 });
 
 test("A shared file opens on every screen until someone deletes it", async t => {

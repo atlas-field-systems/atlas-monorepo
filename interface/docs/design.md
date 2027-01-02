@@ -83,6 +83,8 @@ Give each Interface a device name. Core tracks each connection separately. Opera
 | Operator | Also send, reorder and cancel Tasks, pause or unpause Assets, run and cancel Plugin Jobs, upload files and edit shared Geo Features. |
 | Admin | Also end the Run and manage accounts, API keys, map providers, the offline operating area, Interface connections and online Gateways. |
 
+Everyone changes their own password on the System screen. An Admin opens **People and keys** there to add people, change roles, reset passwords and issue or delete API keys. A new key shows once. An Admin's own role and account can only be changed by another Admin.
+
 Several people can act at once. Core checks permissions and handles requests in arrival order. Nobody claims exclusive control. Operators can see who sent a Task, requested cancellation, changed configuration or edited a shared feature. Core keeps operator identities and administrative information out of Gateway data.
 
 An **open Run** is for local testing. A banner marks it. Each Interface has Admin access without login. Core credits actions to the originating Interface.

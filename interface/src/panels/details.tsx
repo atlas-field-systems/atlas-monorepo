@@ -1,5 +1,6 @@
 import type { MapView } from "../map";
 import type { Selected } from "../ui";
+import { Access, KeyDetails, PersonDetails } from "./access";
 import { AssetDetails } from "./asset-details";
 import { SightingDetails, TrackDetails } from "./observations";
 import { DrawingDetails, FeatureDetails } from "./shapes";
@@ -7,7 +8,7 @@ import { DeviceDetails, GatewayDetails, PluginDetails, SourceDetails } from "./s
 
 const details = {
   asset: AssetDetails, sighting: SightingDetails, track: TrackDetails, feature: FeatureDetails, drawing: DrawingDetails,
-  gateway: GatewayDetails, device: DeviceDetails, plugin: PluginDetails,
+  gateway: GatewayDetails, device: DeviceDetails, plugin: PluginDetails, access: Access, person: PersonDetails, key: KeyDetails,
 };
 
 export function Details({ item: { type, id }, view }: { item: Selected; view: MapView }) {

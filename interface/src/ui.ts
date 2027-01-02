@@ -23,6 +23,7 @@ export const screenName = { home: "Home", map: "Map", system: "System", files: "
 const menuOf = {
   asset: "assets", sighting: "observations", track: "tracks", feature: "features", drawing: "features",
   gateway: "system", device: "system", plugin: "system", source: "system", file: "files",
+  access: "system", person: "system", key: "system",
 } as const;
 export type Selected =
   | { type: "source"; id: keyof Api["MapInfo"] }
@@ -107,6 +108,7 @@ const picked = (old: Selected | undefined, selected: Selected | undefined, open:
   open: !!selected && open && selected.type !== "file", // A file opens beside its list.
   ...(!same(old, selected) && { at: undefined, draft: undefined, picking: undefined, landing: undefined, order: undefined, changing: undefined, follow: undefined }),
 });
+const within = (item?: Selected) => item?.type === "access" || item?.type === "person" || item?.type === "key";
 /** What changes when a screen opens. It keeps an open Asset, and the map screen comes back the way it was left. */
 function entering(screen: Screen, { screen: old, selected, open, left }: Ui, item?: Selected): Partial<Ui> {
   const kept = item ?? (screen !== "home" && selected && shows(screen, selected) ? selected : undefined);
@@ -135,6 +137,8 @@ export const useUi = create<Ui>()(subscribeWithSelector((set, get) => ({
   select(selected, open = true) {
     const { screen, selected: old, go } = get();
     if (selected && (screen === "asset" || !shows(screen, selected))) go(...destination(selected));
+    // The list of people and keys and what it opens share one place, so their details slide.
+    else if (within(old) && within(selected)) restructure(() => set(picked(old, selected, open)));
     else set(picked(old, selected, open));
   },
   toggle(panel) {

@@ -1,7 +1,7 @@
 import { keys } from "./keys";
 import { useEffect, useRef, useState } from "react";
 import { actionsFor } from "./commands";
-import { currentFix, desk, signOut, useAsset, useMotion, useMay, usePicture, useTrails } from "./core";
+import { currentFix, desk, hasRole, signOut, useAsset, useMotion, useMay, usePicture, useTrails } from "./core";
 import { begin, tools } from "./drawings";
 import type { MapView } from "./map";
 import { assetSymbol, symbolUrl } from "./map/symbols";
@@ -44,6 +44,7 @@ export function Palette({ view }: { view: MapView }) {
     entries.push({ text: "Open " + panelNames[panel], run: () => go("map", undefined, () => { if (menuOn(useUi.getState()) !== panel) toggle(panel); }) });
   for (const layer of keys(layerNames))
     entries.push({ text: (layers[layer] ? "Hide " : "Show ") + layerNames[layer].toLowerCase(), run: () => useUi.setState({ layers: { ...layers, [layer]: !layers[layer] } }) });
+  if (desk.mode !== "open" && hasRole("admin")) entries.push({ text: "People and keys", run: () => select({ type: "access", id: "access" }) });
   if (desk.mode !== "open") entries.push({ text: "Sign out", run: signOut });
   const found = /^\s*(-?\d{1,2}(?:\.\d+)?)[\s,]+(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(query);
   const words = query.trim().toLowerCase();
