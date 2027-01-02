@@ -17,7 +17,7 @@ export function actionsFor(asset: Asset): Action[] {
     run() {
       if (command === "move-to") {
         const { screen, go } = useUi.getState();
-        const pick = () => useUi.setState({ picking: picking ? undefined : asset.id, draft: undefined });
+        const pick = () => useUi.setState({ picking: picking ? undefined : asset.id, draft: undefined, tool: undefined });
         if (screen === "asset") pick();
         else go("map", undefined, pick);
       }

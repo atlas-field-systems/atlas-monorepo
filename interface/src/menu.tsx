@@ -14,7 +14,7 @@ export function MapMenu({ view }: { view: MapView }) {
   useEffect(() => box.current!.querySelector("button")?.focus(), [menu]);
   const { latitude, longitude } = menu;
   const close = () => useUi.setState({ menu: undefined });
-  const send = (assetId: string) => useUi.setState({ draft: { assetId, latitude, longitude } });
+  const send = (assetId: string) => useUi.setState({ draft: { assetId, latitude, longitude }, picking: undefined, tool: undefined });
   const spot = { latitude, longitude };
   // Actions belong to the selection. Without one, only the general map tools show.
   const items: [string, () => void, boolean?][] = [];
