@@ -70,9 +70,13 @@ test("A killed Gateway recovers acknowledged reports and handed work before Scou
   for (const file of files) assert.equal(statSync(join(instance, file)).mode & 0o777, 0o600);
   writeFileSync(join(instance, "instance.json.tmp"), "{", { mode: 0o600 });
   writeFileSync(join(instance, "report-0000000000000004.json.tmp"), "", { mode: 0o600 });
+  const copy = JSON.parse(readFileSync(join(instance, files.find(name => /^report-\d+\.json$/.test(name))), "utf8"));
+  copy.report = { reportId: "invalid", measurement: { report: "position", measuredAt: copy.receivedAt, position: { latitude: 91, longitude: 0 } } };
+  writeFileSync(join(instance, "report-0000000000000000.json"), JSON.stringify(copy));
   await desk.request({ type: "cancel", taskId: id, requestId: "stop" });
   const next = await start();
   await next.wait(r => r.event === "confirmed" && r.reportId === progress.reportId);
+  assert.ok(next.log.some(r => r.event === "skipped" && r.reportId === "invalid"));
   await asset(a => !a.catchingUp && a.running?.reason);
   assert.equal(desk.asset("A1").contact.status, "no");
   assert.equal(desk.task(id).execution.cancelRequested, true);

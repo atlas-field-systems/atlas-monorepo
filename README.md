@@ -18,7 +18,11 @@ Start with the [system overview](core/docs/systems.md) and [principles](core/doc
 
 Keep each application independently buildable and replaceable. Each system owns its releases and updates.
 
-When adding an Asset, start with the [Protocol catalogue](protocol/README.md#asset-description). Reuse existing capabilities in any combination. For a new type or capability, follow the [build checks](core/docs/build.md#changing-asset-support).
+When adding an Asset, start with the [Protocol catalogue](protocol/README.md#asset-description). Reuse existing capabilities in any combination.
+
+Edit [Protocol types](protocol/src/schemas.ts) and run `npm --prefix protocol test` to rebuild the individual JSON files, combined schema and validators. Core's [API types](packages/atlas-api/schema.ts) reference those same definitions. `npm run build` builds both packages.
+
+For a new type or capability, follow the [build checks](core/docs/build.md#changing-asset-support).
 
 ## Working with P-Stack
 
@@ -42,7 +46,9 @@ npm run test:browser
 npm --prefix interface run build && npm --prefix interface test
 npm run test:integration
 npm run simulator -- --seconds 300
-npm ci --prefix playground && npm --prefix playground run check && npm --prefix playground test
+npm ci --prefix playground && npm --prefix playground run check
+npm run lint
+npm --prefix playground test
 docker pull node:26-slim
 npm run test:docker
 npm run test:installer

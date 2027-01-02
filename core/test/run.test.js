@@ -1,11 +1,9 @@
 import { appendFileSync, readFileSync, writeFileSync, readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import { isEntry } from "@atlas-field-systems/api";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { connect } from "@atlas-field-systems/client";
 import { capture } from "./capture.js";
-import { fixture } from "./fixture.js";
+import { fixture, openClient, readEntries } from "./fixture.js";
 
 const device = { kind: "interface", deviceId: "private-device", name: "Private desk" };
 const asset = {
@@ -25,11 +23,7 @@ const inspect = { type: "inspectRun", requestId: "inspect" };
 async function setup(t) {
   const env = fixture(t);
   const core = await env.start();
-  async function open(identity, url = core.url) {
-    const client = await connect(url, identity);
-    t.after(() => client.close());
-    return client;
-  }
+  const open = (identity, url = core.url) => openClient(t, url, identity);
   const gateway = await open({ kind: "gateway", name: "North" });
   const admin = await open(device);
   assert.equal((await gateway.request(register)).assetId, "A1");
@@ -88,11 +82,7 @@ test("Admin inspection follows displaced work and cancellation through actual ou
 
 function archived(data, run) {
   const folder = join(data, "archives", run);
-  const entries = readFileSync(join(folder, run + ".jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line));
-  for (const entry of entries) assert.ok(isEntry(entry));
+  const entries = readEntries(folder, run);
   return { entries, folder };
 }
 

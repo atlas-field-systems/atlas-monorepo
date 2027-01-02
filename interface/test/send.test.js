@@ -13,7 +13,10 @@ function openMove(openPage) {
     const view = { map, covered: () => ({ right: 0, bottom: 0 }) };
     const pick = longitude => useUi.setState({ draft: { assetId: "A1", latitude: -35, longitude } });
     pick(145);
-    function Editor() { return useUi(u => u.draft) && <SendTask view={view} />; }
+    function Editor() {
+      const draft = useUi(u => u.draft);
+      return draft && <SendTask view={view} draft={draft} />;
+    }
     createRoot(document.querySelector(".boot")).render(<Editor />);
     window.atlas = { pick, desk };
   `);

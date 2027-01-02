@@ -33,7 +33,7 @@ docker save "$image" | docker exec -i "$guest" docker load
 inside node /cli/atlas-core.mjs setup --image "$image" --open >/dev/null
 # Give the guest the same local registry and worker as the Plugin exercise.
 docker save node:26-slim | docker exec -i "$guest" sh -c 'cat > /tmp/node.tar'
-tar cf - node_modules packages/atlas-api/invalid-request.js packages/atlas-{api,client}/{package.json,dist} protocol/{package.json,dist,examples} \
+tar cf - node_modules packages/atlas-{api,client}/{package.json,dist} protocol/{package.json,dist,examples} \
   core/test/docker/{worker,registry}.js core/test/installer/boot-plugin.js package.json | \
   docker exec -i "$guest" tar xf - -C /root
 inside sh -c 'cd /root && node core/test/installer/boot-plugin.js'

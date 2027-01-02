@@ -1,36 +1,32 @@
 import type { Report } from "./index.js";
 
-function kind(report: Report) {
-  if ("queue" in report) return "queue";
-  if ("update" in report) return report.update.taskId;
-  if ("upload" in report) return "file";
-  const { measurement } = report;
-  if (measurement.report === "observation") return "thread-" + measurement.thread;
-  return measurement.report === "setting" ? measurement.setting : measurement.report;
+// A malformed measurement still travels to the Gateway for a receipt and a diagnostic.
+export function observedThread(report: Report | { measurement: null }) {
+  if ("measurement" in report && report.measurement?.report === "observation") return report.measurement.thread;
+  return 0;
 }
 
-function time(report: Report) {
-  if ("queue" in report) return report.queue.effectiveAt;
-  if ("update" in report) return report.update.eventTime;
-  if ("upload" in report) return "";
-  if (report.measurement.report === "observation") return report.measurement.observedAt;
-  return report.measurement.measuredAt;
+function stamp(report: Report): [key: string, time: string] {
+  if ("queue" in report) return ["queue", report.queue.effectiveAt];
+  if ("update" in report) return [report.update.taskId, report.update.eventTime];
+  if ("upload" in report) return ["file", ""];
+  const { measurement } = report;
+  if (measurement.report === "observation") return ["thread-" + measurement.thread, measurement.observedAt];
+  return [measurement.report === "setting" ? measurement.setting : measurement.report, measurement.measuredAt];
 }
 
 export function replay<T extends Report>(reports: Iterable<T>) {
   // For equal event times Core keeps the last arrival. Keep ties in source order.
-  const latest = new Map<string, T[]>();
+  const latest = new Map<string, { time: string; reports: T[] }>();
   const gaps: T[] = [];
   for (const report of reports) {
-    const key = kind(report);
+    const [key, time] = stamp(report);
     const group = latest.get(key);
-    if (!group) latest.set(key, [report]);
-    else if (time(group[0]) === time(report)) group.push(report);
-    else if (time(group[0]) > time(report)) gaps.push(report);
-    else {
-      gaps.push(...group);
-      latest.set(key, [report]);
-    }
+    if (!group || group.time < time) {
+      if (group) gaps.push(...group.reports);
+      latest.set(key, { time, reports: [report] });
+    } else if (group.time === time) group.reports.push(report);
+    else gaps.push(report);
   }
-  return [...latest.values()].flat().concat(gaps);
+  return [...latest.values()].flatMap(group => group.reports).concat(gaps);
 }

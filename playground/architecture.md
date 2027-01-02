@@ -32,7 +32,7 @@ Scout and Mule → IP Fieldlink → North → relay ─────┘
 
 ## Control contract
 
-[model.ts](../packages/atlas-simulation/model.ts) defines the setup, actions, frames and trace. [setup.ts](setup.ts) validates incoming JSON. The [host](session.ts) accepts one action at a time so it can reject an old Run before dispatch. The [supervisor](../packages/atlas-simulation/runtime/supervisor.ts) sends observations independently. Its shared client connects directly to Core. The [bridge](../packages/atlas-simulation/runtime/bridge.ts) forwards the built Interface's requests through a private socket.
+[model.ts](../packages/atlas-simulation/model.ts) defines the setup, actions, frames and trace. [setup.ts](setup.ts) validates incoming JSON. The [host](session.ts) accepts one action at a time so it can reject an old Run before dispatch. The [supervisor](../packages/atlas-simulation/runtime/supervisor.ts) owns the live roster and connections. It sends state changes and receipts to the host, which updates the saved setup after an action succeeds. Its shared client connects directly to Core. The [bridge](../packages/atlas-simulation/runtime/bridge.ts) forwards the built Interface's requests through a private socket.
 
 Bind the actor label once at attach. A single `GET /events` sends an initial frame and subsequent frames as server-sent events. Each carries current state and recent trace entries. Use the sequence for presentation order. Preserve source times for measurements. For two rovers, full frames keep browsers and scripts free of merge logic.
 
@@ -55,7 +55,7 @@ Match a Gateway receipt to its Fieldlink by Asset ID and to the original report 
 
 ## Session lifetime
 
-Save by serializing the frame’s setup. The first point of each route is its start. The session stores accepted configuration edits. A live move changes only rover state. Keep setup keys and selected behavior. Exclude live Positions, transient cuts, Task history, assignments and secrets. Loading replaces the supervised environment, keeps the control endpoint and publishes a fresh frame. Staged rovers wait for Connect. Use each rover’s SDK Assignment to bind the setup key to this Run and Asset ID. On reassignment, discard work belonging to the old assignment. Never use display names or registration order for routing.
+Save by serializing the frame’s setup. The first point of each route is its start. The host applies a setup change once the corresponding action succeeds. A live move changes only rover state. Keep setup keys and selected behavior. Exclude live Positions, transient cuts, Task history, assignments and secrets. Loading replaces the supervised environment, keeps the control endpoint and publishes a fresh frame. Staged rovers wait for Connect. Use each rover’s SDK Assignment to bind the setup key to this Run and Asset ID. On reassignment, discard work belonging to the old assignment. Never use display names or registration order for routing.
 
 On replacement or shutdown, close the observer, stop rovers and Gateway, close Core and bridges, reap the supervisor and remove its private Run directory. Saved setups live outside it.
 

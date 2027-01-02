@@ -1,20 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { connect, TransportError, ValidationError } from "@atlas-field-systems/client";
-import { fixture } from "./fixture.js";
+import { TransportError, ValidationError } from "@atlas-field-systems/client";
+import { fixture, openClient, readEntries, accept } from "./fixture.js";
 
 const identity = { kind: "gateway", name: "North" };
 const desk = { kind: "interface", name: "Desk", deviceId: "west" };
 async function setup(t) {
   const { start, data } = fixture(t);
   const { url } = await start();
-  async function open(who) {
-    const client = await connect(url, who);
-    t.after(client.close);
-    return client;
-  }
+  const open = (who) => openClient(t, url, who);
   const north = await open(identity);
   for (const name of ["Scout", "Buddy"]) {
     const asset = {
@@ -33,11 +27,7 @@ async function setup(t) {
       "accepted",
     );
   }
-  const entries = () =>
-    readFileSync(join(data, north.run + ".jsonl"), "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line));
+  const entries = () => readEntries(data, north.run);
   return { north, open, entries };
 }
 const contact = { type: "contact", assetId: "A1", requestId: "verdict", status: "yes" };
@@ -150,6 +140,8 @@ test("An open Gateway resumes its registration and saved verdicts across a recor
   await north.request(contact);
   await north.request(backlog("A1", false, true));
   const west = await open(desk);
+  const assetCount = async () => (await accept(west, "service")).status.connected.assets;
+  assert.equal(await assetCount(), 1);
   const resume = { ...identity, gatewayId: "G1" };
   await assert.rejects(open({ ...identity, gatewayId: "G99" }), TransportError);
   assert.equal((await north.request(health)).type, "accepted");
@@ -158,12 +150,14 @@ test("An open Gateway resumes its registration and saved verdicts across a recor
   assert.equal((await lost).contact.status, "no");
   assert.equal(west.gateway("G1").contact.status, "no");
   assert.equal(west.asset("A2").contact.status, "no");
+  assert.equal(await assetCount(), 0);
   const restored = nextAsset(west);
   const back = await open(resume);
   assert.deepEqual(back.session, north.session);
   assert.deepEqual(await restored, back.asset("A1"));
   assert.equal(back.asset("A1").contact.status, "yes");
   assert.equal(back.asset("A2").contact.status, "unknown");
+  assert.equal(await assetCount(), 1);
   assert.equal(back.asset("A1").catchingUp, true);
   assert.equal(back.gateway("G1").health, health.health);
   assert.equal(back.picture().gateways.length, 1);

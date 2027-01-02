@@ -1,3 +1,0 @@
-{
-  "enum": ["friendly", "hostile", "neutral", "unknown", "suspect"]
-}

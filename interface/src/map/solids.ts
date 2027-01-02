@@ -1,16 +1,16 @@
 // Shapes that stand in the air, at their true heights above sea level. MapLibre's own blocks rest on each map tile's ground,
 // so they change shape with every zoom step. Here the terrain hides whatever is below it, so a wall always meets the ground.
+import type { Polygon } from "@atlas-field-systems/api";
 import earcut, { flatten } from "earcut";
 import { MercatorCoordinate, type CustomLayerInterface, type Map } from "maplibre-gl";
-import { point, type Point } from "../geo";
+import { point, segments, type Point } from "../geo";
 
 export type Corner = Point & { altitude: number };
 /** Two corners make an edge, three make a face. */
-export type Piece = { color: string; opacity: number; corners: Corner[] };
+export type Piece = { color: string; opacity: number; corners: [Corner, Corner] | [Corner, Corner, Corner] };
 
-type Outline = readonly (readonly (readonly number[])[])[];
 /** A block of air. With `down`, fainter walls carry on from its bottom to that height. */
-export function blockOf(outline: Outline, bottom: number, top: number, color: string, strong: boolean, down?: number): Piece[] {
+export function blockOf(outline: Polygon["coordinates"], bottom: number, top: number, color: string, strong: boolean, down?: number): Piece[] {
   const pieces: Piece[] = [];
   const bold = strong ? 1.6 : 1;
   const wall = (a: Point, b: Point, low: number, high: number, opacity: number) => {
@@ -19,9 +19,7 @@ export function blockOf(outline: Outline, bottom: number, top: number, color: st
   };
   const edge = (a: Point, b: Point, altitude: number, opacity: number) => pieces.push({ color, opacity, corners: [{ ...a, altitude }, { ...b, altitude }] });
   for (const ring of outline) {
-    const corners = ring.map(point);
-    corners.slice(1).forEach((b, i) => {
-      const a = corners[i];
+    segments(ring.map(point)).forEach(([a, b]) => {
       // Walls facing east or west are a little brighter, which makes the corners readable.
       const turn = Math.atan2(b.latitude - a.latitude, (b.longitude - a.longitude) * 0.8);
       const light = 0.09 + 0.07 * Math.sin(turn) ** 2;
@@ -31,12 +29,14 @@ export function blockOf(outline: Outline, bottom: number, top: number, color: st
       if (down !== undefined) wall(a, b, down, bottom, light * 0.45 * bold);
     });
   }
-  const { vertices, holes, dimensions } = flatten(outline as number[][][]);
+  const { vertices, holes, dimensions } = flatten(outline);
   const flat = earcut(vertices, holes, dimensions);
-  for (let i = 0; i < flat.length; i += 3) {
-    const corners = [0, 1, 2].map(k => ({ ...point(vertices.slice(flat[i + k] * dimensions, flat[i + k] * dimensions + 2)), altitude: top }));
-    pieces.push({ color, opacity: 0.12 * bold, corners });
+  function corner(i: number): Corner {
+    const start = flat[i]! * dimensions;
+    return { longitude: vertices[start]!, latitude: vertices[start + 1]!, altitude: top };
   }
+  for (let i = 0; i < flat.length; i += 3)
+    pieces.push({ color, opacity: 0.12 * bold, corners: [corner(i), corner(i + 1), corner(i + 2)] });
   return pieces;
 }
 
@@ -71,7 +71,7 @@ export function solidLayer(map: Map) {
   const layer: CustomLayerInterface = {
     id: "solids", type: "custom", renderingMode: "3d",
     onAdd(_, context) {
-      const gl = context as WebGL2RenderingContext;
+      const gl = context;
       program = gl.createProgram();
       for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
         const shader = gl.createShader(type)!;
@@ -93,10 +93,13 @@ export function solidLayer(map: Map) {
     },
     render(context, { defaultProjectionData: { mainMatrix } }) {
       if (!data.length) return;
-      const gl = context as WebGL2RenderingContext;
+      const gl = context;
       // Vertices are kept relative to one of them, because a 32-bit world coordinate is only good to a couple of meters.
-      const matrix = Float64Array.from(mainMatrix as ArrayLike<number>);
-      for (let row = 0; row < 4; row++) matrix[12 + row] += matrix[row] * origin.x + matrix[4 + row] * origin.y + matrix[8 + row] * origin.z;
+      const matrix = Float64Array.from(mainMatrix);
+      for (let row = 0; row < 4; row++) {
+        const offset = matrix[row]! * origin.x + matrix[4 + row]! * origin.y + matrix[8 + row]! * origin.z;
+        matrix[12 + row] = matrix[12 + row]! + offset;
+      }
       gl.useProgram(program);
       gl.uniformMatrix4fv(gl.getUniformLocation(program, "u_matrix"), false, new Float32Array(matrix));
       gl.uniform2f(gl.getUniformLocation(program, "u_size"), gl.drawingBufferWidth, gl.drawingBufferHeight);
@@ -114,13 +117,23 @@ export function solidLayer(map: Map) {
     if (!pieces.length && !data.length) return;
     const values: number[] = [];
     const place = ({ latitude, longitude, altitude }: Corner) => MercatorCoordinate.fromLngLat([longitude, latitude], altitude);
-    if (pieces.length) origin = place(pieces[0].corners[0]);
+    if (pieces[0]) origin = place(pieces[0].corners[0]);
+    function relative(corner: Corner) {
+      const { x, y, z } = place(corner);
+      return [x - origin.x, y - origin.y, z - origin.z];
+    }
     for (const { color, opacity, corners } of pieces) {
       const paint = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255).concat(Math.min(1, opacity));
-      const spots = corners.map(corner => { const { x, y, z } = place(corner); return [x - origin.x, y - origin.y, z - origin.z]; });
-      const [a, b] = spots;
-      if (spots.length === 3) for (const spot of spots) values.push(...spot, ...spot, 0, ...paint);
-      else for (const [here, there, side] of [[a, b, 1], [a, b, -1], [b, a, -1], [a, b, -1], [b, a, 1], [b, a, -1]] as const) values.push(...here, ...there, side, ...paint);
+      if (corners.length === 3) {
+        for (const corner of corners) {
+          const spot = relative(corner);
+          values.push(...spot, ...spot, 0, ...paint);
+        }
+      } else {
+        const a = relative(corners[0]), b = relative(corners[1]);
+        for (const [here, there, side] of [[a, b, 1], [a, b, -1], [b, a, -1], [a, b, -1], [b, a, 1], [b, a, -1]] as const)
+          values.push(...here, ...there, side, ...paint);
+      }
     }
     data = new Float32Array(values);
     fresh = true;

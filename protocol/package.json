@@ -7,6 +7,8 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./command": "./dist/command.js",
+    "./geometry": "./dist/geometry.js",
     "./ajv": "./ajv.js",
     "./protocol.json": "./dist/protocol.json"
   },

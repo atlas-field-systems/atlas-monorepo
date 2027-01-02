@@ -16,18 +16,15 @@ const setup = values.setup
   : values.empty
     ? empty
     : twoRovers;
-let stopping = false;
+const starting = serve({ setup, port: Number(values.port) });
+let closing: Promise<void> | undefined;
+function stop() {
+  closing ??= starting.then(app => app.close());
+}
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
-const starting = serve({ setup, port: Number(values.port) });
 const app = await starting;
-if (!stopping) {
+if (!closing) {
   console.log("Atlas Playground", app.url);
   console.log("Local Core certificate", app.ca);
-}
-
-async function stop() {
-  if (stopping) return;
-  stopping = true;
-  await (await starting).close();
 }

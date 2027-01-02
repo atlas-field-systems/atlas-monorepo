@@ -25,27 +25,11 @@ export async function bridge(mapFetch: MapFetch, dist = join(import.meta.dirname
   const home = mkdtempSync(join(tmpdir(), "atlas-play-"));
   const keyFile = join(home, "key");
   const ca = join(home, "cert");
-  execFileSync(
-    "openssl",
-    [
-      "req",
-      "-x509",
-      "-newkey",
-      "ec",
-      "-pkeyopt",
-      "ec_paramgen_curve:P-256",
-      "-nodes",
-      "-subj",
-      "/CN=localhost",
-      "-addext",
-      "subjectAltName=IP:127.0.0.1,DNS:localhost",
-      "-keyout",
-      keyFile,
-      "-out",
-      ca,
-    ],
-    { stdio: "ignore" },
-  );
+  execFileSync("openssl", [
+    "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
+    "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1,DNS:localhost",
+    "-keyout", keyFile, "-out", ca,
+  ], { stdio: "ignore" });
   const cert = readFileSync(ca, "utf8");
   const maps = createServer(async (req, res) => {
     try {

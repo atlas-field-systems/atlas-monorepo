@@ -1,7 +1,9 @@
 // Drawings and measurements made on this device. Core knows nothing of a drawing until someone shares it.
+import { keys } from "./keys";
+import * as z from "zod/mini";
 import { create } from "zustand";
 import type { Feature } from "./core";
-import type { Point } from "./geo";
+import { lngLat, type Point } from "./geo";
 import { useUi } from "./ui";
 
 export type Geometry = Feature["geometry"];
@@ -11,8 +13,22 @@ export const shapeName = { Point: "Point", LineString: "Line", Polygon: "Area" }
 export const toolName = { ...shapeName, measure: "Measure" } as const;
 export type Tool = keyof typeof toolName;
 
+export const featureColors = { red: "#dc8074", orange: "#d59260", yellow: "#d3c275", green: "#82bd94", blue: "#7b9bda", purple: "#ac92db" } satisfies Record<Look["colour"], string>;
 const key = "atlas-drawings";
-const kept = (): Drawing[] => JSON.parse(localStorage.getItem(key) ?? "[]");
+// A private drawing can cross 180° in a repeated map. Protocol bounds apply when sharing.
+const coordinate = z.tuple([z.number(), z.number()]);
+const line = z.tuple([coordinate, coordinate], coordinate);
+const ring = z.tuple([coordinate, coordinate, coordinate, coordinate], coordinate);
+export const geometry = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("Point"), coordinates: coordinate }),
+  z.object({ type: z.literal("LineString"), coordinates: line }),
+  z.object({ type: z.literal("Polygon"), coordinates: z.tuple([ring], ring) }),
+]);
+const drawings = z.array(z.object({
+  id: z.string(), geometry, label: z.string(), note: z.optional(z.string()),
+  colour: z.enum(keys(featureColors)),
+}));
+const kept = (): Drawing[] => drawings.parse(JSON.parse(localStorage.getItem(key) ?? "[]"));
 /** Private drawings. This browser keeps them, also after the Run ends. */
 export const useDrawings = create(kept);
 const keep = (all: Drawing[]) => { useDrawings.setState(all, true); localStorage.setItem(key, JSON.stringify(all)); };
@@ -38,12 +54,12 @@ export const remove = (id: string) => keep(useDrawings.getState().filter(d => d.
 export const useMeasured = create<Point[][]>(() => []);
 
 /** The shape in hand while it is being placed or changed. A new one has no ID yet. */
-export type Sketch = { id?: string; geometry: Geometry; /** Core takes no outline that crosses itself. */ crossed?: boolean };
+type Sketch = { id?: string; geometry: Geometry; /** Core takes no outline that crosses itself. */ crossed?: boolean };
 export const useSketch = create<{ now?: Sketch }>(() => ({}));
 
 /** Keeps a finished drawing and opens it. */
 export const finish = (geometry: Geometry) => useUi.getState().select({ type: "drawing", id: add(geometry) });
-export const pointAt = ({ latitude, longitude }: Point): Geometry => ({ type: "Point", coordinates: [longitude, latitude] });
+export const pointAt = (point: Point): Geometry => ({ type: "Point", coordinates: lngLat(point) });
 /** Starts a drawing or a measurement, from a place if there is one. */
 export function begin(kind: Tool, from?: Point) {
   const { screen, go } = useUi.getState();

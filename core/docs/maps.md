@@ -4,7 +4,7 @@ Core stores one copy of each requested tile under `maps/` in its data folder. Co
 
 ## API 1
 
-Use the [shared client](../../packages/atlas-client/README.md#maps-and-ground-heights). These HTTPS paths are relative to `/runs/{run}/maps`. Reads use the same credentials as file downloads. The Admin write uses the live upload token. JSON shapes live in the [API schema](../../packages/atlas-api/api.json).
+Use the [shared client](../../packages/atlas-client/README.md#maps-and-ground-heights). These HTTPS paths are relative to `/runs/{run}/maps`. Reads use the same credentials as file downloads. The Admin write uses the live upload token. JSON shapes live in the [API schema](../../packages/atlas-api/schema.ts).
 
 | Method and suffix | Result |
 | --- | --- |
@@ -23,7 +23,7 @@ An Admin sends one WebSocket `selectArea` request with a request ID and an `outl
 
 Every role receives the same optional `area` in snapshots and updates. It contains the outline, integer `percent` and `status` (`downloading`, `ready` or `failed`). Acceptance publishes the new outline at 0%. A ready area at 100% includes both sources. Reselection replaces the outline immediately and leaves cached tiles available.
 
-Core includes the tiles containing the boundary points and all lower zooms. The OpenFreeMap adapter supplies successive batches of up to 3,000 tiles. Core finishes each batch before starting the next. Mapterhorn covers the whole rectangle through zoom 12 and adds the intersecting part of every regional archive through its local maximum. Overlapping archives count each tile once. A regional 404 records a hole so Core can use its cached parent offline.
+Core includes the tiles containing the boundary points and all lower zooms. Core downloads one tile at a time, starting with OpenFreeMap. Mapterhorn covers the whole rectangle through zoom 12 and adds the intersecting part of every regional archive through its local maximum. Overlapping archives count each tile once. A regional 404 records a hole so Core can use its cached parent offline.
 
 The Run log records one attributed `areaSelected` in activity. Core writes `areaProgress` only when the completed fraction of planned tiles advances by a whole percent, at most 100 times including completion. A provider failure stops preparation and records `areaFailed` at the last percentage. Only reselection or a Core restart retries. Restart checks the cache, requests only missing data and skips already reported percentages.
 

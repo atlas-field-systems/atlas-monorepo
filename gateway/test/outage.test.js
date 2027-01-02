@@ -171,12 +171,22 @@ test("Starting before Core waits for the same address to become available", asyn
   await untilAsset(east, "A1", a => a.reports.length);
 });
 
-test("Only the Position whose reply was lost is repeated", async t => {
+async function relayedScout(t) {
   const { desk, file, url, trust, startGateway } = await field(t, { start: false });
   const network = await relay(t, url);
   const gateway = await startGateway("North", trust, network.url);
   const east = await desk("east");
   const rover = drive(t, file);
+  async function request(message) {
+    const reply = await east.request({ ...message, requestId: crypto.randomUUID() });
+    assert.equal(reply.type, "accepted", reply.reason);
+    return reply.taskId;
+  }
+  return { network, gateway, east, rover, request };
+}
+
+test("Only the Position whose reply was lost is repeated", async t => {
+  const { network, gateway, east, rover } = await relayedScout(t);
   await gateway.wait("forwarded");
   network.holdReplies();
   rover.child.stdin.write("step");
@@ -193,11 +203,7 @@ test("Only the Position whose reply was lost is repeated", async t => {
 });
 
 test("Catch-up stays visible until both the Gateway and the Fieldlink finish", async t => {
-  const { desk, file, url, trust, startGateway } = await field(t, { start: false });
-  const network = await relay(t, url);
-  const gateway = await startGateway("North", trust, network.url);
-  const east = await desk("east");
-  const rover = drive(t, file);
+  const { network, gateway, east, rover } = await relayedScout(t);
   await gateway.wait("forwarded");
   await rover.wait(r => r.frame?.received === 2);
   network.stop();
@@ -222,24 +228,14 @@ test("Catch-up stays visible until both the Gateway and the Fieldlink finish", a
 
 for (const change of ["pause", "reorder"]) {
   test(`Scout's first order includes a ${change} requested during handoff`, async t => {
-    const { desk, file, url, trust, startGateway } = await field(t, { start: false });
-    const network = await relay(t, url);
-    const gateway = await startGateway("North", trust, network.url);
-    const east = await desk("east");
-    const rover = drive(t, file);
+    const { network, gateway, east, rover, request } = await relayedScout(t);
     await gateway.wait("forwarded");
-    async function request(message) {
-      const reply = await east.request({ ...message, assetId: "A1", requestId: crypto.randomUUID() });
-      assert.equal(reply.type, "accepted", reply.reason);
-      return reply.taskId;
-    }
-
     // Core can still send the operator's changes while handoffs wait on the way to Core.
     const release = network.holdRequests();
-    const first = await request({ type: "command", action: move });
-    const second = await request({ type: "command", action: home });
-    if (change === "pause") await request({ type: "setting", setting: { setting: "pause", value: true } });
-    else await request({ type: "reorder", wantedQueue: [second, first] });
+    const first = await request({ type: "command", assetId: "A1", action: move });
+    const second = await request({ type: "command", assetId: "A1", action: home });
+    if (change === "pause") await request({ type: "setting", assetId: "A1", setting: { setting: "pause", value: true } });
+    else await request({ type: "reorder", assetId: "A1", wantedQueue: [second, first] });
     release();
 
     const { frame } = await rover.wait(r => r.frame?.tasks?.length);
@@ -259,17 +255,8 @@ for (const change of ["pause", "reorder"]) {
 
 for (const kind of ["pause", "cancellation"]) {
   test(`A ${kind} reaches a driving Scout while a new Task waits for Core`, async t => {
-    const { desk, file, url, trust, startGateway } = await field(t, { start: false });
-    const network = await relay(t, url);
-    await startGateway("North", trust, network.url);
-    const east = await desk("east");
-    const rover = drive(t, file);
+    const { network, east, rover, request } = await relayedScout(t);
     await rover.wait("assigned");
-    async function request(message) {
-      const reply = await east.request({ ...message, requestId: crypto.randomUUID() });
-      assert.equal(reply.type, "accepted", reply.reason);
-      return reply.taskId;
-    }
     const running = await request({ type: "command", assetId: "A1", action: move });
     await untilAsset(east, "A1", a => a.queue?.taskIds.includes(running));
     rover.child.stdin.write("step");
@@ -302,11 +289,7 @@ for (const kind of ["pause", "cancellation"]) {
 }
 
 test("A lost handoff reply still reconciles cancellation from the next snapshot", async t => {
-  const { desk, file, url, trust, startGateway } = await field(t, { start: false });
-  const network = await relay(t, url);
-  const gateway = await startGateway("North", trust, network.url);
-  const east = await desk("east");
-  const rover = drive(t, file);
+  const { network, gateway, east, rover } = await relayedScout(t);
   await gateway.wait("forwarded");
   const intercepted = network.loseNextReply();
   const { taskId } = await east.request({ type: "command", assetId: "A1", requestId: "go", action: move });

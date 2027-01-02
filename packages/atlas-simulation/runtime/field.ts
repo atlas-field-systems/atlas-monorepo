@@ -1,8 +1,7 @@
 import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { mkdtempSync, readlinkSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { Action, DeviceAction, Measurement, Reply, RoverEvent, Setup, Snapshot, TraceItem } from "../model.ts";
+import type { Action, DeviceAction, Measurement, Reply, RoverEvent, Setup, Snapshot, GatewayReceipt } from "../model.ts";
 
 export type Command = Exclude<Action, { kind: "load" }> | DeviceAction
   | { kind: "stopCore" | "startCore" }
@@ -20,11 +19,12 @@ export type Request = { run: string; id: number; action: Command };
 export type Update =
   | RoverEvent
   | { people: string[] }
+  | { cuts: Snapshot["cuts"] }
   | { patrol: Snapshot["patrol"] | null }
   | { core: Snapshot["core"]; run: string }
   | { measurements: Measurement[] }
   | { gateway: string; gatewayId: string }
-  | { run: string; trace: TraceItem };
+  | { run: string; trace: GatewayReceipt };
 export type Message = { log: Log } | Update | Reply | { ready: true };
 export type Field = Awaited<ReturnType<typeof launch>>;
 
@@ -39,37 +39,22 @@ export async function launch(
 ) {
   const data = mkdtempSync(join(home, "field-"));
   const parentNet = readlinkSync("/proc/self/ns/net");
-  const guest = spawn(
-    "unshare",
-    [
-      "--map-root-user",
-      "--net",
-      "--pid",
-      "--fork",
-      "--kill-child",
-      "--mount-proc",
-      "bash",
-      "-ec",
-      'ip link set lo up; exec "$@"',
-      "bash",
-      process.execPath,
-      join(import.meta.dirname, "supervisor.ts"),
-      home,
-      data,
-      origin,
-      parentNet,
-    ],
-    {
-      detached: true,
-      stdio: ["ignore", "inherit", options ? "pipe" : "inherit", "ipc"],
-      env: { ...process.env, ATLAS_HOME: data, TMPDIR: data, ATLAS_IP_INTERFACE: "127.0.0.1" },
-    },
-  );
+  const guest = spawn("unshare", [
+    "--map-root-user", "--net", "--pid", "--fork", "--kill-child", "--mount-proc",
+    "bash", "-ec", 'ip link set lo up; exec "$@"', "bash", process.execPath,
+    join(import.meta.dirname, "supervisor.ts"), home, data, origin, parentNet,
+  ], {
+    detached: true, stdio: ["ignore", "inherit", options ? "pipe" : "inherit", "ipc"],
+    env: { ...process.env, ATLAS_HOME: data, TMPDIR: data, ATLAS_IP_INTERFACE: "127.0.0.1" },
+  });
   guest.stderr?.on("data", bytes => log?.({ source: "stderr", at: new Date().toISOString(), entry: String(bytes) }));
   const ready = Promise.withResolvers<void>();
   let pending: PromiseWithResolvers<void> | undefined;
   let stopping = false;
-  const closed = once(guest, "exit");
+  let stopped: Error | undefined;
+  const closed = new Promise<number | NodeJS.Signals | null>(resolve => {
+    guest.once("exit", (code, signal) => resolve(signal ?? code));
+  });
   guest.on("message", (message: Message) => {
     if (stopping) return;
     if ("log" in message) log?.(message.log);
@@ -80,9 +65,10 @@ export async function launch(
       pending = undefined;
     } else update(message);
   });
-  closed.then(([code, signal]) => {
+  void closed.then(status => {
     if (stopping) return;
-    const error = Error("Field stopped (" + (signal ?? code) + ").");
+    const error = Error("Field stopped (" + status + ").");
+    stopped = error;
     ready.reject(error);
     pending?.reject(error);
     fail(error);
@@ -94,10 +80,10 @@ export async function launch(
     if (requested) guest.send("stop");
     // unshare --kill-child tears down the isolated PID namespace with its supervisor.
     const timer = timeoutMs === undefined ? undefined : setTimeout(() => guest.kill("SIGKILL"), timeoutMs);
-    const [code, signal] = await closed;
+    const status = await closed;
     clearTimeout(timer);
     rmSync(data, { recursive: true, force: true });
-    if (requested && code !== 0) throw Error("Field shutdown failed (" + (signal ?? code) + ")");
+    if (requested && status !== 0) throw Error("Field shutdown failed (" + status + ")");
   }
   guest.send({ setup, options });
   try {
@@ -112,6 +98,7 @@ export async function launch(
     close,
     act(request: Request) {
       const result = serial.then(() => {
+        if (stopped) throw stopped;
         pending = Promise.withResolvers<void>();
         guest.send(request);
         return pending.promise;

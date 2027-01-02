@@ -1,4 +1,0 @@
-{
-  "type": "string",
-  "pattern": "^T[0-9]+$"
-}

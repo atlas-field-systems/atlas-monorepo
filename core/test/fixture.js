@@ -1,10 +1,58 @@
-import { execFileSync } from "node:child_process";
+import { on, once } from "node:events";
 import { channel } from "node:diagnostics_channel";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setDefaultCACertificates } from "node:tls";
+import { localTls } from "../../test/tls.js";
+import assert from "node:assert/strict";
 import { startCore } from "@atlas-field-systems/core";
+import { isEntry } from "@atlas-field-systems/api";
+import { connect, login, resume } from "@atlas-field-systems/client";
+
+export const normal = { mode: "normal", initialAdmin: { username: "chief", password: "test secret" } };
+
+export async function signIn(t, url, username) {
+  const token = await login(url, username, normal.initialAdmin.password);
+  const client = await resume(url, username + " tablet", token);
+  t.after(client.close);
+  return client;
+}
+
+export async function openClient(t, url, identity, options) {
+  const client = await connect(url, identity, options);
+  t.after(client.close);
+  return client;
+}
+
+// For inputs that the public client would refuse before they reach Core.
+export async function openWire(t, url) {
+  const wire = new WebSocket(url.replace("https", "wss"));
+  t.after(() => wire.close());
+  await once(wire, "open");
+  const messages = on(wire, "message");
+  const next = async () => JSON.parse((await messages.next()).value[0].data);
+  function exchange(input) {
+    wire.send(JSON.stringify(input));
+    return next();
+  }
+  return { exchange, next };
+}
+
+export function readEntries(...path) {
+  const log = readFileSync(join(...path) + ".jsonl", "utf8").trim().split("\n").map(JSON.parse);
+  for (const entry of log) assert.ok(isEntry(entry));
+  return log;
+}
+
+export function ask(client, type, fields = {}) {
+  return client.request({ type, requestId: type, ...fields });
+}
+
+export async function accept(client, type, fields) {
+  const reply = await ask(client, type, fields);
+  assert.equal(reply.type, "accepted", reply.reason);
+  return reply;
+}
 
 export function fixture(t) {
   const data = mkdtempSync(join(tmpdir(), "atlas-"));
@@ -13,31 +61,8 @@ export function fixture(t) {
     for (const core of servers) await core.close();
     rmSync(data, { recursive: true, force: true });
   });
-  execFileSync(
-    "openssl",
-    [
-      "req",
-      "-x509",
-      "-newkey",
-      "ec",
-      "-pkeyopt",
-      "ec_paramgen_curve:P-256",
-      "-nodes",
-      "-subj",
-      "/CN=localhost",
-      "-addext",
-      "subjectAltName=IP:127.0.0.1",
-      "-keyout",
-      "key",
-      "-out",
-      "cert",
-    ],
-    { cwd: data, stdio: "ignore" },
-  );
-  const cert = readFileSync(join(data, "cert"), "utf8");
-  setDefaultCACertificates([cert]);
+  const tls = localTls(data);
   let tick = Date.parse("2026-12-25T10:00:00.000Z");
-  const tls = { key: readFileSync(join(data, "key")), cert };
   async function start(cleanup = true, options = {}) {
     const core = await startCore({
       mapFetch: async () => {

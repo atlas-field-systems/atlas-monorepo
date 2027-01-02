@@ -1,10 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { on, once } from "node:events";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { connect, ValidationError } from "@atlas-field-systems/client";
-import { fixture } from "./fixture.js";
+import { ValidationError } from "@atlas-field-systems/client";
+import { fixture, openClient, openWire, readEntries } from "./fixture.js";
 
 const scout = {
   name: "Éclaireur 🛰️\t北\n\r",
@@ -19,25 +16,10 @@ const scout = {
   availableCommands: ["takeoff"],
 };
 
-function entries(data, run) {
-  return readFileSync(join(data, run + ".jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map(JSON.parse);
-}
-
 test("Core names invalid declaration entries before assigning an ID and accepts a correction", async (t) => {
   const { start, data } = fixture(t);
   const { url } = await start();
-  const wire = new WebSocket(url.replace("https", "wss"));
-  t.after(() => wire.close());
-  await once(wire, "open");
-  const messages = on(wire, "message");
-  const next = async () => JSON.parse((await messages.next()).value[0].data);
-  async function exchange(input) {
-    wire.send(JSON.stringify(input));
-    return next();
-  }
+  const { exchange, next } = await openWire(t, url);
   const { run } = await exchange({ type: "connect", kind: "gateway", name: "North", version: 1 });
   for (const [key, value, entry] of [
     ["type", "boat", "boat"],
@@ -84,7 +66,7 @@ test("Core names invalid declaration entries before assigning an ID and accepts 
   assert.equal(edit.type, "refused");
   assert.match(edit.reason, /description/);
   assert.deepEqual(
-    entries(data, run).map((e) => e.type),
+    readEntries(data, run).map((e) => e.type),
     ["started", "connected", "registered"],
   );
 });
@@ -92,10 +74,9 @@ test("Core names invalid declaration entries before assigning an ID and accepts 
 test("Only the registering Gateway can refresh a rover's available Commands within fixed support", async (t) => {
   const { start, data } = fixture(t);
   const { url } = await start();
-  const north = await connect(url, { kind: "gateway", name: "North" });
-  const south = await connect(url, { kind: "gateway", name: "South" });
-  const desk = await connect(url, { kind: "interface", name: "Desk", deviceId: "west" });
-  for (const client of [north, south, desk]) t.after(client.close);
+  const north = await openClient(t, url, { kind: "gateway", name: "North" });
+  const south = await openClient(t, url, { kind: "gateway", name: "South" });
+  const desk = await openClient(t, url, { kind: "interface", name: "Desk", deviceId: "west" });
   const register = (requestId, asset) => north.request({ type: "register", requestId, asset });
   await assert.rejects(register("bad", { ...scout, name: "\ud800" }), ValidationError);
   await assert.rejects(
@@ -139,15 +120,14 @@ test("Only the registering Gateway can refresh a rover's available Commands with
     (client) => new Promise((resolve) => client.watchAsset("A1", resolve)),
   );
   assert.deepEqual(await north.request(change), { type: "accepted", requestId: "refresh" });
-  const fresh = await connect(url, { kind: "interface", name: "Late", deviceId: "east" });
-  t.after(fresh.close);
+  const fresh = await openClient(t, url, { kind: "interface", name: "Late", deviceId: "east" });
   for (const asset of [...(await Promise.all(observed)), fresh.asset("A1")]) {
     assert.deepEqual(asset.description, scout.description);
     assert.deepEqual(asset.availability, ["land"]);
   }
   assert.deepEqual(fresh.asset("A2").description, second.description);
   assert.deepEqual(fresh.asset("A2").availability, []);
-  const changes = entries(data, north.run).filter(
+  const changes = readEntries(data, north.run).filter(
     (e) => e.type !== "connected" && e.type !== "started",
   );
   assert.deepEqual(

@@ -1,14 +1,10 @@
-import { empty, twoRovers, type Action, type AtRover, type Frame, type Link, type Playground, type Rover } from "../model.ts";
+import { button, element, form, get, input, select, submit } from "./dom.ts";
+import { setup } from "../setup.ts";
+import { empty, twoRovers, type Action, type Frame, type Link, type Playground } from "../model.ts";
 import { sidebar } from "./sidebar.ts";
-import { assetType, activity, compare, coords, cut, element, network, stateAt, type Selection } from "./network.ts";
-import { linkEditor } from "./links.ts";
+import { assetType, compare, coords, network, inspect, type Field, type Selection, type Vehicle } from "./network.ts";
+import { cutButton, linkEditor } from "./links.ts";
 import { trace } from "./trace.ts";
-
-const get = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
-const button = (id: string) => get<HTMLButtonElement>("#" + id);
-const input = (selector: string) => get<HTMLInputElement>(selector);
-const select = (selector: string) => get<HTMLSelectElement>(selector);
-const form = (id: string) => get<HTMLFormElement>("#" + id);
 
 function position(form: HTMLFormElement) {
   const data = new FormData(form);
@@ -17,16 +13,16 @@ function position(form: HTMLFormElement) {
 
 function setupName({ setup }: Frame) {
   if (!setup.gateways.length && !setup.people.length) return "Empty";
-  return setup.rovers.length === 2 && setup.rovers.every((r, i) => r.key === twoRovers.rovers[i].key)
+  return setup.rovers.length === 2 && setup.rovers.every((r, i) => r.key === twoRovers.rovers[i]!.key)
     && setup.gateways.length === 1 ? "Two rovers" : "Setup";
 }
 
 export function mount(client: Playground): void {
-  let frame: Frame;
+  let frame: Field;
   let selection: Selection;
-  let focused: Rover[];
+  let focus: ReturnType<typeof showSelection>;
   const notice = get("#notice");
-  const dialog = get<HTMLDialogElement>("dialog");
+  const dialog = document.querySelector("dialog")!;
   const scope = select("#scope");
   const reports = input("#reports");
   const show = sidebar(choose, () => frame);
@@ -62,10 +58,11 @@ export function mount(client: Playground): void {
   function choose(target: Selection) {
     show("inspector");
     selection = target;
+    if (target.kind === "rover") roverControls(target.rover);
     moveForm(false);
     positionEdited = false;
     input("#reason").value = "";
-    const local = "rover" in target && frame.rovers.find(r => r.key === target.rover);
+    const local = "rover" in target && frame.byKey.get(target.rover)?.local;
     if (local) {
       input("#battery input").value = String(local.battery ?? 78);
       input("#tilt input").value = String(local.elevation ?? -45);
@@ -73,107 +70,79 @@ export function mount(client: Playground): void {
     render();
   }
 
-  function showRover(rover: Rover) {
-    const { key, name, via } = rover;
-    const { local } = stateAt(frame, rover);
+  function roverControls(key: string) {
+    submit("battery", () => act({ kind: "battery", rover: key, percentage: input("#battery input").valueAsNumber }));
+    submit("tilt", () => act({ kind: "tilt", rover: key, elevation: input("#tilt input").valueAsNumber }));
+    submit("sighting", event => {
+      const sensor = event.submitter === get('#sighting button[value="camera"]') ? "camera" : "radar";
+      return act({ kind: "observe", rover: key, sensor, confidence: input("#sighting input").valueAsNumber / 100 });
+    });
+
+    form("move").oninput = () => { positionEdited = true; };
+    submit("move", async () => {
+      if (await act({ kind: "move", rover: key, position: position(form("move")) })) {
+        moveForm(false);
+        positionEdited = false;
+      }
+    });
+  }
+
+  function showRover(rover: Vehicle) {
+    const { key, name, via, local } = rover;
     const link: Link = { kind: "field", rover: key };
-    const lost = cut(frame, link);
+    const lost = cutButton("quick", frame, link, act);
     get("#sensor").hidden = rover.type !== "sensor";
     get("#tasks").hidden = rover.type === "sensor";
-    get("#telemetry").hidden = !local?.assignment && !local?.awaitingReassignment;
-    get("#assignment").textContent = assetType(rover) + " " + (local?.assignment?.assetId ?? "");
-    get("#activity").textContent = activity(rover, local);
+    get("#telemetry").hidden = !local.assignment && !local.awaitingReassignment;
+    get("#assignment").textContent = assetType(rover) + " " + (local.assignment?.assetId ?? "");
+    get("#activity").textContent = rover.status;
     get("#name").textContent = name;
-    const enabled = local?.enabled;
+    const { enabled } = local;
     button("connection").textContent = enabled ? "Disconnect" : "Connect";
     button("connection").onclick = () => act({ kind: enabled ? "disconnect" : "connect", rover: key });
-    get("#coords").textContent = coords(local?.position ?? rover.route[0]);
-    button("move-toggle").disabled = !local;
-    if (local && movement.hidden && !positionEdited) {
+    get("#coords").textContent = coords(local.position);
+    if (movement.hidden && !positionEdited) {
       input("#move [name=latitude]").value = String(local.position.latitude);
       input("#move [name=longitude]").value = String(local.position.longitude);
     }
-    showTasks(rover, local);
-    const gateway = frame.setup.gateways.find(g => g.key === via)!;
+    showTasks(rover);
+    const gateway = frame.gateway.get(via)!;
     button("field").textContent = gateway.name + (lost ? " · Cut" : "") + " ›";
     button("field").onclick = () => choose(link);
-    button("quick").textContent = lost ? "Restore" : "Cut";
-    button("quick").className = lost ? "primary" : "danger";
-    button("quick").onclick = () => act({ kind: lost ? "restore" : "cut", link });
   }
 
-  function showTasks({ key, mode }: Rover, local?: AtRover) {
+  function showTasks({ key, mode, local: { received: work, queue, latest }, running }: Vehicle) {
     const modeSelect = select("#mode");
     if (modeSelect.value !== mode) modeSelect.value = mode;
-    modeSelect.disabled = !local;
     modeSelect.onchange = async () => {
       const next = modeSelect.value === "auto" ? "auto" : "manual";
       if (!await act({ kind: "mode", rover: key, mode: next })) modeSelect.value = mode;
     };
 
-    const work = local?.received;
     const order = work?.tasks.map(t => t.id) ?? [];
-    const queue = local?.queue ?? [];
     get("#order").textContent = work ? order.join(", ") || "Empty" : "None";
-    get("#queue").textContent = local ? queue.join(", ") || "Empty" : "None";
+    get("#queue").textContent = queue.join(", ") || "Empty";
     get("#settings").textContent = [
       work?.requestedSettings.pause && "Pause requested",
       work?.cancellations.length && "Cancel " + work.cancellations.join(", "),
     ].filter(Boolean).join(" · ");
     const manual = mode === "manual";
     const task = queue[0];
-    const running = local?.latest.some(u => u.taskId === task && u.state === "running");
     get("#transitions").hidden = !manual;
-    const unfinished = order.filter(id => !local?.latest.some(update => update.taskId === id && update.state !== "running"));
+    const unfinished = order.filter(id => !latest.some(update => update.taskId === id && update.state !== "running"));
     button("confirm").disabled = !work || unfinished.join() === queue.join();
     button("confirm").onclick = () => act({ kind: "confirm", rover: key, order });
-    button("start").hidden = !!running;
+    button("start").hidden = running;
     button("start").disabled = !task;
-    button("start").onclick = () => act({ kind: "start", rover: key, task });
     button("finish").hidden = !running;
-    button("finish").onclick = () => act({ kind: "finish", rover: key, task });
     form("fail").hidden = !manual || !running;
-    form("fail").onsubmit = async event => {
-      event.preventDefault();
+    if (!task) return;
+    button("start").onclick = () => act({ kind: "start", rover: key, task });
+    button("finish").onclick = () => act({ kind: "finish", rover: key, task });
+    submit("fail", async () => {
       const reason = input("#reason");
       if (await act({ kind: "fail", rover: key, task, reason: reason.value.trim() })) reason.value = "";
-    };
-  }
-
-  form("battery").onsubmit = event => {
-    event.preventDefault();
-    void act({ kind: "battery", rover: focused[0].key, percentage: input("#battery input").valueAsNumber });
-  };
-  form("tilt").onsubmit = event => {
-    event.preventDefault();
-    void act({ kind: "tilt", rover: focused[0].key, elevation: input("#tilt input").valueAsNumber });
-  };
-  form("sighting").onsubmit = event => {
-    event.preventDefault();
-    const sensor = event.submitter === get('#sighting button[value="camera"]') ? "camera" : "radar";
-    void act({ kind: "observe", rover: focused[0].key, sensor, confidence: input("#sighting input").valueAsNumber / 100 });
-  };
-
-  form("move").oninput = () => { positionEdited = true; };
-  form("move").onsubmit = async event => {
-    event.preventDefault();
-    if (await act({ kind: "move", rover: focused[0].key, position: position(form("move")) })) {
-      moveForm(false);
-      positionEdited = false;
-    }
-  };
-
-  function showLink(link: Link) {
-    const field = link.kind === "field";
-    const gateway = frame.setup.gateways.find(g => g.key === (field ? focused[0].via : link.gateway))!;
-    const up = field ? gateway.name : "Core";
-    const down = field ? focused[0].name : gateway.name;
-    get("#kind").textContent = field ? "IP Fieldlink" : "DataLink";
-    get("#endpoints").textContent = up + " ↔ " + down;
-    get("#group").textContent = !field && focused.length ? "Shared by " + focused.map(r => r.name).join(", ") : "";
-    edit(frame, link, up, down);
-    button("controls").textContent = field ? down + " controls" : "+ Add Asset";
-    button("controls").onclick = () => field ? choose({ kind: "rover", rover: link.rover }) : create(true, gateway.key);
+    });
   }
 
   function showCore() {
@@ -186,39 +155,54 @@ export function mount(client: Playground): void {
   }
 
   function showTrace() {
-    const gateway = selection.kind === "uplink" ? selection.gateway : focused[0]?.via;
-    const focus = scope.selectedIndex ? { gateway, rovers: focused } : undefined;
-    get("#events").replaceChildren(trace(frame, focus, reports.checked));
+    get("#events").replaceChildren(trace(frame, scope.selectedIndex ? focus : undefined, reports.checked));
   }
   scope.onchange = reports.onchange = showTrace;
 
+  function showSelection(target: Selection) {
+    if (target.kind === "core") { showCore(); return; }
+    const controls = button("controls");
+    if (target.kind === "uplink") {
+      const { name, rovers } = frame.gateway.get(target.gateway)!;
+      get("#kind").textContent = "DataLink";
+      get("#group").textContent = rovers.length ? "Shared by " + rovers.map(r => r.name).join(", ") : "";
+      controls.textContent = "+ Add Asset";
+      controls.onclick = () => create(true, target.gateway);
+      edit(frame, target, "Core", name);
+      return { gateway: target.gateway, subject: name, rovers };
+    }
+    const rover = frame.byKey.get(target.rover)!;
+    if (target.kind === "rover") showRover(rover);
+    else {
+      get("#kind").textContent = "IP Fieldlink";
+      get("#group").textContent = "";
+      controls.textContent = rover.name + " controls";
+      controls.onclick = () => choose({ kind: "rover", rover: rover.key });
+      edit(frame, target, frame.gateway.get(rover.via)!.name, rover.name);
+    }
+    return { gateway: rover.via, subject: rover.name, rovers: [rover] };
+  }
+
   function render() {
-    const target = selection;
-    const { rovers, gateways } = frame.setup;
-    focused = rovers.filter(r => {
-      if (target.kind === "core") return true;
-      return target.kind === "uplink" ? r.via === target.gateway : r.key === target.rover;
-    });
+    const { gateways } = frame.setup;
     get("#interface").setAttribute("href", frame.interfaceUrl);
     button("setup").textContent = setupName(frame) + " ▾";
     button("asset").disabled = !gateways.length;
     button("asset").title = gateways.length ? "" : "Add a Gateway first";
     const status = get("#status");
-    status.querySelector("b")!.textContent = frame.core.status === "live" ? "live" : "lost";
+    const live = frame.core.status === "live";
+    get("#status b").textContent = live ? "live" : "lost";
     get("#clock").textContent = new Date().toISOString().slice(11, 19) + "Z";
-    status.className = frame.core.status === "live" ? "ok" : "hot";
-    get("#rover").hidden = target.kind !== "rover";
-    get("#core").hidden = target.kind !== "core";
-    get("#link").hidden = target.kind !== "field" && target.kind !== "uplink";
-    if (target.kind === "rover") showRover(focused[0]);
-    else if (target.kind === "core") showCore();
-    else showLink(target);
-    draw(frame, target);
-    get("#comparison").replaceChildren(compare(frame, focused));
-    const follow = get<HTMLOptionElement>("#follow");
-    const subject = target.kind === "uplink" ? gateways.find(g => g.key === target.gateway)!.name : focused[0]?.name;
+    status.className = live ? "ok" : "hot";
+    const panel = selection.kind === "field" || selection.kind === "uplink" ? "link" : selection.kind;
+    for (const id of ["rover", "core", "link"]) get("#" + id).hidden = panel !== id;
+    focus = showSelection(selection);
+    draw(frame, selection);
+    get("#comparison").replaceChildren(compare(focus?.rovers ?? frame.fleet));
+    const follow = document.querySelector<HTMLOptionElement>("#follow")!;
+    const subject = focus?.subject;
     if (follow.textContent !== "Follow " + subject) follow.textContent = "Follow " + subject;
-    follow.hidden = target.kind === "core";
+    follow.hidden = !focus;
     if (follow.hidden) scope.selectedIndex = 0;
     showTrace();
 
@@ -234,13 +218,13 @@ export function mount(client: Playground): void {
 
     get("#access").textContent = patrol.allowed ? "May command Assets" : "Read only";
     const picker = select("#recall select");
-    const targets = frame.setup.rovers.filter(r => r.type !== "sensor" && stateAt(frame, r).local?.assignment);
+    const targets = frame.fleet.filter(r => r.type !== "sensor" && r.local.assignment);
     const keys = JSON.stringify(targets.map(r => [r.name, r.key]));
     if (picker.dataset.keys === keys) return;
     picker.dataset.keys = keys;
     const selected = picker.value;
     picker.replaceChildren(...targets.map(r => new Option(r.name, r.key, false, r.key === selected)));
-    get<HTMLButtonElement>("#recall button").disabled = !targets.length;
+    document.querySelector<HTMLButtonElement>("#recall button")!.disabled = !targets.length;
   }
 
   function showPeople(people: string[]) {
@@ -258,10 +242,7 @@ export function mount(client: Playground): void {
   }
 
   button("patrol").onclick = () => act({ kind: "patrol", connected: !frame.patrol });
-  form("recall").onsubmit = event => {
-    event.preventDefault();
-    void act({ kind: "recall", rover: select("#recall select").value });
-  };
+  submit("recall", () => act({ kind: "recall", rover: select("#recall select").value }));
 
   function peopleView(open: boolean) {
     show(open ? "people" : "inspector");
@@ -269,18 +250,17 @@ export function mount(client: Playground): void {
   }
   button("network-tab").onclick = () => peopleView(false);
   button("people-tab").onclick = button("person").onclick = () => peopleView(true);
-  form("join").onsubmit = async event => {
-    event.preventDefault();
+  submit("join", async () => {
     const person = input("#join input");
     if (await act({ kind: "join", name: person.value.trim() })) person.value = "";
-  };
+  });
 
   function create(asset: boolean, via?: string) {
     const createForm = form("create");
     createForm.reset();
     get("dialog h2").textContent = asset ? "Add Asset" : "Add Gateway";
     get("[role=alert]").textContent = "";
-    const fields = get<HTMLFieldSetElement>("fieldset");
+    const fields = document.querySelector("fieldset")!;
     fields.hidden = fields.disabled = button("stage").hidden = !asset;
     const display = input("[name=display]");
     const key = input("[name=key]");
@@ -301,11 +281,10 @@ export function mount(client: Playground): void {
     const gateway = select("[name=via]");
     gateway.replaceChildren(...frame.setup.gateways.map(g => new Option(g.name, g.key)));
     if (via) gateway.value = via;
-    const start = focused[0]?.route[0] ?? twoRovers.rovers[0].route[0];
+    const start = (focus?.rovers ?? frame.setup.rovers)[0]?.route[0] ?? twoRovers.rovers[0].route[0];
     input("dialog [name=latitude]").value = String(start.latitude);
     input("dialog [name=longitude]").value = String(start.longitude);
-    createForm.onsubmit = async event => {
-      event.preventDefault();
+    submit("create", async event => {
       const identity = { name: display.value.trim(), key: key.value.trim() };
       const applied = await act(asset ? {
         kind: "addRover",
@@ -320,7 +299,7 @@ export function mount(client: Playground): void {
         dialog.close();
         peopleView(false);
       }
-    };
+    });
     dialog.showModal();
   }
   button("gateway").onclick = button("add-gateway").onclick = () => create(false);
@@ -339,11 +318,13 @@ export function mount(client: Playground): void {
   const file = input("#file");
   button("load").onclick = () => file.click();
   file.onchange = async () => {
-    const setup = file.files?.[0];
-    if (!setup) return;
+    const selected = file.files?.[0];
+    if (!selected) return;
     file.value = "";
     try {
-      await act({ kind: "load", setup: JSON.parse(await setup.text()) });
+      const parsed = setup.safeParse(JSON.parse(await selected.text()));
+      if (!parsed.success) return error("Error: " + parsed.error.issues[0]!.message);
+      await act({ kind: "load", setup: parsed.data });
     } catch (e) {
       error("Cannot load setup · " + String(e));
     }
@@ -355,22 +336,23 @@ export function mount(client: Playground): void {
   }
 
   async function watch() {
+    let run: string | undefined;
     for await (const next of client.watch()) {
-      const fresh = frame?.run !== next.run;
-      frame = next;
-      if (fresh) {
+      frame = inspect(next);
+      if (run !== frame.run) {
+        run = frame.run;
         document.body.classList.add("ready");
         button("find").disabled = false;
         get("main").hidden = get(".trace").hidden = false;
         notice.textContent = "";
         dialog.close();
-        const first = frame.setup.rovers[0];
+        const first = frame.setup.rovers.at(0);
         choose(first ? { kind: "rover", rover: first.key } : { kind: "core" });
       } else render();
     }
   }
 
-  function disconnected(cause?: unknown) {
+  function disconnected(cause?: Error) {
     dialog.close();
     get("#status").className = "hot";
     get("#status").textContent = "Connection lost";
@@ -385,5 +367,5 @@ export function mount(client: Playground): void {
     }
     error("Playground disconnected" + (cause ? " · " + String(cause) : ""));
   }
-  watch().then(disconnected, disconnected);
+  void watch().then(() => disconnected(), disconnected);
 }

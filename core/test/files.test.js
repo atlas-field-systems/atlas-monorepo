@@ -3,23 +3,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isEntry } from "@atlas-field-systems/api";
-import { connect, login, resume, ValidationError } from "@atlas-field-systems/client";
-import { fixture } from "./fixture.js";
+import { ValidationError } from "@atlas-field-systems/client";
+import { normal, signIn, fixture, openClient, readEntries, ask } from "./fixture.js";
 import { capture } from "./capture.js";
 
 const desk = { kind: "interface", deviceId: "private-device", name: "Control" };
 const input = { requestId: "upload", name: "📷.bin", note: "first" };
 const bytes = Uint8Array.of(0, 255, 13, 10, 128, 42);
-async function open(t, url, identity) {
-  const client = await connect(url, identity);
-  t.after(client.close);
-  return client;
-}
 test("Open Interface shares metadata on arrival and fetches original bytes separately", async (t) => {
   const { url } = await fixture(t).start();
-  const writer = await open(t, url, desk);
-  const reader = await open(t, url, { ...desk, deviceId: "reader" });
+  const writer = await openClient(t, url, desk);
+  const reader = await openClient(t, url, { ...desk, deviceId: "reader" });
   const changed = Promise.withResolvers();
   reader.watchObject("F1", (record) => changed.resolve([record, reader.object("F1")]));
   assert.deepEqual(await writer.upload(input, bytes), {
@@ -36,9 +30,9 @@ test("Open Interface shares metadata on arrival and fetches original bytes separ
     attribution: { createdBy: desk.deviceId, createdAt: event.decidedAt },
   };
   assert.deepEqual(await changed.promise, [file, file]);
-  assert.deepEqual((await open(t, url, { ...desk, deviceId: "late" })).picture().objects, [file]);
+  assert.deepEqual((await openClient(t, url, { ...desk, deviceId: "late" })).picture().objects, [file]);
   assert.deepEqual(await reader.download("F1"), bytes);
-  const gateway = await open(t, url, { kind: "gateway", name: "North" });
+  const gateway = await openClient(t, url, { kind: "gateway", name: "North" });
   assert.deepEqual(gateway.object("F1"), {
     id: "F1",
     name: input.name,
@@ -48,14 +42,6 @@ test("Open Interface shares metadata on arrival and fetches original bytes separ
   assert.deepEqual(await gateway.download("F1"), bytes);
 });
 
-const normal = { mode: "normal", initialAdmin: { username: "chief", password: "test secret" } };
-async function sign(t, url, username) {
-  const token = await login(url, username, normal.initialAdmin.password);
-  const client = await resume(url, username + " tablet", token);
-  t.after(client.close);
-  return client;
-}
-const ask = (client, type, fields = {}) => client.request({ type, requestId: type, ...fields });
 const asset = {
   name: "Scout",
   description: { type: "rover", commands: [], reports: ["position"], settings: [], limits: {} },
@@ -71,14 +57,14 @@ for (const mode of ["open", "normal"])
       const { url } = await f.start(true, mode === "normal" ? normal : {});
       const admin =
         mode === "normal"
-          ? await sign(t, url, "chief")
-          : await open(t, url, { ...desk, deviceId: "A1" });
+          ? await signIn(t, url, "chief")
+          : await openClient(t, url, { ...desk, deviceId: "A1" });
       async function gateway(name) {
         const key =
           mode === "normal"
             ? (await ask(admin, "createKey", { kind: "gateway", label: name })).key
             : undefined;
-        return open(t, url, { kind: "gateway", name, ...(key ? { key } : {}) });
+        return openClient(t, url, { kind: "gateway", name, ...(key ? { key } : {}) });
       }
       const north = await gateway("North");
       const south = await gateway("South");
@@ -141,11 +127,7 @@ for (const mode of ["open", "normal"])
         JSON.stringify(frames.slice(1)),
         /chief|tablet|Control|attribution|createdBy|actor|username/,
       );
-      const entries = readFileSync(join(f.data, admin.run + ".jsonl"), "utf8")
-        .trim()
-        .split("\n")
-        .map(JSON.parse);
-      assert.ok(entries.every(isEntry));
+      const entries = readEntries(f.data, admin.run);
       assert.deepEqual(
         entries.filter((e) => e.object),
         (await admin.activity()).filter((e) => e.object),
@@ -158,7 +140,7 @@ test("Operators and Admins edit each other's files, Observers read, and deletion
   const frames = capture(t);
   const f = fixture(t);
   const { url } = await f.start(true, normal);
-  const admin = await sign(t, url, "chief");
+  const admin = await signIn(t, url, "chief");
   for (const [username, role] of [
     ["pat", "operator"],
     ["lee", "observer"],
@@ -173,10 +155,10 @@ test("Operators and Admins edit each other's files, Observers read, and deletion
       ).type,
       "accepted",
     );
-  const operator = await sign(t, url, "pat");
-  const reader = await sign(t, url, "lee");
+  const operator = await signIn(t, url, "pat");
+  const reader = await signIn(t, url, "lee");
   const { key } = await ask(admin, "createKey", { kind: "gateway", label: "North" });
-  const gateway = await open(t, url, { kind: "gateway", name: "North", key });
+  const gateway = await openClient(t, url, { kind: "gateway", name: "North", key });
   const seen = [],
     shared = [];
   reader.watchObject("F1", (o) => seen.push(o));
@@ -201,7 +183,7 @@ test("Operators and Admins edit each other's files, Observers read, and deletion
     (await ask(operator, "replaceFileNote", { objectId, note: "last" })).objectId,
     objectId,
   );
-  const fresh = await sign(t, url, "lee");
+  const fresh = await signIn(t, url, "lee");
   const { attribution } = reader.object(objectId);
   assert.equal(attribution.createdBy, "pat");
   assert.equal(fresh.object("F2").attribution.createdBy, "chief");
@@ -245,11 +227,7 @@ test("Operators and Admins edit each other's files, Observers read, and deletion
     seen.map(({ attribution, ...file }) => ({ ...file, createdAt: attribution.createdAt })),
   );
   assert.doesNotMatch(JSON.stringify(frames[3]), /chief|pat|tablet|attribution|createdBy|actor/);
-  const entries = readFileSync(join(f.data, admin.run + ".jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map(JSON.parse);
-  assert.ok(entries.every(isEntry));
+  const entries = readEntries(f.data, admin.run);
   assert.deepEqual(
     entries.filter((e) => e.object?.id === objectId),
     events,
@@ -259,8 +237,8 @@ test("Operators and Admins edit each other's files, Observers read, and deletion
 test("Restart restores edited and deleted Objects, Run end archives both originals and continues F IDs", async (t) => {
   const f = fixture(t);
   const first = await f.start();
-  const writer = await open(t, first.url, desk);
-  const north = await open(t, first.url, { kind: "gateway", name: "North" });
+  const writer = await openClient(t, first.url, desk);
+  const north = await openClient(t, first.url, { kind: "gateway", name: "North" });
   const { assetId } = await ask(north, "register", { asset });
   const { run } = writer;
   await north.upload({ ...input, assetId }, bytes);
@@ -272,7 +250,7 @@ test("Restart restores edited and deleted Objects, Run end archives both origina
   writer.close();
   north.close();
   const { url } = await f.restart();
-  const restored = await open(t, url, desk);
+  const restored = await openClient(t, url, desk);
   assert.equal(restored.run, run);
   assert.deepEqual(restored.picture().objects, picture);
   assert.deepEqual(
@@ -281,7 +259,7 @@ test("Restart restores edited and deleted Objects, Run end archives both origina
   );
   assert.deepEqual(await restored.download("F1"), bytes);
   await assert.rejects(restored.download("F2"), /404/);
-  const south = await open(t, url, { kind: "gateway", name: "South" });
+  const south = await openClient(t, url, { kind: "gateway", name: "South" });
   assert.equal(south.object("F1").assetId, assetId);
   assert.equal(south.object("F1").note, "updated");
   assert.equal(south.object("F2").deletedAt, picture[1].deletedAt);
@@ -289,7 +267,7 @@ test("Restart restores edited and deleted Objects, Run end archives both origina
   assert.equal((await ask(restored, "endRun", { run })).type, "accepted");
   restored.close();
   south.close();
-  const fresh = await open(t, url, desk);
+  const fresh = await openClient(t, url, desk);
   assert.notEqual(fresh.run, run);
   assert.equal(fresh.object("F1"), undefined);
   assert.equal(
@@ -300,11 +278,7 @@ test("Restart restores edited and deleted Objects, Run end archives both origina
   assert.equal((await fetch(url + "/runs/" + run + "/objects/F1")).status, 404);
   assert.equal((await fresh.upload(input, bytes)).objectId, "F4");
   const folder = join(f.data, "archives", run);
-  const archived = readFileSync(join(folder, run + ".jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map(JSON.parse);
-  assert.ok(archived.every(isEntry));
+  const archived = readEntries(folder, run);
   assert.deepEqual(archived.filter((e) => e.object).slice(0, 4), events);
   assert.deepEqual(readFileSync(join(folder, "uploads", "F1")), Buffer.from(bytes));
   assert.deepEqual(readFileSync(join(folder, "uploads", "F2")), Buffer.from([5]));
@@ -312,7 +286,7 @@ test("Restart restores edited and deleted Objects, Run end archives both origina
 
 test("Client and Core reject forged credit, invalid text and file paths before mutation", async (t) => {
   const { url } = await fixture(t).start();
-  const client = await open(t, url, desk);
+  const client = await openClient(t, url, desk);
   const raw = new WebSocket(url.replace("https", "wss"));
   t.after(() => raw.close());
   await once(raw, "open");

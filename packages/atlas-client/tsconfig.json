@@ -1,6 +1,6 @@
 {
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "strict": true,
     "module": "NodeNext",
     "target": "ES2023",
     "rootDir": "src",

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import * as client from "@atlas-field-systems/client";
-import { fixture } from "./fixture.js";
+import { fixture, readEntries, accept, ask } from "./fixture.js";
 import WebSocket from "ws";
 import { once } from "node:events";
 import { isEntry } from "@atlas-field-systems/api";
@@ -129,14 +129,6 @@ async function environment(t) {
   }
   const { device: admin } = await sign("Control");
   return { ...f, core, admin, sign, url };
-}
-function ask(device, type, fields = {}) {
-  return device.request({ type, requestId: type, ...fields });
-}
-async function accept(device, type, fields) {
-  const result = await ask(device, type, fields);
-  assert.equal(result.type, "accepted", result.reason);
-  return result;
 }
 function closed(device) {
   if (device.status() === "closed") return Promise.resolve();
@@ -308,11 +300,7 @@ test("Observers inspect, Operators manage work, only Admins govern. Historical c
   assert.deepEqual(past.tasks, [viewer.task("T1")]);
   assert.equal(past.tasks[0].cancellation.requestedBy, "operator");
   assert.equal(past.asset.requestedSettings.pause, true);
-  const log = readFileSync(join(data, admin.run + ".jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map(JSON.parse);
-  assert.ok(log.every(isEntry));
+  const log = readEntries(data, admin.run);
   for (const type of ["taskRequested", "settingRequested", "reordered", "cancelRequested"])
     assert.deepEqual(log.find((e) => e.type === type).actor, op.session);
   assert.deepEqual(log.find((e) => e.type === "commandRefused").actor, viewer.session);
@@ -372,10 +360,7 @@ test("Open devices retain local Admin rights but cannot edit accounts. A disconn
   assert.equal((await ask(gateway, "disconnectDevice", { deviceId: "east" })).type, "refused");
   await accept(west, "disconnectDevice", { deviceId: "east" });
   await closed(east);
-  const entries = readFileSync(join(f.data, west.run + ".jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map(JSON.parse);
+  const entries = readEntries(f.data, west.run);
   assert.deepEqual(entries.at(-1).actor, west.session);
   assert.deepEqual(entries.at(-1).session, east.session);
   assert.equal(west.status(), "live");
@@ -405,10 +390,7 @@ test("Concurrent signed-in devices see the same accepted order, even across over
   const replies = await Promise.all(
     [admin, second].map((c) => accept(c, "command", { assetId, action })),
   );
-  const entries = readFileSync(join(data, admin.run + ".jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map(JSON.parse)
+  const entries = readEntries(data, admin.run)
     .filter((e) => e.type === "taskRequested");
   assert.deepEqual(
     entries.map((e) => e.task.id),
@@ -557,11 +539,7 @@ test("Revocation ends Gateway access immediately and blocks replacement work eve
     assert.equal((await ask(admin, "command", fields)).type, "refused");
   assert.equal(admin.task("T1").execution.cancelRequested, false);
   assert.deepEqual(admin.asset(assetId).wantedQueue, ["T1"]);
-  const log = readFileSync(join(data, admin.run + ".jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map(JSON.parse);
-  assert.ok(log.every(isEntry));
+  const log = readEntries(data, admin.run);
   const loss = log.find((e) => e.type === "disconnected" && e.session.id === "G1");
   assert.deepEqual(loss.actor, admin.session);
   assert.deepEqual(loss.session, north.session);

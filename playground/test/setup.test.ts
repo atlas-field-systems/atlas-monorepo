@@ -17,8 +17,8 @@ test("export includes edited behavior but excludes live movement, cuts, assignme
     rovers: cut.rovers.map((r) => ({ ...r, assignment: {}, credential: "private" })),
   });
   assert.deepEqual(loaded, tuned);
-  assert.equal(loaded.rovers[0].mode, "manual");
-  assert.equal(loaded.profiles[0].up.delayMs, 90);
+  assert.equal(loaded.rovers[0]?.mode, "manual");
+  assert.equal(loaded.profiles[0]?.up.delayMs, 90);
   assert.equal(twoRovers.rovers[0].mode, "auto");
 });
 test("reject invalid edits before replacing the field", () => {

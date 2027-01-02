@@ -1,21 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { queueFor } from "./commands";
-import { desk, useAsset, useMotion, usePicture } from "./core";
+import { useQueue } from "./commands";
+import { desk, useAsset, useMotion, useLive } from "./core";
 import { degrees, distance, meters, place } from "./format";
-import { bearing, metres, type Point } from "./geo";
+import { bearing, lngLat, metres, type Point } from "./geo";
 import { legsOf } from "./legs";
 import type { MapView } from "./map";
-import { useUi } from "./ui";
-import { submit } from "./work";
+import { type Draft, useUi } from "./ui";
+import { submit, tasksIn } from "./work";
 
 /** Keeps an element beside a place on the map while the map moves. */
-export function useAnchor(view: MapView, point: Point) {
+function useAnchor(view: MapView, point: Point) {
   const ref = useRef<HTMLFormElement>(null);
   useLayoutEffect(() => {
     const { map, covered } = view;
     function put() {
       const box = ref.current!;
-      const { x, y } = map.project([point.longitude, point.latitude]);
+      const { x, y } = map.project(lngLat(point));
       const { clientWidth, clientHeight } = map.getContainer(), sides = covered();
       const right = clientWidth - sides.right - 12;
       const left = x + 26 + box.offsetWidth > right ? x - 26 - box.offsetWidth : x + 26;
@@ -29,30 +29,27 @@ export function useAnchor(view: MapView, point: Point) {
   return ref;
 }
 
-export function SendTask({ view }: { view: MapView }) {
-  const draft = useUi(u => u.draft)!;
+export function SendTask({ view, draft }: { view: MapView; draft: Draft }) {
   const asset = useAsset(draft.assetId)!;
-  const tasks = usePicture(p => p.tasks);
-  const live = usePicture(p => p.status === "live");
+  const live = useLive();
   const fix = useMotion(m => m[draft.assetId]?.last);
   const aircraft = asset.description.type === "quadcopter" || asset.description.type === "fixed-wing";
   const hasFlightHeight = aircraft && fix?.altitude !== undefined;
   const [ground, setGround] = useState<number | "Reading" | "Unavailable">("Reading");
   const [height, setHeight] = useState("100");
-  const [sending, setSending] = useState<typeof draft>();
+  const [sending, setSending] = useState<Draft>();
   const [refusal, setRefusal] = useState<string>();
   const form = useAnchor(view, draft);
   useLayoutEffect(() => {
     let current = true;
     setGround("Reading");
-    desk.heightAt(draft).catch(() => "Unavailable" as const).then(h => { if (current) setGround(h); });
+    void desk.heightAt(draft).catch(() => "Unavailable" as const).then(h => { if (current) setGround(h); });
     return () => { current = false; };
   }, [draft]);
   useEffect(() => form.current?.querySelector<HTMLElement>("input, .primary")?.focus(), []);
 
-  const { count, replace, note } = queueFor(asset, tasks);
-  const queue = asset.wantedQueue.map(id => tasks.find(t => t.id === id)!);
-  const { legs, end: start } = legsOf(asset, queue, fix);
+  const { count, replace, note } = useQueue(asset);
+  const { legs, end: start } = legsOf(asset, tasksIn(asset.wantedQueue), fix);
   const fromStop = legs.some(leg => leg.to);
   const altitude = hasFlightHeight && typeof ground === "number" ? ground + Number(height) : undefined;
   const { maxAltitude } = asset.description.limits;

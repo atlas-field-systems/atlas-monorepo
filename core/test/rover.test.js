@@ -1,10 +1,7 @@
 import { capture, save } from "./capture.js";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { connect } from "@atlas-field-systems/client";
-import { fixture } from "./fixture.js";
+import { fixture, openClient, readEntries } from "./fixture.js";
 
 const rover = {
   name: "Scout",
@@ -15,8 +12,7 @@ test("Watch a rover move and fetch its trail", async (t) => {
   const connections = capture(t);
   const { start, data } = fixture(t);
   const { url } = await start();
-  const gateway = await connect(url, { kind: "gateway", name: "North" });
-  t.after(gateway.close);
+  const gateway = await openClient(t, url, { kind: "gateway", name: "North" });
   assert.equal(gateway.session.id, "G1");
   const registered = await gateway.request({ type: "register", requestId: "scout", asset: rover });
   assert.deepEqual(registered, {
@@ -59,8 +55,7 @@ test("Watch a rover move and fetch its trail", async (t) => {
   assert.deepEqual(await send(one, 1), { type: "accepted", requestId: "r1" });
   assert.deepEqual(await first, [one]);
   async function joinInterface(deviceId) {
-    const client = await connect(url, { kind: "interface", name: "Desk", deviceId });
-    t.after(client.close);
+    const client = await openClient(t, url, { kind: "interface", name: "Desk", deviceId });
     assert.equal(client.run, gateway.run);
     assert.equal(client.mode, "open");
     assert.deepEqual(client.session, {
@@ -100,10 +95,7 @@ test("Watch a rover move and fetch its trail", async (t) => {
   await send(three, 3);
   assert.deepEqual(await third, [[three], [three], [three]]);
   assert.equal(trail.points.length, 2);
-  const entries = readFileSync(join(data, gateway.run + ".jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line));
+  const entries = readEntries(data, gateway.run);
   assert.deepEqual(
     entries.map((e) => e.type),
     [

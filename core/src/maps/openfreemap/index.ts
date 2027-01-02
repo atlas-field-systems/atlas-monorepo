@@ -1,7 +1,9 @@
+import * as z from "zod/mini";
+import type { Api } from "@atlas-field-systems/api";
 import { VectorTile } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";
 import { plan, pyramid, type Outline } from "../area.js";
-import type { Cache, MapFetch } from "../cache.js";
+import type { Cache } from "../cache.js";
 
 export const tiles = {
   provider: "openfreemap",
@@ -11,7 +13,7 @@ export const tiles = {
     { name: "© OpenMapTiles", url: "https://www.openmaptiles.org/" },
     { name: "OpenStreetMap", url: "https://www.openstreetmap.org/copyright" },
   ],
-} as const;
+} satisfies Api["MapInfo"]["tiles"];
 
 function validTile(bytes: Buffer) {
   if (bytes.length === 0) return true;
@@ -28,18 +30,17 @@ function validTile(bytes: Buffer) {
   }
 }
 
-function vectorSource(get: MapFetch) {
+export function openFreeMap({ get, cached }: Cache) {
+  const tileJson = z.object({ tiles: z.tuple([z.string()], z.string()) });
   const planet = "https://tiles.openfreemap.org/planet";
   let template: string | undefined;
-  return async (z: number, x: number, y: number) => {
+  async function vector(z: number, x: number, y: number) {
     if (!template) {
       const metadata = await get(planet);
       if (!metadata.ok) throw Error("TileJSON unavailable");
-      const {
-        tiles: [url],
-      } = await metadata.json();
+      const [url] = tileJson.parse(await metadata.json()).tiles;
       if (!url.startsWith(planet + "/")) throw Error("Invalid tile source");
-      template = url as string;
+      template = url;
     }
     const response = await get(
       template.replace("{z}", String(z)).replace("{x}", String(x)).replace("{y}", String(y)),
@@ -49,23 +50,10 @@ function vectorSource(get: MapFetch) {
       throw Error("Map unavailable");
     }
     return Buffer.from(await response.arrayBuffer());
-  };
-}
-
-function tilePlan(outline: Outline) {
-  return plan(pyramid(outline, tiles.maxZoom), 3000);
-}
-
-export function openFreeMap(get: MapFetch, cached: Cache) {
-  const vector = vectorSource(get);
+  }
   return {
-    info: tiles,
-    plan: tilePlan,
+    plan: (outline: Outline) => plan(pyramid(outline, tiles.maxZoom)),
     tile: (z: number, x: number, y: number) =>
-      cached(
-        tiles.provider + "/" + z + "/" + x + "/" + y + ".pbf",
-        () => vector(z, x, y),
-        validTile,
-      ),
+      cached(`${tiles.provider}/${z}/${x}/${y}.pbf`, () => vector(z, x, y), validTile),
   };
 }

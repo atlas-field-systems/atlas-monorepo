@@ -142,4 +142,4 @@ A [thread](../../protocol/README.md#observation) combines the source ID and its 
 
 ## Text
 
-See the [Protocol text constraints](../../protocol/schemas/shared/Text.json) for names, reasons and notes.
+See the [Protocol text constraints](../../protocol/src/schemas.ts) for names, reasons and notes.

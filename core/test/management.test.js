@@ -6,7 +6,7 @@ import { connect, login, resume } from "@atlas-field-systems/client";
 import { isGateway, isGatewayAdmin } from "@atlas-field-systems/protocol";
 import { isEntry } from "@atlas-field-systems/api";
 import example from "../../protocol/examples/gateway.json" with { type: "json" };
-import { fixture } from "./fixture.js";
+import { fixture, openClient, readEntries } from "./fixture.js";
 import { capture } from "./capture.js";
 
 const desk = { kind: "interface", name: "Desk", deviceId: "private-desk" };
@@ -47,10 +47,8 @@ test("Confirmed Gateway details reach live and joining clients and survive Core 
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const f = fixture(t);
   const { url } = await f.start();
-  const gateway = await connect(url, north);
-  const admin = await connect(url, desk);
-  t.after(gateway.close);
-  t.after(admin.close);
+  const gateway = await openClient(t, url, north);
+  const admin = await openClient(t, url, desk);
   const received = new Promise((resolve) => admin.watchGateway("G1", resolve));
   assert.equal((await admin.request(report)).type, "refused");
   assert.equal((await gateway.request(report)).type, "accepted");
@@ -60,17 +58,14 @@ test("Confirmed Gateway details reach live and joining clients and survive Core 
   const refusal = await admin.request(manage(edit));
   assert.equal(refusal.reason, "Enter a number in ms for “Packet delay”.");
   assert.equal((await admin.activity()).at(-1).outcome.reason, refusal.reason);
-  const peer = await connect(url, { kind: "gateway", name: "South" });
-  t.after(peer.close);
+  const peer = await openClient(t, url, { kind: "gateway", name: "South" });
   compare(admin, peer);
   gateway.close();
   admin.close();
   peer.close();
   const next = await f.restart();
-  const restored = await connect(next.url, desk);
-  const other = await connect(next.url, { kind: "gateway", name: "East" });
-  t.after(restored.close);
-  t.after(other.close);
+  const restored = await openClient(t, next.url, desk);
+  const other = await openClient(t, next.url, { kind: "gateway", name: "East" });
   compare(restored, other);
   assert.equal(restored.gateway("G1").contact.status, "no");
 });
@@ -93,10 +88,9 @@ test("Only the target gets edits and only its confirmed value changes the Admin 
   const frames = capture(t);
   const f = fixture(t);
   const { url } = await f.start();
-  const owner = await connect(url, north);
-  const peer = await connect(url, { kind: "gateway", name: "South" });
-  const admin = await connect(url, desk);
-  for (const client of [owner, peer, admin]) t.after(client.close);
+  const owner = await openClient(t, url, north);
+  const peer = await openClient(t, url, { kind: "gateway", name: "South" });
+  const admin = await openClient(t, url, desk);
   const initial = new Promise((resolve) => admin.watchGateway("G1", resolve));
   await owner.request(report);
   await initial;
@@ -136,8 +130,7 @@ test("Only the target gets edits and only its confirmed value changes the Admin 
     assert.equal(events[1].source, "G1");
   }
   assert.deepEqual(changes, [10, 10]);
-  const fresh = await connect(url, { ...desk, deviceId: "other" });
-  t.after(fresh.close);
+  const fresh = await openClient(t, url, { ...desk, deviceId: "other" });
   compare(fresh, peer, expected);
   for (const connection of frames.slice(0, 2)) {
     const incoming = JSON.stringify(connection.map((frame) => frame.fromCore));
@@ -146,10 +139,8 @@ test("Only the target gets edits and only its confirmed value changes the Admin 
   assert.ok(!frames[1].some((frame) => frame.fromCore?.type === "management"));
   for (const client of [owner, peer, admin, fresh]) client.close();
   const next = await f.restart();
-  const restored = await connect(next.url, desk);
-  const resumed = await connect(next.url, { ...north, gatewayId: "G1" });
-  t.after(restored.close);
-  t.after(resumed.close);
+  const restored = await openClient(t, next.url, desk);
+  const resumed = await openClient(t, next.url, { ...north, gatewayId: "G1" });
   await restored.request({ type: "service", requestId: "sync" });
   compare(restored, resumed, expected);
   assert.equal((await restored.activity()).filter((e) => e.type === "management").length, 4);
@@ -176,8 +167,7 @@ test("Admin-only actions, results and failures have attributable, role-scoped hi
     kind: "gateway",
     label: "North fleet",
   });
-  const gateway = await connect(url, { ...north, key });
-  t.after(gateway.close);
+  const gateway = await openClient(t, url, { ...north, key });
   await gateway.request(report);
   const edit = { type: "edit", target: "fieldlink", setting: "listenPort", value: 7501 };
   const restart = { type: "restart", target: "gateway" };
@@ -306,8 +296,7 @@ for (const mode of ["open", "normal"]) {
     const owner = await identity("North");
     let gateway = await connect(url, owner);
     t.after(gateway.close);
-    const peer = await connect(url, await identity("South"));
-    t.after(peer.close);
+    const peer = await openClient(t, url, await identity("South"));
     for (const outcome of [
       { status: "succeeded" },
       { status: "failed", reason: "Startup failed" },
@@ -343,10 +332,9 @@ for (const mode of ["open", "normal"]) {
 test("One Gateway restart answers all its pending restarts and no other requests", async (t) => {
   const f = fixture(t);
   const { url } = await f.start();
-  const admin = await connect(url, desk);
-  const gateway = await connect(url, north);
-  const south = await connect(url, { kind: "gateway", name: "South" });
-  for (const client of [admin, gateway, south]) t.after(client.close);
+  const admin = await openClient(t, url, desk);
+  const gateway = await openClient(t, url, north);
+  const south = await openClient(t, url, { kind: "gateway", name: "South" });
   const other = await admin.request({ ...manage(restartGateway), gatewayId: "G2" });
   const link = await relay(admin, gateway, { type: "restart", target: "fieldlink" });
   for (const outcome of [{ status: "succeeded" }, { status: "failed", reason: "Startup failed" }]) {
@@ -372,10 +360,8 @@ test("Disconnect closes edits and Fieldlink restarts and Core refuses new offlin
   const frames = capture(t);
   const f = fixture(t);
   const { url } = await f.start();
-  const gateway = await connect(url, north);
-  const admin = await connect(url, desk);
-  t.after(admin.close);
-  t.after(gateway.close);
+  const gateway = await openClient(t, url, north);
+  const admin = await openClient(t, url, desk);
   await gateway.request(report);
   const edit = { type: "edit", target: "gateway", setting: "diagnosticInterval", value: 99 };
   const actions = [
@@ -391,8 +377,7 @@ test("Disconnect closes edits and Fieldlink restarts and Core refuses new offlin
     assert.equal(reply.type, "refused");
     assert.match(reply.reason, /offline/);
   }
-  const resumed = await connect(url, { ...north, gatewayId: "G1" });
-  t.after(resumed.close);
+  const resumed = await openClient(t, url, { ...north, gatewayId: "G1" });
   for (const id of ids) {
     const late = result(id, { status: "failed", reason: "Interrupted" });
     assert.equal((await resumed.request(late)).type, "refused");
@@ -414,10 +399,7 @@ test("Disconnect closes edits and Fieldlink restarts and Core refuses new offlin
 });
 
 function archivedEntries(data, run) {
-  return readFileSync(join(data, "archives", run, run + ".jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line));
+  return readEntries(data, "archives", run, run);
 }
 
 for (const reason of ["Core restarted", "Run ended"]) {
@@ -438,10 +420,8 @@ for (const reason of ["Core restarted", "Run ended"]) {
     } else {
       admin.close();
       const next = await f.restart();
-      const restored = await connect(next.url, desk);
-      const resumed = await connect(next.url, { ...north, gatewayId: "G1" });
-      t.after(restored.close);
-      t.after(resumed.close);
+      const restored = await openClient(t, next.url, desk);
+      const resumed = await openClient(t, next.url, { ...north, gatewayId: "G1" });
       assert.equal((await resumed.request(result(id, { status: "succeeded" }))).type, "refused");
       events = await restored.activity();
     }
@@ -456,10 +436,8 @@ test("A management watch follows the Gateway to a new Run without replaying the 
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const f = fixture(t);
   const { url } = await f.start();
-  const owner = await connect(url, north);
-  const admin = await connect(url, desk);
-  t.after(owner.close);
-  t.after(admin.close);
+  const owner = await openClient(t, url, north);
+  const admin = await openClient(t, url, desk);
   const seen = [];
   owner.watchManagement((message) => seen.push(message.managementId));
   const first = await admin.request(manage(restartGateway));
@@ -473,8 +451,7 @@ test("A management watch follows the Gateway to a new Run without replaying the 
   const live = new Promise((resolve) => owner.watchStatus(resolve));
   t.mock.timers.tick(1000);
   assert.equal(await live, "live");
-  const next = await connect(url, desk);
-  t.after(next.close);
+  const next = await openClient(t, url, desk);
   assert.equal(next.gateway("G2").settings, undefined);
   const late = result(first.managementId, { status: "succeeded" });
   assert.equal((await owner.request(late)).type, "refused");

@@ -1,13 +1,6 @@
-import {
-  createHash,
-  randomBytes,
-  randomUUID,
-  scrypt,
-  scryptSync,
-  timingSafeEqual,
-} from "node:crypto";
+import { createHash, randomBytes, randomUUID, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { isLogin, type Api } from "@atlas-field-systems/api";
+import { isKeyList, isLogin, isRole, type Api } from "@atlas-field-systems/api";
 
 const cost = { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
 function verifier(password: string) {
@@ -22,13 +15,11 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
       throw Error("Supply an initial Admin for the first normal Run");
     }
     db.exec(`BEGIN;
-    CREATE TABLE accounts(
-    username TEXT PRIMARY KEY, role TEXT NOT NULL, salt BLOB NOT NULL, hash BLOB NOT NULL
-  )`);
-
+      CREATE TABLE accounts(
+        username TEXT PRIMARY KEY, role TEXT NOT NULL, salt BLOB NOT NULL, hash BLOB NOT NULL
+      )`);
     db.prepare("INSERT INTO accounts VALUES (?, 'admin', ?, ?)").run(
-      initial.username.toLowerCase(),
-      ...verifier(initial.password),
+      initial.username.toLowerCase(), ...verifier(initial.password),
     );
     db.exec("COMMIT");
   }
@@ -36,34 +27,34 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
     id TEXT PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL, createdAt TEXT NOT NULL,
     hash BLOB UNIQUE NOT NULL, run TEXT, registrationId TEXT UNIQUE
   )`);
-  if (
-    db
-      .prepare("PRAGMA table_info(programKeys)")
-      .all()
-      .some((column) => column.name === "gatewayId")
-  )
+  if (db.prepare("PRAGMA table_info(programKeys)").all().some(column => column.name === "gatewayId"))
     db.exec("ALTER TABLE programKeys RENAME COLUMN gatewayId TO registrationId");
   db.exec(`CREATE TABLE IF NOT EXISTS pluginGrants(
     keyId TEXT PRIMARY KEY REFERENCES programKeys(id) ON DELETE CASCADE
   )`);
   const digest = (key: string) => createHash("sha256").update(key).digest();
   const lookup = db.prepare("SELECT * FROM accounts WHERE username = ?");
-  type Account = { username: string; role: Api["Role"]; salt: Uint8Array; hash: Uint8Array };
+  function credentials(username: string) {
+    const row = lookup.get(username);
+    if (!row) return;
+    const { role, salt, hash } = row;
+    if (isRole(role) && salt instanceof Uint8Array && hash instanceof Uint8Array) return { role, salt, hash };
+  }
   const sessions = new Map<string, { username: string; role: Api["Role"]; id: string }>();
-  const activeIds = new Set<string>();
-  function revoke(authorization: string) {
-    const session = sessions.get(authorization);
+  const devices = new Map<string, string>();
+  function revoke(authorization?: string) {
+    const session = authorization && sessions.get(authorization);
     if (!session) return false;
-    activeIds.delete(session.id);
+    devices.delete(session.id);
     return sessions.delete(authorization);
   }
   const tickets = new Map<string, { authorization: string; expires: number }>();
   return {
-    program(kind: Api["KeyConnect"]["kind"], key: string) {
-      return db
-        .prepare("SELECT id,run,registrationId FROM programKeys WHERE kind=? AND hash=?")
-        .get(kind, digest(key)) as
-        { id: string; run: string | null; registrationId: string | null } | undefined;
+    program(kind: Api["KeyConnect"]["kind"], key: string, run: string) {
+      const row = db.prepare("SELECT id,run,registrationId FROM programKeys WHERE kind=? AND hash=?").get(kind, digest(key));
+      if (!row || typeof row.id !== "string") return;
+      const registrationId = row.run === run && typeof row.registrationId === "string" ? row.registrationId : undefined;
+      return { id: row.id, registrationId };
     },
     mayCommandAssets(pluginId: string) {
       return !!db
@@ -81,19 +72,17 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
       return !!db.prepare("SELECT 1 FROM programKeys WHERE registrationId=?").get(registrationId);
     },
     bind(keyId: string, run: string, registrationId: string) {
-      db.prepare("UPDATE programKeys SET run=?,registrationId=? WHERE id=?").run(
-        run,
-        registrationId,
-        keyId,
-      );
+      db.prepare("UPDATE programKeys SET run=?,registrationId=? WHERE id=?").run(run, registrationId, keyId);
     },
     keys(input: Api["KeyRequest"], revoked: (id: string) => void): Api["Reply"] {
       const { requestId } = input;
       if (input.type === "listKeys") {
         const keys = db
           .prepare("SELECT id, kind, label, createdAt FROM programKeys ORDER BY rowid")
-          .all() as unknown as Api["KeyMetadata"][];
-        return { type: "accepted", requestId, keys };
+          .all();
+        const reply = { type: "accepted", requestId, keys };
+        if (!isKeyList(reply)) throw Error("Invalid key metadata");
+        return reply;
       }
       if (input.type === "revokeKey") {
         const removed = db
@@ -108,29 +97,26 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
       const key = randomBytes(32).toString("base64url");
       const metadata = { id: randomUUID(), kind, label, createdAt: clock().toISOString() };
       db.prepare("INSERT INTO programKeys(id,kind,label,createdAt,hash) VALUES(?,?,?,?,?)").run(
-        metadata.id,
-        kind,
-        label,
-        metadata.createdAt,
-        digest(key),
+        metadata.id, kind, label, metadata.createdAt, digest(key),
       );
       return { type: "accepted", requestId, key, metadata };
     },
     async login({ username, password }: Api["Login"]) {
       username = username.toLowerCase();
-      const account = lookup.get(username) as Account | undefined;
+      const account = credentials(username);
       const hash = await new Promise<Buffer>((resolve, reject) =>
         scrypt(password, account?.salt ?? randomBytes(16), 64, cost, (error, key) =>
           error ? reject(error) : resolve(key),
         ),
       );
       if (!db.isOpen || !account || !timingSafeEqual(hash, account.hash)) return;
-      const current = lookup.get(username) as Account | undefined;
+      const current = credentials(username);
       if (!current || !timingSafeEqual(hash, current.hash)) return;
       const token = randomUUID();
       const id = randomUUID();
-      activeIds.add(id);
-      sessions.set("Bearer " + token, { username, role: current.role, id });
+      const authorization = "Bearer " + token;
+      devices.set(id, authorization);
+      sessions.set(authorization, { username, role: current.role, id });
       return { token };
     },
     change(actor: Pick<Api["InterfaceSession"], "username">, request: Api["AccountRequest"]) {
@@ -154,7 +140,8 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
         case "changeRole":
           db.prepare("UPDATE accounts SET role=? WHERE username=?").run(request.role, username);
           break;
-        default:
+        case "changePassword":
+        case "resetPassword":
           db.prepare("UPDATE accounts SET salt=?, hash=? WHERE username=?").run(
             ...verifier(request.password),
             username,
@@ -162,12 +149,9 @@ export function access(db: DatabaseSync, clock: () => Date, initial?: Api["Login
       }
       for (const [key, session] of sessions) if (session.username === username) revoke(key);
     },
-    active: (id: string) => activeIds.has(id),
+    active: (id: string) => devices.has(id),
     logout: revoke,
-    disconnect(id: string) {
-      for (const [key, session] of sessions) if (session.id === id) return revoke(key);
-      return false;
-    },
+    disconnect: (id: string) => revoke(devices.get(id)),
     authenticated: (authorization: string) => sessions.get(authorization),
     issue(authorization: string) {
       const ticket = randomUUID();

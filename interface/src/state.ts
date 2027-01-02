@@ -1,11 +1,11 @@
 // Short plain-word status lines, shared by the list, the details and the map.
-import { report, type Asset, type Fix, type Task } from "./core";
-import { commandName, distance } from "./format";
+import { desk, report, type Asset, type Fix } from "./core";
+import { distance } from "./format";
 import { metres } from "./geo";
 import { routeFix } from "./legs";
 import { confirmedQueue } from "./work";
 
-export type Doing = { text: string; tone?: "bad" | "warn" };
+type Doing = { text: string; tone?: "bad" | "warn" };
 
 export function pauseOf(asset: Asset) {
   const reported = report(asset, "setting")?.value;
@@ -14,12 +14,12 @@ export function pauseOf(asset: Asset) {
   return { reported, wanted, pending };
 }
 
-export function doing(asset: Asset, tasks: Task[], fix?: Fix): Doing {
+export function doing(asset: Asset, fix?: Fix): Doing {
   if (asset.contact.status === "no") return { text: "No contact", tone: "bad" };
   const { reported, pending } = pauseOf(asset);
   if (pending) return { text: pending, tone: "warn" };
   if (reported) return { text: "Paused", tone: "warn" };
-  const running = tasks.find(t => t.id === asset.running?.taskId);
+  const running = asset.running && desk.task(asset.running.taskId);
   if (running) {
     const { action } = running;
     if (action.command === "move-to") {
@@ -42,4 +42,3 @@ export function battery(asset: Asset) {
   return percentage === undefined ? undefined : { text: Math.round(percentage) + "%", tone: percentage < 15 ? "bad" as const : percentage < 30 ? "warn" as const : undefined };
 }
 export const typeName = { rover: "Rover", quadcopter: "Quadcopter", "fixed-wing": "Fixed wing", sensor: "Sensor" } as const;
-export const taskName = (action: Task["action"]) => commandName[action.command];

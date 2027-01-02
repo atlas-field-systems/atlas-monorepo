@@ -10,6 +10,7 @@
     "@atlas-field-systems/client": "*",
     "@atlas-field-systems/core": "*",
     "@atlas-field-systems/gateway": "file:../../gateway",
-    "@atlas-field-systems/protocol": "file:../../protocol"
+    "@atlas-field-systems/protocol": "file:../../protocol",
+    "zod": "^4.6.7"
   }
 }

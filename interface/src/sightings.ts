@@ -30,10 +30,11 @@ export function landingOf({ measurement: { location }, region }: Sighting) {
   if (location.form !== "bearing" || location.elevation === undefined) return;
   const ring = region.outline.coordinates[0].map(corner => point(corner));
   // Until Core has read the terrain, and when the camera sees no ground, the outline is the flat wedge from the sensor.
-  if (ring[0].latitude === location.origin.latitude && ring[0].longitude === location.origin.longitude) return;
+  const first = ring[0]!;
+  if (first.latitude === location.origin.latitude && first.longitude === location.origin.longitude) return;
   const count = (ring.length - 1) >> 1, half = count >> 1;
   const far = ring.slice(0, count), near = ring.slice(count, 2 * count).reverse();
-  const middle = between(near[half], far[half], 0.5);
+  const middle = between(near[half]!, far[half]!, 0.5);
   return { far, near, middle, away: metres(location.origin, middle) };
 }
 /** The line a direction-only sighting points along, as far as Core says it reaches. */
@@ -41,7 +42,7 @@ export function aimOf(sighting: Sighting): [Point, Point] | undefined {
   const { measurement: { location }, region } = sighting;
   if (location.form !== "bearing" || landingOf(sighting)) return;
   const [ring] = region.outline.coordinates;
-  return [location.origin, point(ring[(ring.length - 1) >> 1])];
+  return [location.origin, point(ring[(ring.length - 1) >> 1]!)];
 }
 /** Where the symbol goes. Without a spot it sits on the line, on the ring or in the middle of the area. */
 export function anchorOf(sighting: Sighting): Point {

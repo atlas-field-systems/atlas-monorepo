@@ -1,21 +1,15 @@
 import { VectorTile } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";
-import type { Cache, MapFetch } from "../cache.js";
+import type { Cache } from "../cache.js";
 
 // The coverage layer includes GLO-30 beneath regional polygons. Fill each
 // survey separately so overlapping surveys remain covered and holes stay open.
-export async function glo30Mask(get: MapFetch, cached: Cache, z: number, x: number, y: number) {
-  const zoom = Math.min(z, 14),
-    scale = 2 ** (z - zoom);
-  const tx = Math.floor(x / scale),
-    ty = Math.floor(y / scale);
-  const path = "coverage/" + zoom + "/" + tx + "/" + ty + ".mvt";
-  const bytes = await cached(path, async () => {
-    const response = await get("https://single-archive-tiles.mapterhorn.com/" + path);
-    if (!response.ok) throw Error("Coverage unavailable");
-    return Buffer.from(await response.arrayBuffer());
-  });
-  const layer = new VectorTile(new PbfReader(bytes)).layers.coverage;
+export async function glo30Mask({ download }: Cache, z: number, x: number, y: number) {
+  const zoom = Math.min(z, 14), scale = 2 ** (z - zoom);
+  const path = `coverage/${zoom}/${Math.floor(x / scale)}/${Math.floor(y / scale)}.mvt`;
+  const bytes = await download(path, "https://single-archive-tiles.mapterhorn.com/" + path, "Coverage unavailable");
+  const layers: Partial<VectorTile["layers"]> = new VectorTile(new PbfReader(bytes)).layers;
+  const layer = layers.coverage;
   const mask = new Uint8Array(512 * 512);
   if (!layer) return mask;
   // Mark the global layer first, then erase each survey footprint.
@@ -30,18 +24,15 @@ export async function glo30Mask(get: MapFetch, cached: Cache, z: number, x: numb
         const hits: number[] = [];
         for (const ring of rings) {
           for (let j = 1; j < ring.length; j++) {
-            const a = ring[j - 1],
-              b = ring[j];
+            const a = ring[j - 1]!, b = ring[j]!;
             if (a.y > line === b.y > line) continue;
             const cross = a.x + ((line - a.y) * (b.x - a.x)) / (b.y - a.y);
-            hits.push(
-              Math.max(0, Math.min(512, Math.ceil(cross * unit - 512 * (x % scale) - 0.5))),
-            );
+            hits.push(Math.max(0, Math.min(512, Math.ceil(cross * unit - 512 * (x % scale) - 0.5))));
           }
         }
         hits.sort((a, b) => a - b);
         for (let j = 0; j < hits.length; j += 2)
-          mask.fill(global ? 1 : 0, row * 512 + hits[j], row * 512 + hits[j + 1]);
+          mask.fill(global ? 1 : 0, row * 512 + hits[j]!, row * 512 + hits[j + 1]!);
       }
     }
   return mask;

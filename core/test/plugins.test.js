@@ -1,30 +1,19 @@
 import exampleJob from "../../protocol/examples/plugin-job.json" with { type: "json" };
 import declaration from "../../protocol/examples/plugin.json" with { type: "json" };
-import { on, once } from "node:events";
+import { once } from "node:events";
 import observations from "../../protocol/examples/observations.json" with { type: "json" };
 import { capture } from "./capture.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { connect, login, AuthenticationError, ValidationError } from "@atlas-field-systems/client";
-import { fixture } from "./fixture.js";
+import { login, AuthenticationError, ValidationError } from "@atlas-field-systems/client";
+import { fixture, openClient, openWire, readEntries, accept, ask as request } from "./fixture.js";
 
-const request = (client, type, fields = {}) => client.request({ type, requestId: type, ...fields });
-async function accept(client, type, fields) {
-  const reply = await request(client, type, fields);
-  assert.equal(reply.type, "accepted", reply.reason);
-  return reply;
-}
 async function setup(t, mode) {
   const f = fixture(t);
   const initialAdmin = { username: "manager", password: "private" };
   let core = await f.start(true, { mode, initialAdmin });
-  async function attach(identity) {
-    const c = await connect(core.url, identity);
-    t.after(c.close);
-    return c;
-  }
+  const attach = (identity) => openClient(t, core.url, identity);
   async function desk() {
     return attach({
       kind: "interface",
@@ -47,11 +36,7 @@ async function setup(t, mode) {
       },
     };
   }
-  const entries = (folder = f.data) =>
-    readFileSync(join(folder, admin.run + ".jsonl"), "utf8")
-      .trim()
-      .split("\n")
-      .map(JSON.parse);
+  const entries = (folder = f.data) => readEntries(folder, admin.run);
   return {
     admin,
     desk,
@@ -686,24 +671,12 @@ for (const mode of ["open", "normal"])
 
 test("Core refuses malformed Job messages on the wire and keeps the assignment usable", async (t) => {
   const { url } = await fixture(t).start();
-  const admin = await connect(url, { kind: "interface", name: "Desk", deviceId: "desk" });
-  t.after(admin.close);
-  const wire = new WebSocket(url.replace("https", "wss"));
-  t.after(() => wire.close());
-  await once(wire, "open");
-  const messages = on(wire, "message");
-  const next = async () => JSON.parse((await messages.next()).value[0].data);
-  wire.send(
-    JSON.stringify({
-      type: "connect",
-      version: 1,
-      kind: "plugin",
-      name: "Worker",
-      installationId: "local",
-      pluginJobTypes,
-    }),
-  );
-  assert.equal((await next()).session.id, "P1");
+  const admin = await openClient(t, url, { kind: "interface", name: "Desk", deviceId: "desk" });
+  const { exchange, next } = await openWire(t, url);
+  const snapshot = await exchange({
+    type: "connect", version: 1, kind: "plugin", name: "Worker", installationId: "local", pluginJobTypes,
+  });
+  assert.equal(snapshot.session.id, "P1");
   await accept(admin, "startJob", monitor);
   assert.equal((await next()).records.jobs[0].execution.state, "pending");
   for (const input of [
@@ -714,15 +687,14 @@ test("Core refuses malformed Job messages on the wire and keeps the assignment u
     { type: "reportJob", ...report("J1", "running"), cancelRequested: true },
     { type: "reportJob", ...report("J1", "queued") },
   ]) {
-    wire.send(JSON.stringify({ ...input, requestId: "bad" }));
-    const reply = await next();
+    const reply = await exchange({ ...input, requestId: "bad" });
     assert.equal(reply.requestId, "bad");
     assert.equal(reply.type, "refused");
   }
   await accept(admin, "cancelJob", { jobId: "J1" });
   assert.equal((await next()).records.jobs[0].execution.cancelRequested, true);
-  wire.send(JSON.stringify({ type: "reportJob", requestId: "ok", ...report("J1", "cancelled") }));
-  assert.equal((await next()).records.jobs[0].execution.state, "cancelled");
+  const update = await exchange({ type: "reportJob", requestId: "ok", ...report("J1", "cancelled") });
+  assert.equal(update.records.jobs[0].execution.state, "cancelled");
   assert.equal((await next()).type, "accepted");
 });
 
@@ -918,8 +890,7 @@ test("Core checks HTTPS credentials and refuses an invalid set without partial r
     initialAdmin: { username: "manager", password: "private" },
   });
   const token = await login(url, "manager", "private");
-  const admin = await connect(url, { kind: "interface", name: "Desk", token });
-  t.after(admin.close);
+  const admin = await openClient(t, url, { kind: "interface", name: "Desk", token });
   const { key } = await accept(admin, "createKey", { kind: "plugin", label: "worker" });
   const wire = new WebSocket(url.replace("https", "wss"));
   t.after(() => wire.close());
