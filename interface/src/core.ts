@@ -7,7 +7,6 @@ import { subscribeWithSelector } from "zustand/middleware";
 import { between, metres, type Point } from "./geo";
 import { join } from "./join";
 import { idOf, landingOf } from "./sightings";
-import { useUi } from "./ui";
 
 export type Asset = Api["AssetRecord"];
 export type Task = Api["TaskRecord"];
@@ -164,8 +163,8 @@ export function history<T>(when: (value: T) => number, recalculate?: (list: T[],
 
 const trails = history<Fix>(fix => fix.time, speeds);
 export const useTrails = trails.useRows;
+export const retryTrail = trails.retry;
 export function openTrail(id: string) {
-  if (useUi.getState().selected?.id !== id) trails.retry(id);
   trails.open(id, add => ({
     duringRead: "live",
     read: async () => (await desk.trail(id)).points.map(p => sample(p.measurement)),
@@ -174,9 +173,6 @@ export function openTrail(id: string) {
     }),
   }));
 }
-useUi.subscribe(ui => ui.selected, item => {
-  if (item?.type === "asset") trails.retry(item.id);
-});
 
 export function assetOf(event: Event): string | undefined {
   if ("assetId" in event && typeof event.assetId === "string") return event.assetId;
@@ -241,12 +237,12 @@ function track(assets: readonly Asset[], before: readonly Asset[] = []) {
 }
 track(usePicture.getState().assets);
 
+export const beforeNewRun = new Set<() => void>();
 function sync() {
   const old = usePicture.getState();
   const next = read(old);
   if (next.run !== old.run) {
-    useUi.getState().select(); // What was selected, and the times picked, belong to the last Run.
-    useUi.setState(({ notices }) => ({ seen: {}, left: undefined, missed: undefined, notices: notices.filter(n => !n.missed) }));
+    for (const reset of beforeNewRun) reset();
     gaps = [];
     useActivity.setState(useActivity.getInitialState(), true);
     useMotion.setState({}, true);

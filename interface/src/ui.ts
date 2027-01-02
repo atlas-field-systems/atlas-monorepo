@@ -1,10 +1,11 @@
-// What this browser is showing. Nothing here reaches Core.
+// What this browser is showing.
 import { keys } from "./keys";
 import * as z from "zod/mini";
 import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
 import { shallow } from "zustand/shallow";
 import type { Api } from "@atlas-field-systems/api";
+import { beforeNewRun, retryTrail } from "./core";
 import type { Look, Tool } from "./drawings";
 import type { Point } from "./geo";
 import { restructure } from "./moves";
@@ -165,3 +166,10 @@ useUi.subscribe(
   view => localStorage.setItem("atlas-view", JSON.stringify(view)),
   { equalityFn: shallow },
 );
+useUi.subscribe(ui => ui.selected, item => {
+  if (item?.type === "asset") retryTrail(item.id);
+});
+beforeNewRun.add(() => {
+  useUi.getState().select();
+  useUi.setState(({ notices }) => ({ seen: {}, left: undefined, missed: undefined, notices: notices.filter(n => !n.missed) }));
+});

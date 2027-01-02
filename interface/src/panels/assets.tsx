@@ -1,7 +1,7 @@
-import { openTrail, report, useCurrentFix, useNow, usePicture, type Asset } from "../core";
+import { openTrail, report, retryTrail, useCurrentFix, useNow, usePicture, type Asset } from "../core";
 import { meters, reportAge, speed } from "../format";
 import { assetSymbol } from "../map/symbols";
-import type { Selected } from "../ui";
+import { useUi, type Selected } from "../ui";
 import { battery, contactName, doing, typeName } from "../state";
 import { Mark, PanelHead, Tab, useSearch } from "./list";
 
@@ -27,7 +27,11 @@ export function AssetTab({ asset, search }: { asset: Asset; search?: ReturnType<
   const kind = typeName[asset.description.type];
   if (search && !search.matches(asset.name, asset.id, kind, state.text)) return null;
   if (altitude !== undefined) info.push({ text: meters(altitude), part: "Altitude" });
-  return <Tab {...summary} info={info} kind={kind + " " + asset.id} onNear={() => openTrail(asset.id)} />;
+  function near() {
+    if (useUi.getState().selected?.id !== asset.id) retryTrail(asset.id);
+    openTrail(asset.id);
+  }
+  return <Tab {...summary} info={info} kind={kind + " " + asset.id} onNear={near} />;
 }
 
 export function Assets() {
