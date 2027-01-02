@@ -85,9 +85,9 @@ On a new commit, collect outstanding failed plans from the PR's earlier revision
 
 If either job finds a failure, publish one `overnight-failures` artifact for that run. Include a short summary per failure, its impact, the tested revision, evidence and the local replay command. A clean run publishes no handoff.
 
-When implementing the workflow, add a read-only lookup to the [Atlas agent instructions](../../AGENTS.md). On the first interaction after a completed overnight run, check that run for the artifact. Use the latest completed run, so an older failure cannot trigger an alert after a clean night. An explicit request checks again.
+The Atlas project's **Atlas overnight simulator** task in T3 Code starts a new thread daily at **8 a.m. Eastern**. It checks that morning's workflow on `main` and settles the thread only on confirmed success. If it cannot verify the result, it pins a warning.
 
-If the artifact exists, lead with the failure, its impact and a link to the run. Remember the last announced run ID locally across worktrees to avoid repeating the alert. Otherwise stay silent.
+On failure, the task names the failed check in the thread title and pins the thread. It links the run, explains the impact and includes the evidence and replay command from the [report](../README.md#automation) when available. The task stops there. Ordinary Atlas requests do no automatic lookup.
 
 ## Migration and proof
 
@@ -96,4 +96,4 @@ If the artifact exists, lead with the failure, its impact and a link to the run.
 3. Move the lab onto the shared launcher. Preserve sign-in, restarts, browser controls, scripted late reports and [wire and history comparisons](../../test/integration/parity.js). Map every [existing assertion](../../test/integration/README.md) on the target branch to its replacement. Run both suites together before removing the old lab and fake Assets.
 4. Keep the [five existing CI check names](../../.github/workflows/checks.yml) during migration. Enable network namespaces for the new jobs. Coordinate required checks before retiring any name. Keep component tests independent.
 5. Fail a randomized case, retry successfully and verify the same revision stays blocked. Push a new revision and confirm CI replays the failed plan alongside fresh cases before clearing it.
-6. Exercise a failed night and then a clean night. Verify the agent announces the failure once, can retrieve its evidence on request and says nothing after the clean night.
+6. Exercise a failed night and then a clean night. Verify the task pins the failure, the evidence is available on request and the clean night's thread settles quietly.
