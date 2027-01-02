@@ -11,6 +11,7 @@ const details = {
 };
 
 export function Details({ item: { type, id }, view }: { item: Selected; view: MapView }) {
+  if (type === "file") return null; // It has the rest of its screen.
   if (type === "source") return <SourceDetails id={id} />;
   const Panel = details[type];
   return <Panel id={id} view={view} />;

@@ -11,7 +11,7 @@ import { layerNames, menuOn, panelNames, screenName, useUi } from "./ui";
 type Entry = { text: string; note?: string; image?: string; /** More words that find it. */ also?: string; run(): void };
 
 export function Palette({ view }: { view: MapView }) {
-  const assets = usePicture(p => p.assets);
+  const { assets, files } = usePicture();
   const motion = useMotion();
   const trails = useTrails();
   const layers = useUi(u => u.layers);
@@ -35,6 +35,7 @@ export function Palette({ view }: { view: MapView }) {
     },
   })));
   if (selected && (screen === "map" || screen === "system")) entries.push({ text: "Full screen", note: selected.name, run: () => go("asset", { type: "asset", id: selected.id }) });
+  entries.push(...files.map(({ id, name }): Entry => ({ text: name, note: "File " + id, run: () => select({ type: "file", id }) })));
   for (const to of keys(screenName))
     if (to !== screen) entries.push({ text: "Go to " + screenName[to], run: () => go(to) });
   entries.push({ text: "Show all Assets", run: () => view.showAll() });
@@ -62,7 +63,7 @@ export function Palette({ view }: { view: MapView }) {
         }} />
       <ul>
         {results.map((entry, i) => (
-          <li key={entry.text}>
+          <li key={entry.text + entry.note}>
             <button data-active={i === index} onMouseMove={() => setIndex(i)} onClick={() => pick(entry)}>
               {entry.image ? <img src={entry.image} alt="" /> : <i />}<b>{entry.text}</b><span>{entry.note}</span>
             </button>

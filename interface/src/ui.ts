@@ -16,13 +16,13 @@ export const panelNames = {
 };
 export type Outline = Api["AreaOutline"];
 export type Panel = keyof typeof panelNames;
-/** The map screen has a menu for each panel. The System screen has one of its own. */
-export const menuNames = { ...panelNames, system: "System" };
-export type Screen = "home" | "map" | "system" | "asset";
-export const screenName = { home: "Home", map: "Map", system: "System" };
+/** The map screen has a menu for each panel. The System and Files screens have one of their own. */
+export const menuNames = { ...panelNames, system: "System", files: "Files" };
+export type Screen = "home" | "map" | "system" | "files" | "asset";
+export const screenName = { home: "Home", map: "Map", system: "System", files: "Files" };
 const menuOf = {
   asset: "assets", sighting: "observations", track: "tracks", feature: "features", drawing: "features",
-  gateway: "system", device: "system", plugin: "system", source: "system",
+  gateway: "system", device: "system", plugin: "system", source: "system", file: "files",
 } as const;
 export type Selected =
   | { type: "source"; id: keyof Api["MapInfo"] }
@@ -33,12 +33,16 @@ type Destination =
   | [screen: Exclude<Screen, "asset">, item?: Selected, then?: () => void];
 /** The menu in the sidebar. Something opened from the map while no menu is open uses the menu that lists it. */
 export const menuOn = ({ screen, panel, open, selected }: Pick<Ui, "screen" | "panel" | "open" | "selected">): keyof typeof menuNames | undefined =>
-  screen === "system" ? "system" : screen !== "map" ? undefined : panel ?? (open && selected ? menuOf[selected.type] : undefined);
+  screen === "system" || screen === "files" ? screen : screen !== "map" ? undefined : panel ?? (open && selected ? menuOf[selected.type] : undefined);
 /** Where something opens when the current screen cannot show it. */
 function destination(item: Selected): Destination {
-  return item.type === "asset" ? ["asset", item] : [menuOf[item.type] === "system" ? "system" : "map", item];
+  if (item.type === "asset") return ["asset", item];
+  const menu = menuOf[item.type];
+  return [menu === "system" || menu === "files" ? menu : "map", item];
 }
-const shows = (screen: Screen, item: Selected) => item.type === "asset" ? screen !== "home" : destination(item)[0] === screen;
+const shows = (screen: Screen, item: Selected) => item.type === "asset" ? screen !== "home" && screen !== "files" : destination(item)[0] === screen;
+/** Whether the current screen hides the whole map. */
+export const mapless = ({ screen, boxing }: Pick<Ui, "screen" | "boxing">) => screen === "files" || screen === "system" && !boxing;
 type Summary = { text: string; detail?: string };
 type Missed = { from: number; to: number; events: Api["ActivityEvent"][]; failures?: Summary[] };
 export type Notice = Summary & { tone?: "bad" | "warn" } & (
@@ -100,7 +104,7 @@ const panel = z.enum(keys(panelNames)).safeParse(saved.panel);
 const same = (a?: Selected, b?: Selected) => a?.id === b?.id && a?.type === b?.type;
 const picked = (old: Selected | undefined, selected: Selected | undefined, open: boolean): Partial<Ui> => ({
   selected, menu: undefined, tool: undefined,
-  open: !!selected && open,
+  open: !!selected && open && selected.type !== "file", // A file opens beside its list.
   ...(!same(old, selected) && { at: undefined, draft: undefined, picking: undefined, landing: undefined, order: undefined, changing: undefined, follow: undefined }),
 });
 /** What changes when a screen opens. It keeps an open Asset, and the map screen comes back the way it was left. */
@@ -117,7 +121,7 @@ function entering(screen: Screen, { screen: old, selected, open, left }: Ui, ite
 /** The address names the screen, so a reload, a bookmark and the back button all work. */
 function addressed(): Destination {
   const [name, id] = location.hash.slice(1).split("/");
-  return name === "asset" && id ? ["asset", { type: "asset", id }] : [name === "map" || name === "system" ? name : "home"];
+  return name === "asset" && id ? ["asset", { type: "asset", id }] : [name === "map" || name === "system" || name === "files" ? name : "home"];
 }
 export const useUi = create<Ui>()(subscribeWithSelector((set, get) => ({
   screen: "home",

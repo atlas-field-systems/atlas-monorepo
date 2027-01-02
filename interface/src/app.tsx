@@ -18,18 +18,19 @@ import { Activity } from "./panels/activity";
 import { Assets } from "./panels/assets";
 import { Details } from "./panels/details";
 import { Features } from "./panels/features";
+import { Files, FileView } from "./panels/files";
 import { Layers } from "./panels/layers";
 import { Observations, Tracks } from "./panels/observations";
 import { System } from "./panels/system";
 import { SendTask } from "./send";
 import { Timeline } from "./timeline";
-import { menuNames, menuOn, panelNames, screenName, useUi, usualWidth, type Panel } from "./ui";
+import { mapless, menuNames, menuOn, panelNames, screenName, useUi, usualWidth, type Panel } from "./ui";
 
 const icons: Record<Panel, typeof List> = {
   assets: List, observations: Eye, tracks: Radar, features: MapPin, activity: Pulse, layers: Stack,
 };
 const menus: Record<keyof typeof menuNames, (props: { view: MapView }) => ReactNode> = {
-  assets: Assets, observations: Observations, tracks: Tracks, features: Features, activity: Activity, layers: Layers, system: System,
+  assets: Assets, observations: Observations, tracks: Tracks, features: Features, activity: Activity, layers: Layers, system: System, files: Files,
 };
 
 /** The sidebar's right edge. Drag it, or double-click it to go back to the usual width. */
@@ -128,7 +129,7 @@ export function App() {
   const asset = useAsset(selected?.type === "asset" ? selected.id : undefined);
   const target = useAsset(picking);
   useEffect(() => { void openMap(container.current!).then(setView); }, []);
-  const covered = screen === "system" && !ui.boxing;
+  const covered = mapless(ui);
   useLayoutEffect(() => view?.enter(screen, covered), [view, covered, screen]);
   const failed = ui.notices.reduce((sum, { missed }) => sum + (missed?.failures?.length ?? 0), 0);
   useEffect(() => {
@@ -145,7 +146,7 @@ export function App() {
       if (event.key !== "Escape" || ui.palette) return;
       const top = (["boxing", "menu", "tool", "changing", "picking", "draft", "at"] as const).find(key => ui[key] !== undefined);
       if (top) return useUi.setState({ [top]: undefined });
-      if (ui.screen === "map" || ui.screen === "system") {
+      if (ui.screen === "map" || ui.screen === "system" || ui.screen === "files") {
         if (ui.open) useUi.setState({ open: false });
         else ui.select();
       }
@@ -187,9 +188,10 @@ export function App() {
         {view && <>
           {screen === "home" && <Home />}
           {screen === "asset" && <AssetScreen view={view} />}
-          {(screen === "map" || screen === "system") && <Sidebar key={screen} view={view} />}
+          {(screen === "map" || screen === "system" || screen === "files") && <Sidebar key={screen} view={view} />}
           {timed && <Timeline key={asset.id} asset={asset} />}
           {screen === "system" && <Diagram shown={!ui.boxing} />}
+          {screen === "files" && <FileView />}
           {menu && <MapMenu view={view} />}
           {palette && <Palette view={view} />}
         </>}

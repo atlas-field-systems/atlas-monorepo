@@ -10,7 +10,7 @@ import { useZone } from "../format";
 import { point as pointOf, type Point } from "../geo";
 import { landingOf, spotOf } from "../sightings";
 import { easing, glide, still, takes } from "../moves";
-import { useUi, type Outline as Box, type Screen } from "../ui";
+import { mapless, useUi, type Outline as Box, type Screen } from "../ui";
 import { finish, pointAt } from "../drawings";
 import { basemap, nameLayers, roadLayers } from "./basemap";
 import { cameraOf, covered } from "./camera";
@@ -219,10 +219,10 @@ export async function openMap(container: HTMLElement) {
     if (leaving && !still()) reshape(leaving, windowOf(useUi.getState()));
     leaving = undefined;
   }
-  /** The part of the map that shows, by how far it is from each side. On the System screen it is closed against the sidebar. */
+  /** The part of the map that shows, by how far it is from each side. Where a screen hides the map it is closed against the sidebar. */
   function windowOf(ui: ReturnType<typeof useUi.getState>) {
     const sides = covered(ui);
-    return ui.screen === "system" && !ui.boxing ? { left: sides.left, right: container.clientWidth - sides.left } : sides;
+    return mapless(ui) ? { left: sides.left, right: container.clientWidth - sides.left } : sides;
   }
   type Window = { left: number; right: number; bottom?: number };
   let leaving: Window | undefined; // As it was on the screen before.

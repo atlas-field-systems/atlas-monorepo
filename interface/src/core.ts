@@ -13,6 +13,7 @@ export type Task = Api["TaskRecord"];
 export type Gateway = Api["GatewayRecord"];
 export type Sighting = Api["Sighting"];
 export type Feature = Extract<Api["FeatureRecord"], { attribution: unknown; geometry: unknown }>;
+export type StoredFile = Extract<Api["ObjectRecord"], { attribution: unknown; name: unknown }>;
 export type Event = Api["ActivityEvent"];
 
 export const desk = await join();
@@ -22,11 +23,12 @@ if (session.kind !== "interface") throw new Error("Core opened a session for a "
 export const me = session;
 
 type Picture = Pick<typeof desk.current, "assets" | "tasks" | "gateways" | "plugins" | "pluginControls" | "area"> & {
-  run: string; sightings: Sighting[]; features: Feature[]; work: ReadonlyMap<string, readonly Task[]>;
+  run: string; sightings: Sighting[]; features: Feature[]; files: StoredFile[]; work: ReadonlyMap<string, readonly Task[]>;
 } & ({ status: "live"; staleSince?: never } | { status: Exclude<Status, "live">; staleSince: number });
 const byNumber = new Intl.Collator("en", { numeric: true });
 let observed: readonly Sighting[] | undefined;
 let shapes: readonly Api["FeatureRecord"][] | undefined;
+let stored: readonly Api["ObjectRecord"][] | undefined;
 const waits = new WeakMap<Sighting, "waiting" | "over">();
 /** Core sends the whole wedge a camera looks along first and the ground it lands on a moment later. The last landing stays up until then. */
 function steady(next: Sighting, shown?: Sighting) {
@@ -38,7 +40,7 @@ function steady(next: Sighting, shown?: Sighting) {
   return shown;
 }
 function read(previous?: Picture): Picture {
-  const { assets, tasks, gateways, plugins, pluginControls, observations, features, area } = desk.current;
+  const { assets, tasks, gateways, plugins, pluginControls, observations, features, objects, area } = desk.current;
   let sightings = previous?.sightings ?? [];
   if (observations !== observed) {
     observed = observations;
@@ -49,9 +51,11 @@ function read(previous?: Picture): Picture {
   const active = previous && features === shapes ? previous.features
     : features.filter((f): f is Feature => "geometry" in f && "attribution" in f);
   shapes = features;
+  const files = previous && objects === stored ? previous.files : objects.filter((o): o is StoredFile => "name" in o && "attribution" in o);
+  stored = objects;
   const status = desk.status();
   return {
-    run: desk.run, area, assets, tasks, gateways, plugins, pluginControls, sightings, features: active,
+    run: desk.run, area, assets, tasks, gateways, plugins, pluginControls, sightings, features: active, files,
     work: tasks === previous?.tasks ? previous.work : Map.groupBy(tasks, t => t.assetId),
     ...(status === "live" ? { status } : { status, staleSince: previous?.staleSince ?? Date.now() }),
   };

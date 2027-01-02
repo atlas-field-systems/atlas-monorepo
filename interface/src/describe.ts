@@ -52,9 +52,10 @@ export function describe(event: Event, name: (id?: string) => string, task: (id:
     case "pluginControl": return { text: `${name(event.pluginId)} ${event.mayCommandAssets ? "may" : "may not"} command Assets, set by ${event.actor.name}` };
     case "areaSelected": return { text: "Offline area chosen by " + event.actor.name };
     case "providersSelected": return { text: "Map sources chosen by " + event.actor.name };
-    case "fileUploaded": return { text: event.object.name + " uploaded" };
+    case "fileUploaded": return { text: assetOf(event) ? who("uploaded " + event.object.name) : `${event.object.name} uploaded by ${event.actor.name}` };
+    case "fileNoteReplaced": return { text: `Note on ${event.object.name} changed by ${event.actor.name}` };
+    case "fileDeleted": return { text: `${name(event.object.id)} deleted by ${event.actor.name}` };
     case "availability": case "backlog": case "queue": case "handedOff":
-    case "fileNoteReplaced": case "fileDeleted":
     case "jobStarted": case "jobCancelRequested": case "jobReported": case "jobResultsReplaced":
       return undefined;
     default: event satisfies never;

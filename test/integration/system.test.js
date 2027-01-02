@@ -1,5 +1,5 @@
 import { scenario } from "../../simulator/evidence.js";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { connect } from "@atlas-field-systems/client";
 import { lab, expect, same } from "../../simulator/lab.js";
 import { browsers, button, clickButton, map, order, panel, reading, visible } from "./parity.js";
@@ -59,6 +59,9 @@ test("Each role can use only what Core lets it do, and signs out for the next pe
     await map(page, "Scout");
     same(role + " commands", await enabled(["Move", "Return home", "Pause"]), [works, works, works]);
     await page.locator(".logo").click();
+    await page.getByRole("link", { name: "Files", exact: true }).click();
+    same(role + " upload", await enabled(["Upload"]), [works]);
+    await page.locator(".logo").click();
     await page.locator(".home-system h2").click();
     await reading(page, "User", role);
     same(role + " System controls", await enabled(["End Run", "Choose area", "Sign out"]), [false, false, true]);
@@ -70,6 +73,40 @@ test("Each role can use only what Core lets it do, and signs out for the next pe
   }
   await page.reload();
   await page.getByLabel("Username").waitFor();
+});
+
+test("A shared file opens on every screen until someone deletes it", async t => {
+  const field = await lab(t);
+  const [first, second] = [await field.open(), await field.open(1)];
+  const log = ["time,note", '22:10:02,"Gate, north"', '22:10:07,"Said ""clear"""', ...Array.from({ length: 1000 }, (_, i) => i + ",ok")].join("\n") + "\n";
+  for (const { page } of [first, second]) await page.getByRole("link", { name: "Files", exact: true }).click();
+  await first.page.locator("input[type=file]").setInputFiles({ name: "patrol.csv", mimeType: "text/csv", buffer: Buffer.from(log) });
+  const open = page => page.locator(".file-view");
+  await visible(open(first.page), "patrol.csv");
+  same("name as sent", await first.page.locator(".tab b").innerText(), "patrol.csv");
+
+  const { page } = second;
+  await page.locator(".tab").filter({ hasText: "patrol.csv" }).click();
+  await expect("cells", () => open(page).locator("tbody tr").nth(0).locator("td").allTextContents(), ["22:10:02", "Gate, north"]);
+  same("quotes", await open(page).locator("tbody tr").nth(1).locator("td").allTextContents(), ["22:10:07", 'Said "clear"']);
+  same("rows drawn", await open(page).locator("tbody tr").count(), 1000);
+  await visible(open(page), "First 1,000 lines. Download it for the rest.");
+  const [download] = await Promise.all([page.waitForEvent("download"), clickButton(button(open(page), "Download"))]);
+  same("download", [download.suggestedFilename(), readFileSync(await download.path(), "utf8")], ["patrol.csv", log]);
+
+  await clickButton(button(open(page), "Add note"));
+  await page.getByLabel("Note").fill("North gate");
+  await page.keyboard.press("Enter");
+  await visible(open(first.page), "North gate");
+  await clickButton(button(open(first.page), "Delete"));
+  await clickButton(button(first.page.getByRole("alertdialog"), "Delete"));
+  await visible(open(page), "No files yet");
+  const [{ id }] = field.desk.picture().objects;
+  await expect("Core refuses the deleted file", () => field.desk.download(id).then(() => "sent", () => "refused"), "refused");
+  await page.goto(page.url().replace("#files", "#map"));
+  await panel(page, "Activity");
+  for (const line of ["patrol.csv uploaded by", "Note on patrol.csv changed by", "patrol.csv deleted by"])
+    await page.locator(".event-row").filter({ hasText: line }).waitFor();
 });
 
 test("Cancelling an offline area clears the box. Only the next drag reaches Core", async t => {

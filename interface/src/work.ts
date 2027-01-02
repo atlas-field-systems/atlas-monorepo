@@ -62,19 +62,20 @@ export function silences(events: Event[]) {
   return gaps;
 }
 
-export async function submit(request: Unsent): Promise<Reply | undefined> {
+/** Core's reply. Without one Core may still have done it, so this says what to check. */
+export async function answered<T>(reply: Promise<T>, check: string): Promise<T | undefined> {
   try {
-    return await desk.send(request);
+    return await reply;
   } catch (error) {
     if (!(error instanceof TransportError) || error.outcome !== "unknown") throw error;
-    const id = "assetId" in request ? request.assetId : request.type === "cancel" ? desk.task(request.taskId)?.assetId : undefined;
-    const asset = id && desk.asset(id);
-    useUi.getState().tell({
-      tone: "warn", text: "Core did not answer",
-      detail: request.type === "createFeature" ? `${request.feature.label} may already be shared. Check the list before sharing again.`
-        : asset ? `Check ${asset.name}’s work before sending again.` : "Check the result before trying again.",
-    });
+    useUi.getState().tell({ tone: "warn", text: "Core did not answer", detail: check });
   }
+}
+export function submit(request: Unsent): Promise<Reply | undefined> {
+  const id = "assetId" in request ? request.assetId : request.type === "cancel" ? desk.task(request.taskId)?.assetId : undefined;
+  const asset = id && desk.asset(id);
+  return answered(desk.send(request), request.type === "createFeature" ? `${request.feature.label} may already be shared. Check the list before sharing again.`
+    : asset ? `Check ${asset.name}’s work before sending again.` : "Check the result before trying again.");
 }
 /** Sends one request and shows a refusal right away. */
 export async function ask(request: Unsent): Promise<Extract<Reply, { type: "accepted" }> | undefined> {

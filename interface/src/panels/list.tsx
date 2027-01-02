@@ -53,7 +53,7 @@ export function Tab({ item, mark, kind, fresh, name, info, end, onNear }: {
   return (
     <button className="tab" {...partOf(item, "box")} aria-pressed={selected} onPointerEnter={onNear} onClick={() => useUi.getState().select(item)}>
       <span className="tab-top">{mark}<span {...partOf(item, "kind")}>{kind}</span><span className="end" {...partOf(item, "age")}>{fresh}</span></span>
-      <b className="cap" {...partOf(item, "name")}>{name}</b>
+      <b className={item.type === "file" ? undefined : "cap"} {...partOf(item, "name")}>{name}</b>
       <span className="tab-info">
         {info.map(part => part && part.text && <span key={part.text} data-tone={part.tone} {...partOf(item, part.part)}>{part.text}</span>)}
         {end?.text && <span className="end" data-tone={end.tone} {...partOf(item, end.part)}>{end.text}</span>}
@@ -77,7 +77,7 @@ export function Head({ item, mark, name, state, kind, tools }: { item: Selected;
   return (
     <>
       <header className="panel-head">
-        <button className="back" onClick={() => useUi.setState({ open: false, ...(menu !== "system" && { panel: menu }) })}><ChevronLeft />{menu && menuNames[menu]}</button>
+        <button className="back" onClick={() => useUi.setState({ open: false, ...(menu !== "system" && menu !== "files" && { panel: menu }) })}><ChevronLeft />{menu && menuNames[menu]}</button>
         {tools}
       </header>
       <div className="detail-head">
