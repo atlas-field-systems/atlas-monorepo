@@ -1,3 +1,4 @@
+import { log, reasonOf } from "../src/io.js";
 import { parseArgs } from "node:util";
 import { join } from "@atlas-field-systems/gateway/ip/asset";
 import { createRover, declaration, type RoverStart } from "@atlas-field-systems/simulation/asset";
@@ -15,15 +16,11 @@ const scout: RoverStart = {
   ],
 };
 
-function log(event: string, fields: object) {
-  console.log(JSON.stringify({ event, at: new Date().toISOString(), ...fields }));
-}
-
 const link = await join(values.file, declaration(scout), assignment => {
   driver.reassign(assignment);
   log("assigned", assignment);
-}).catch(error => {
-  log("refused", { reason: error.message });
+}).catch((error: unknown) => {
+  log("refused", { reason: reasonOf(error) });
   process.exit(1);
 });
 log("assigned", link.assignment);

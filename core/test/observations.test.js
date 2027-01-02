@@ -1,12 +1,10 @@
-import { on, once } from "node:events";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { capture } from "./capture.js";
-import { isEntry } from "@atlas-field-systems/api";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { connect, login, resume, ValidationError } from "@atlas-field-systems/client";
-import { fixture } from "./fixture.js";
+import { login, resume, ValidationError } from "@atlas-field-systems/client";
+import { fixture, openClient, openWire, readEntries } from "./fixture.js";
 import examples from "../../protocol/examples/observations.json" with { type: "json" };
 import locations from "../../protocol/examples/locations.json" with { type: "json" };
 
@@ -33,11 +31,7 @@ const recover = { type: "resumeAsset", requestId: "resume", assetId: "A1" };
 async function setup(t, heightAt) {
   const f = fixture(t);
   const { url } = await f.start(true, { heightAt });
-  async function open(identity, address = url) {
-    const c = await connect(address, identity);
-    t.after(c.close);
-    return c;
-  }
+  const open = (identity, address = url) => openClient(t, address, identity);
   const north = await open({ kind: "gateway", name: "North" });
   const desk = await open({ kind: "interface", name: "Desk", deviceId: "west" });
   const register = { type: "register", requestId: "reg", asset };
@@ -304,8 +298,7 @@ test("Authenticated observation updates, HTTPS history and replay agree with att
     label: "Private label",
   });
   const identity = { kind: "gateway", name: "North", key };
-  const north = await connect(url, identity);
-  t.after(north.close);
+  const north = await openClient(t, url, identity);
   const gatewayFrames = frames.at(-1);
   const register = { type: "register", asset, requestId: "reg" };
   await north.request(register);
@@ -358,11 +351,7 @@ test("Authenticated observation updates, HTTPS history and replay agree with att
     JSON.stringify([history, gatewayFrames.map((f) => f.fromCore)]),
     /Private|owner|watcher|admin|actor|activityCount/,
   );
-  const log = readFileSync(join(f.data, north.run + ".jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map(JSON.parse);
-  assert.ok(log.every(isEntry));
+  const log = readEntries(f.data, north.run);
   assert.deepEqual(
     log.filter((e) => e.type === "observed"),
     live.map((s) => ({ type: "observed", source: "A1", actor: north.session, ...s })),
@@ -385,8 +374,7 @@ test("Authenticated observation updates, HTTPS history and replay agree with att
   assert.ok(!JSON.stringify(log).includes(password));
   live[1] = refined;
   for (const client of [north, admin, observer]) client.close();
-  const back = await connect((await f.restart({ mode: "normal" })).url, identity);
-  t.after(back.close);
+  const back = await openClient(t, (await f.restart({ mode: "normal" })).url, identity);
   assert.equal((await back.request(recover)).lastThread, 5);
   assert.deepEqual(back.picture().observations, live);
   for (const s of live) assert.deepEqual(await back.sightings("A1", s.measurement.thread), [s]);
@@ -402,14 +390,7 @@ test("Core and client both identify open rings and the connection still accepts 
     north.request(malformed),
     (error) => error instanceof ValidationError && /coordinates/.test(error.message),
   );
-  const wire = new WebSocket(url.replace("https", "wss"));
-  t.after(() => wire.close());
-  await once(wire, "open");
-  const messages = on(wire, "message");
-  async function exchange(input) {
-    wire.send(JSON.stringify(input));
-    return JSON.parse((await messages.next()).value[0].data);
-  }
+  const { exchange, next } = await openWire(t, url);
   await exchange({ type: "connect", kind: "gateway", name: "Other", version: 1 });
   const reply = await exchange(malformed);
   assert.equal(reply.type, "refused");
@@ -418,7 +399,7 @@ test("Core and client both identify open rings and the connection still accepts 
     (await exchange({ type: "register", asset, requestId: "new" })).records.assets[0].id,
     "A2",
   );
-  assert.equal(JSON.parse((await messages.next()).value[0].data).type, "accepted");
+  assert.equal((await next()).type, "accepted");
   const corrected = report({ ...first, sourceId: "A2", location: locations[4] }, "A2");
   assert.deepEqual(
     (await exchange(corrected)).records.observations[0].measurement,
@@ -592,10 +573,7 @@ test("Terrain for a superseded measurement cannot change its same-time correctio
   await next.promise;
   assert.deepEqual(await desk.sightings("A1", 12), [corrected]);
   assert.deepEqual(desk.observation("A1", 12), corrected);
-  const log = readFileSync(join(f.data, north.run + ".jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map(JSON.parse);
+  const log = readEntries(f.data, north.run);
   assert.deepEqual(
     log.filter((entry) => entry.type === "refined").map((entry) => entry.thread),
     [13],

@@ -1,4 +1,4 @@
-import type { Frame, Playground } from "./model.ts";
+import { frame, receipt, type Playground } from "./model.ts";
 
 export function attach(url: string, actor: string): Playground {
   return {
@@ -10,7 +10,7 @@ export function attach(url: string, actor: string): Playground {
         pending += chunk;
         const events = pending.split("\n\n");
         pending = events.pop()!;
-        for (const event of events) yield JSON.parse(event.slice("data: ".length)) as Frame;
+        for (const event of events) yield frame.parse(JSON.parse(event.slice("data: ".length)));
       }
     },
     async act(run, action) {
@@ -20,7 +20,7 @@ export function attach(url: string, actor: string): Playground {
         body: JSON.stringify({ actor, run, action }),
       });
       if (!res.ok) throw Error(await res.text());
-      return res.json();
+      return receipt.parse(await res.json());
     },
   };
 }

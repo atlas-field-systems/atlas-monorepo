@@ -1,21 +1,22 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setDefaultCACertificates } from "node:tls";
+import { localTls } from "../../test/tls.js";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
 import { connect } from "@atlas-field-systems/client";
 import { startCore } from "@atlas-field-systems/core";
 
+export function registerScout(north) {
+  const description = { type: "rover", commands: [], reports: ["position"], settings: [], limits: {} };
+  return north.request({ type: "register", requestId: "register", asset: { name: "Scout", description, availableCommands: [] } });
+}
+
 export async function workspace(t, heightAt) {
   const data = mkdtempSync(join(tmpdir(), "atlas-interface-"));
-  execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
-    "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", "key", "-out", "cert"], { cwd: data, stdio: "ignore" });
-  const cert = readFileSync(join(data, "cert"), "utf8"), key = readFileSync(join(data, "key"));
-  setDefaultCACertificates([cert]);
-  const start = port => startCore({ data, cert, key, port, heightAt });
+  const tls = localTls(data);
+  const start = port => startCore({ data, ...tls, port, heightAt });
   let core = await start();
   const { url } = core;
   const north = await connect(url, { kind: "gateway", name: "North" });

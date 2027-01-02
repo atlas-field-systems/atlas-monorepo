@@ -1,78 +1,28 @@
-import {
-  version,
-  isActivity,
-  isGroundHeight,
-  isMapInfo,
-  isMapProviders,
-  isSetMapProviders,
-  isMapProvidersReply,
-  isObjectId,
-  isUpload,
-  isUploadReply,
-  isJobId,
-  isJobResults,
-  isJobResultsReply,
-  isReplaceJobResults,
-  isFeatureHistory,
-  isTrail,
-  isSightingHistory,
-  isLogin,
-  isSignedIn,
-  isLiveTicket,
-  isWorkHistory,
-  isOperationalTask,
-  isAssetState,
-  isInstant,
-  isConnect,
-  isRequest,
-  isRequestId,
-  isRunInspected,
-  isManagementAccepted,
-  isDevices,
-  isServiceReply,
-  isKeyCreated,
-  isKeyList,
-  invalidRequest,
-  isServerMessage,
-  type Api,
-  type AssetRecord as Asset,
-  type GatewayRecord,
-  type Records,
-  type Reply,
-} from "@atlas-field-systems/api";
+import * as api from "@atlas-field-systems/api";
+import type { Api, Records, Reply } from "@atlas-field-systems/api";
 
 export class ValidationError extends Error {}
+export class AuthenticationError extends Error {}
 export class TransportError extends Error {
-  constructor(
-    message: string,
-    readonly outcome?: "unknown" | "unsent",
-    readonly requestId?: string,
-  ) {
+  constructor(message: string, readonly outcome?: "unknown" | "unsent", readonly requestId?: string) {
     super(message);
   }
 }
 class ProgramBusy extends TransportError {}
 export class VersionError extends Error {
-  readonly clientVersion = version;
+  readonly clientVersion = api.version;
   readonly update: "core" | Api["Connect"]["kind"];
-  constructor(
-    readonly coreVersion: number,
-    kind: Api["Connect"]["kind"],
-  ) {
-    const update = coreVersion < version ? "core" : kind;
+  constructor(readonly coreVersion: number, kind: Api["Connect"]["kind"]) {
+    const update = coreVersion < api.version ? "core" : kind;
     const component = {
-      plugin: "the client (Plugin)",
-      core: "Core",
-      interface: "Interface",
-      gateway: "the client (Gateway)",
+      plugin: "the client (Plugin)", core: "Core", interface: "Interface", gateway: "the client (Gateway)",
     };
-    super(`Core API ${coreVersion}, client API ${version}. Update ${component[update]}.`);
+    super(`Core API ${coreVersion}, client API ${api.version}. Update ${component[update]}.`);
     this.update = update;
   }
 }
 
-export class AuthenticationError extends Error {}
-function endpoint(url: string, path: string) {
+function endpoint(url: string, path = url) {
   const target = new URL(path, url);
   if (target.protocol !== "https:") throw new ValidationError("HTTPS required");
   return target;
@@ -84,12 +34,12 @@ async function fetchCore(url: URL, options: RequestInit) {
     throw new TransportError("Connection failed.");
   }
 }
-async function post(url: string, path: string, token?: string, body?: Api["Login"]) {
+async function post(url: string, path: string, input: Api["Login"] | string) {
   const response = await fetchCore(endpoint(url, path), {
-    method: "POST",
-    redirect: "error",
-    headers: token ? { Authorization: "Bearer " + token } : { "Content-Type": "application/json" },
-    body: body && JSON.stringify(body),
+    method: "POST", redirect: "error",
+    ...(typeof input === "string"
+      ? { headers: { Authorization: "Bearer " + input } }
+      : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }),
   });
   if (response.status === 401) throw new AuthenticationError("Sign in required");
   if (!response.ok) throw new TransportError("HTTP " + response.status);
@@ -99,17 +49,17 @@ function sessionKey(url: string) {
   return "atlas:" + endpoint(url, "/").origin;
 }
 function savedSession(url: string) {
-  return globalThis.window?.sessionStorage.getItem(sessionKey(url)) ?? undefined;
+  if (typeof window !== "undefined") return window.sessionStorage.getItem(sessionKey(url)) ?? undefined;
 }
 function forget(url: string, token: string) {
   if (savedSession(url) === token) window.sessionStorage.removeItem(sessionKey(url));
 }
 export async function login(url: string, username: string, password: string) {
   const input = { username, password };
-  if (!isLogin(input)) throw new ValidationError("Invalid credentials");
-  const result: unknown = await (await post(url, "/login", undefined, input)).json();
-  if (!isSignedIn(result)) throw new ValidationError("Invalid login reply");
-  globalThis.window?.sessionStorage.setItem(sessionKey(url), result.token);
+  if (!api.isLogin(input)) throw new ValidationError("Invalid credentials");
+  const result: unknown = await (await post(url, "/login", input)).json();
+  if (!api.isSignedIn(result)) throw new ValidationError("Invalid login reply");
+  if (typeof window !== "undefined") window.sessionStorage.setItem(sessionKey(url), result.token);
   return result.token;
 }
 export async function logout(url: string, token = savedSession(url)) {
@@ -118,12 +68,7 @@ export async function logout(url: string, token = savedSession(url)) {
   forget(url, token);
 }
 type ConnectOptions = { onVersionMismatch?: (error: VersionError) => void; signal?: AbortSignal };
-export async function resume(
-  url: string,
-  name: string,
-  token = savedSession(url),
-  options?: ConnectOptions,
-) {
+export async function resume(url: string, name: string, token = savedSession(url), options?: ConnectOptions) {
   if (!token) throw new AuthenticationError("Sign in required");
   return connect(url, { kind: "interface", name, token }, options);
 }
@@ -131,759 +76,531 @@ export async function resume(
 export type ActivityRange = { run: string; after: number; through: number };
 export type Outage = ActivityRange & { count: number; durationMs: number };
 export type Status = "live" | "stale" | "closed";
-type Identity =
-  | Omit<Api["InterfaceConnect"], "version" | "type">
-  | Omit<Api["GatewayKeyConnect"], "version" | "type">
-  | Omit<Api["PluginKeyConnect"], "version" | "type">
-  | Omit<Api["PluginConnect"], "version" | "type">
-  | Omit<Api["GatewayConnect"], "version" | "type">
-  | { kind: "interface"; name: string; token: string };
-export async function connect(url: string, identity: Identity, options: ConnectOptions = {}) {
-  for (;;) {
-    options.signal?.throwIfAborted();
-    try {
-      return await open(url, identity, options.signal, options.onVersionMismatch);
-    } catch (error) {
-      if (error instanceof VersionError && identity.kind === "interface")
-        options.onVersionMismatch?.(error);
-      else if (!(
-        error instanceof ProgramBusy &&
-        (identity.kind === "plugin" ||
-          (identity.kind === "gateway" && ("key" in identity || identity.gatewayId)))
-      ))
-        throw error;
-      options.signal?.throwIfAborted();
-      await new Promise<void>((resolve, reject) => {
-        const stop = () => {
-          clearTimeout(timer);
-          reject(options.signal?.reason);
-        };
-        const timer = setTimeout(() => {
-          options.signal?.removeEventListener("abort", stop);
-          resolve();
-        }, 1000);
-        options.signal?.addEventListener("abort", stop, { once: true });
-      });
-    }
-  }
+type IdentityOf<T> = T extends Api["TicketConnect"] ? { kind: "interface"; name: string; token: string }
+  : Omit<T, "version" | "type">;
+type Identity = IdentityOf<Api["Connect"]>;
+export type Unsent<R = Api["Request"]> = R extends unknown ? Omit<R, "requestId"> : never;
+
+function notify<T extends unknown[]>(listeners: Iterable<(...values: T) => void>, ...values: T) {
+  for (const listener of listeners) listener(...values);
+}
+function watch<T>(listeners: Set<T>, listener: T) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
 }
 
 function watches<T>() {
-  const listeners = new Map<string, Set<(value: T) => void>>();
+  type Listener = (value: T) => void;
+  const listeners = new Map<string, Set<Listener>>();
   return {
-    watch(id: string, callback: (value: T) => void) {
-      const callbacks = listeners.get(id) ?? new Set();
-      listeners.set(id, callbacks);
-      callbacks.add(callback);
+    watch: (id: string, listener: Listener) => {
+      const group = listeners.get(id) ?? new Set<Listener>();
+      listeners.set(id, group);
+      group.add(listener);
       return () => {
-        if (callbacks.delete(callback) && !callbacks.size) listeners.delete(id);
+        if (group.delete(listener) && !group.size) listeners.delete(id);
       };
     },
     notify(id: string, value: T) {
-      for (const callback of listeners.get(id) ?? []) callback(value);
+      notify(listeners.get(id) ?? [], value);
     },
   };
 }
 
-async function open(
-  url: string,
-  identity: Identity,
-  signal?: AbortSignal,
-  onMismatch?: (error: VersionError) => void,
-) {
+type Batch = Api["Snapshot"] | Api["Update"];
+type Welcome = Omit<Api["Snapshot"], "records" | "activityCount">;
+const byId = (value: { id: string }) => value.id;
+const threadKey = (sourceId: string, thread: number) => sourceId + "." + thread;
+
+// Index each changed record once. A list stays valid until a row in its own table changes.
+type Tables = Required<Omit<Records, "area">>;
+type Row<K extends keyof Tables> = Tables[K][number];
+function collection<K extends keyof Tables>(field: K, key: (value: Row<K>) => string, after?: (value: Row<K>) => void) {
+  type T = Row<K>;
+  const rows = new Map<string, T>();
+  const change = watches<T>();
+  let list: readonly T[] | undefined;
+  return {
+    field,
+    get: (id: string) => rows.get(id),
+    get current() { return list ??= Object.freeze([...rows.values()]); },
+    watch: change.watch,
+    apply({ type, records }: Batch) {
+      if (type === "snapshot") rows.clear();
+      const entries = records[field] ?? [];
+      list = undefined;
+      for (const value of entries) rows.set(key(value), value);
+      return () => {
+        for (const value of entries) {
+          change.notify(key(value), value);
+          after?.(value);
+        }
+      };
+    },
+  };
+}
+
+function admin(session: Api["Session"]) {
+  return session.kind === "interface" && session.role === "admin";
+}
+function unexpectedReply(reply: Reply, { session, mode, run }: Welcome) {
+  if (reply.type === "refused") return;
+  if (("key" in reply || "keys" in reply) && (!admin(session) || mode !== "normal")) return "program key reply";
+  if ("managementId" in reply && !admin(session)) return "management acceptance";
+  if ("status" in reply && session.kind !== "interface") return "service status";
+  if ("devices" in reply && (session.kind !== "interface" || session.role === "observer")) return "device list";
+  if ("inspection" in reply && (!admin(session) || reply.inspection.run !== run)) return "Run inspection";
+}
+
+function closeError({ code, reason }: CloseEvent, kind: Identity["kind"], joining: boolean) {
+  if (code === 1008 && joining && kind === "plugin")
+    return new ValidationError(reason || "Invalid Plugin registration");
+  if (code === 4009) return new ProgramBusy(reason);
+  if (code !== 4001) return new TransportError(reason || "Connection lost.");
+  return new AuthenticationError({
+    interface: reason || "Sign in required", plugin: "Invalid Plugin key", gateway: "Invalid Gateway key",
+  }[kind]);
+}
+
+type Connection =
+  | { status: "live"; socket: WebSocket; signal: AbortSignal }
+  | { status: "stale"; lostAt: number }
+  | { status: "closed" };
+
+export async function connect(url: string, identity: Identity, { signal, onVersionMismatch }: ConnectOptions = {}) {
+  signal?.throwIfAborted();
+  const canResume = identity.kind === "plugin" ||
+    (identity.kind === "gateway" && ("key" in identity || identity.gatewayId));
+  const { kind, name } = identity;
   const token = "token" in identity ? identity.token : undefined;
-  const hello =
-    "token" in identity
-      ? { kind: identity.kind, name: identity.name, type: "connect", version }
-      : { ...identity, type: "connect", version };
-  if (token ? !isRequestId(identity.name) : !isConnect(hello))
-    throw new ValidationError("Invalid identification");
-  const endpoint = new URL(url);
-  if (endpoint.protocol !== "https:") throw new ValidationError("HTTPS required");
-  endpoint.protocol = "wss:";
-  let socket: WebSocket;
-  let retry: ReturnType<typeof setTimeout>;
-  let end: () => void;
-  let status: Status = "stale";
-  const listeners = new Set<(status: Status) => void>();
-  function change(next: Status) {
-    status = next;
-    for (const listener of listeners) listener(next);
-  }
-  function allowedFeature(feature: Api["FeatureRecord"]) {
-    return "attribution" in feature === (identity.kind !== "gateway");
-  }
-  function allowedTask(task: Api["TaskRecord"]) {
-    return identity.kind === "gateway" ? isOperationalTask(task) : "attribution" in task;
-  }
-  const observationsChanged = watches<Api["Sighting"]>();
-  const observations = new Map<string, Api["Sighting"]>();
-  const objects = new Map<string, Api["ObjectRecord"]>();
-  const objectsChanged = watches<Api["ObjectRecord"]>();
-  let area: Api["OperatingArea"] | undefined;
-  const areaChanged = watches<Api["OperatingArea"]>();
-  const features = new Map<string, Api["FeatureRecord"]>();
-  const featuresChanged = watches<Api["FeatureRecord"]>();
-  const tasks = new Map<string, Api["TaskRecord"]>();
-  const tasksChanged = watches<Api["TaskRecord"]>();
-  const assets = new Map<string, Asset>();
-  type Plugin = NonNullable<Records["plugins"]>[number];
-  const controls = new Map<string, Api["PluginControl"]>();
-  const controlsChanged = watches<Api["PluginControl"]>();
-  const jobs = new Map<string, Api["JobRecord"]>();
-  const assignedJobs = new Set<(job: Api["AttributedJob"]) => void>();
-  const jobsChanged = watches<Api["JobRecord"]>();
-  const plugins = new Map<string, Plugin>();
-  const pluginsChanged = watches<Plugin>();
-  const gateways = new Map<string, GatewayRecord>();
-  const pictureChanged = new Set<() => void>();
-  const assetsChanged = watches<Asset>();
-  const gatewaysChanged = watches<GatewayRecord>();
-  const management = new Set<(message: Api["Management"]) => void>();
-  const lateReports = watches<Api["LateReport"]>();
-  function outstandingCancellations(assetId: string) {
-    return [...tasks.values()]
-      .filter((task) => task.assetId === assetId && task.execution.cancelRequested)
-      .map((task) => task.id);
-  }
-  function apply(records: Records) {
-    if (records.area) area = records.area;
-    for (const sighting of records.observations ?? []) {
-      const { sourceId, thread } = sighting.measurement;
-      observations.set(sourceId + "." + thread, sighting);
-    }
-    for (const file of records.objects ?? []) objects.set(file.id, file);
-    for (const feature of records.features ?? []) features.set(feature.id, feature);
-    for (const task of records.tasks ?? []) tasks.set(task.id, task);
-    for (const asset of records.assets) assets.set(asset.id, asset);
-    for (const control of records.pluginControls ?? []) controls.set(control.pluginId, control);
-    for (const job of records.jobs ?? []) jobs.set(job.id, job);
-    for (const plugin of records.plugins ?? []) plugins.set(plugin.id, plugin);
-    for (const gateway of records.gateways) gateways.set(gateway.id, gateway);
-    if (records.area) areaChanged.notify("area", records.area);
-    for (const sighting of records.observations ?? []) {
-      const { sourceId, thread } = sighting.measurement;
-      observationsChanged.notify(sourceId + "." + thread, sighting);
-    }
-    for (const file of records.objects ?? []) objectsChanged.notify(file.id, file);
-    for (const feature of records.features ?? []) featuresChanged.notify(feature.id, feature);
-    for (const task of records.tasks ?? []) tasksChanged.notify(task.id, task);
-    for (const control of records.pluginControls ?? [])
-      controlsChanged.notify(control.pluginId, control);
-    for (const job of records.jobs ?? []) {
-      jobsChanged.notify(job.id, job);
-      if (
-        snapshot.session.kind === "plugin" &&
-        job.pluginId === snapshot.session.id &&
-        "attribution" in job
-      )
-        for (const listener of assignedJobs) listener(job);
-    }
-    for (const plugin of records.plugins ?? []) pluginsChanged.notify(plugin.id, plugin);
-    for (const gateway of records.gateways) gatewaysChanged.notify(gateway.id, gateway);
-    for (const asset of records.assets) assetsChanged.notify(asset.id, asset);
-    for (const listener of pictureChanged) listener();
-  }
-  const writes = new Set<() => void>();
-  const pending = new Map<
-    string,
-    { resolve: (reply: Reply) => void; reject: (error: Error) => void }
-  >();
-  function request(input: Api["Request"]): Promise<Reply> {
-    return new Promise((resolve, reject) => {
-      if (!isRequest(input)) throw new ValidationError(invalidRequest(input));
-      if (pending.has(input.requestId)) throw new ValidationError("Duplicate request ID");
-      if (status !== "live" || socket.readyState !== WebSocket.OPEN)
-        throw new TransportError("Disconnected", "unsent", input.requestId);
-      pending.set(input.requestId, { resolve, reject });
-      socket.send(JSON.stringify(input));
-    });
-  }
-  let snapshot: Api["Snapshot"];
-  let lostAt: number;
+  const hello = { ...("token" in identity ? { kind, name } : identity), type: "connect", version: api.version };
+  if (token ? !api.isRequestId(name) : !api.isConnect(hello)) throw new ValidationError("Invalid identification");
+  const target = endpoint(url);
+  target.protocol = "wss:";
+
+  let connection: Connection;
+  let snapshot: Welcome;
   let activityCount: number | undefined;
   let outage: Outage | undefined;
+  let end: () => void;
+  const statuses = new Set<(value: Status) => void>();
+  const pictures = new Set<() => void>();
+  const assignedJobs = new Set<(job: Api["AttributedJob"]) => void>();
+  const management = new Set<(message: Api["Management"]) => void>();
+  const lateReports = watches<Api["LateReport"]>();
+  const areas = new Set<(area: Api["OperatingArea"]) => void>();
+  let area: Api["OperatingArea"] | undefined;
+  const observations = collection("observations", ({ measurement }) => threadKey(measurement.sourceId, measurement.thread));
+  const objects = collection("objects", byId);
+  const features = collection("features", byId);
+  const tasks = collection("tasks", byId);
+  const controls = collection("pluginControls", c => c.pluginId);
+  const jobs = collection("jobs", byId, job => {
+    const { session } = snapshot;
+    if (session.kind === "plugin" && job.pluginId === session.id && "attribution" in job)
+      notify(assignedJobs, job);
+  });
+  const plugins = collection("plugins", byId);
+  const gateways = collection("gateways", byId);
+  const assets = collection("assets", byId);
+  const collections = [observations, objects, features, tasks, controls, jobs, plugins, gateways, assets];
+
+  const attributed = [["tasks", "Task"], ["objects", "Object"], ["features", "feature"], ["jobs", "Job"]] as const;
+  const wrongView = (value: object) => ("attribution" in value) !== (kind !== "gateway");
+  function unexpectedView({ records, activityCount }: Batch, session: Api["Session"]) {
+    if (session.kind !== kind) return "session";
+    if (kind !== "interface" && activityCount !== undefined) return "activity";
+    if (records.pluginControls?.some(c => session.kind === "plugin" ? session.id !== c.pluginId : !admin(session)))
+      return "Plugin permission";
+    if (records.gateways.some(g => "fieldlink" in g && ("settings" in g) !== admin(session))) return "Gateway view";
+    for (const [key, label] of attributed)
+      if (records[key]?.some(wrongView)) return label + " view";
+  }
+
+  function apply(batch: Batch) {
+    activityCount = batch.activityCount;
+    if (batch.type === "snapshot" || batch.records.area) area = batch.records.area;
+    // Watchers must see the entire batch, even when a new snapshot removes records.
+    const changes = [];
+    for (const table of collections)
+      if (batch.type === "snapshot" || batch.records[table.field]?.length) changes.push(table.apply(batch));
+    if (batch.records.area) notify(areas, batch.records.area);
+    notify(changes);
+    notify(pictures);
+  }
+  function change(next: Connection, batch?: Api["Snapshot"]) {
+    connection = next;
+    if (batch) apply(batch);
+    // A watcher can close the client while reading the replacement snapshot.
+    if (connection !== next) return;
+    notify(statuses, next.status);
+  }
+  const pending = new Map<string, { resolve: (reply: Reply) => void; reject: (error: Error) => void }>();
+  function request(input: Api["Request"]): Promise<Reply> {
+    return new Promise((resolve, reject) => {
+      if (!api.isRequest(input)) throw new ValidationError(api.invalidRequest(input));
+      if (pending.has(input.requestId)) throw new ValidationError("Duplicate request ID");
+      if (connection.status !== "live" || connection.socket.readyState !== WebSocket.OPEN)
+        throw new TransportError("Disconnected", "unsent", input.requestId);
+      pending.set(input.requestId, { resolve, reject });
+      connection.socket.send(JSON.stringify(input));
+    });
+  }
+
+  let retry: ReturnType<typeof setTimeout>;
   await new Promise<void>((resolve, reject) => {
-    function attempt() {
-      const peer = new WebSocket(endpoint);
-      socket = peer;
-      let initialized = false;
-      let ended = false;
+    function stop() {
+      clearTimeout(retry);
+      reject(signal?.reason);
+      end();
+    }
+    function attempt(previous?: Welcome) {
+      const peer = new WebSocket(target);
+      const lifetime = new AbortController();
+      let phase: "joining" | "ready" | "ended" = "joining";
       let silence: ReturnType<typeof setTimeout>;
-      const stop = () => fail(signal?.reason);
-      if (!snapshot) signal?.addEventListener("abort", stop, { once: true });
       function reset() {
         clearTimeout(silence);
         silence = setTimeout(() => fail(new TransportError("Heartbeat lost.")), 5000);
       }
-      function fail(error: Error, terminal = false) {
-        if (ended) return;
-        ended = true;
+      function fail(error: unknown, terminal = false) {
+        if (phase === "ended") return;
+        const initial = !previous && phase === "joining";
+        phase = "ended";
         clearTimeout(silence);
-        signal?.removeEventListener("abort", stop);
         peer.close();
-        for (const [id, call] of pending)
-          call.reject(
-            new TransportError(`${error.message} Request outcome unknown.`, "unknown", id),
-          );
-        pending.clear();
-        for (const interrupt of writes) interrupt();
-        if (!snapshot) return reject(error);
-        if (status === "closed") return;
-        if (terminal || error instanceof ValidationError) return change("closed");
-        retry = setTimeout(attempt, 1000);
-        if (status === "live") {
-          lostAt = performance.now();
-          change("stale");
+        if (initial) {
+          const mismatch = error instanceof VersionError && kind === "interface";
+          if (!mismatch && !(error instanceof ProgramBusy && canResume)) {
+            signal?.removeEventListener("abort", stop);
+            return reject(error);
+          }
+          retry = setTimeout(attempt, 1000);
+          if (mismatch) onVersionMismatch?.(error);
+          return;
         }
+        const reason = error instanceof Error ? error.message : String(error);
+        for (const [id, call] of pending)
+          call.reject(new TransportError(`${reason} Request outcome unknown.`, "unknown", id));
+        pending.clear();
+        lifetime.abort();
+        if (connection.status === "closed") return;
+        if (terminal || error instanceof ValidationError) return change({ status: "closed" });
+        retry = setTimeout(() => attempt(snapshot), 1000);
+        if (connection.status === "live") change({ status: "stale", lostAt: performance.now() });
       }
       end = () => fail(new TransportError("Closed."), true);
       reset();
       peer.onopen = async () => {
         if (token) {
           try {
-            const result: unknown = await (await post(url, "/ticket", token)).json();
-            const identification = { ...hello, ...(isLiveTicket(result) ? result : {}) };
-            if (!isConnect(identification))
-              return fail(new ValidationError("Invalid live ticket or identification"));
-            if (!ended) peer.send(JSON.stringify(identification));
+            const ticket: unknown = await (await post(url, "/ticket", token)).json();
+            if (!api.isLiveTicket(ticket) || kind !== "interface") return invalid("Invalid live ticket or identification");
+            if (phase !== "ended") peer.send(JSON.stringify({ ...hello, ...ticket }));
           } catch (error) {
             if (error instanceof AuthenticationError) forget(url, token);
-            fail(
-              error instanceof Error ? error : new TransportError("Ticket failed"),
-              error instanceof AuthenticationError,
-            );
+            fail(error, error instanceof AuthenticationError);
           }
-          return;
+        } else if (phase !== "ended") {
+          const resume = !("key" in identity) && previous?.session.kind === "gateway";
+          peer.send(JSON.stringify(resume ? { ...hello, gatewayId: previous.session.id, previousRun: previous.run } : hello));
         }
-        if (ended) return;
-        const gatewayId =
-          !("key" in identity) && snapshot?.session.kind === "gateway"
-            ? snapshot.session.id
-            : undefined;
-        peer.send(
-          JSON.stringify(gatewayId ? { ...hello, gatewayId, previousRun: snapshot.run } : hello),
-        );
       };
-      peer.onclose = (event) => {
-        if (!initialized && identity.kind === "plugin" && event.code === 1008)
-          return fail(new ValidationError(event.reason || "Invalid Plugin registration"));
+      peer.onclose = event => {
         if (token && event.code === 4001) forget(url, token);
-        fail(
-          event.code === 4001
-            ? new AuthenticationError(
-                identity.kind === "interface"
-                  ? event.reason || "Sign in required"
-                  : identity.kind === "plugin"
-                    ? "Invalid Plugin key"
-                    : "Invalid Gateway key",
-              )
-            : event.code === 4009
-              ? new ProgramBusy(event.reason)
-              : new TransportError(event.reason || "Connection lost."),
-          event.code === 4004 || event.code === 4001,
-        );
+        fail(closeError(event, kind, phase === "joining"), event.code === 4004 || event.code === 4001);
       };
       peer.onerror = () => fail(new TransportError("Connection failed."));
-      peer.onmessage = (event) => {
-        if (ended) return;
+      const invalid = (reason: string) => fail(new ValidationError(reason));
+      peer.onmessage = ({ data }: MessageEvent<unknown>) => {
+        if (phase === "ended") return;
         let message: unknown;
         try {
-          message = JSON.parse(event.data);
+          if (typeof data !== "string") return invalid("Invalid JSON");
+          message = JSON.parse(data);
         } catch {
-          return fail(new ValidationError("Invalid JSON"));
+          return invalid("Invalid JSON");
         }
-        if (!isServerMessage(message)) return fail(new ValidationError("Invalid response"));
-        if (!initialized && message.type !== "snapshot" && message.type !== "versionMismatch")
-          return fail(new ValidationError("Expected initial snapshot"));
-        if (
-          message.type === "snapshot" &&
-          (message.session.kind !== identity.kind ||
-            (identity.kind === "gateway" && message.historyToken))
-        )
-          return fail(new ValidationError("Unexpected session"));
-        if (
-          (message.type === "snapshot" || message.type === "update") &&
-          identity.kind !== "interface" &&
-          message.activityCount !== undefined
-        )
-          return fail(new ValidationError("Unexpected activity"));
-        if (
-          (message.type === "snapshot" || message.type === "update") &&
-          message.records.pluginControls?.some((control) => {
-            const session = message.type === "snapshot" ? message.session : snapshot.session;
-            return session.kind === "plugin"
-              ? session.id !== control.pluginId
-              : session.kind !== "interface" || session.role !== "admin";
-          })
-        )
-          return fail(new ValidationError("Unexpected Plugin permission"));
-        if (
-          (message.type === "snapshot" || message.type === "update") &&
-          message.records.gateways.some((g) => {
-            const session = message.type === "snapshot" ? message.session : snapshot.session;
-            return (
-              "fieldlink" in g &&
-              "settings" in g !== (session.kind === "interface" && session.role === "admin")
-            );
-          })
-        )
-          return fail(new ValidationError("Unexpected Gateway view"));
-        if (
-          (message.type === "snapshot" || message.type === "update") &&
-          message.records.tasks?.some((task) => !allowedTask(task))
-        )
-          return fail(new ValidationError("Unexpected Task view"));
-        if (
-          (message.type === "snapshot" || message.type === "update") &&
-          message.records.objects?.some(
-            (file) => "attribution" in file !== (identity.kind !== "gateway"),
-          )
-        )
-          return fail(new ValidationError("Unexpected Object view"));
-        if (
-          (message.type === "snapshot" || message.type === "update") &&
-          message.records.features?.some((feature) => !allowedFeature(feature))
-        )
-          return fail(new ValidationError("Unexpected feature view"));
-        if (
-          (message.type === "snapshot" || message.type === "update") &&
-          message.records.jobs?.some(
-            (job) => "attribution" in job !== (identity.kind !== "gateway"),
-          )
-        )
-          return fail(new ValidationError("Unexpected Job view"));
-        if (
-          (isKeyCreated(message) || isKeyList(message)) &&
-          (snapshot.session.kind !== "interface" ||
-            snapshot.session.role !== "admin" ||
-            snapshot.mode !== "normal")
-        )
-          return fail(new ValidationError("Unexpected program key reply"));
-        if (
-          isManagementAccepted(message) &&
-          (snapshot.session.kind !== "interface" || snapshot.session.role !== "admin")
-        )
-          return fail(new ValidationError("Unexpected management acceptance"));
-        if (isServiceReply(message) && identity.kind !== "interface")
-          return fail(new ValidationError("Unexpected service status"));
-        if (
-          isDevices(message) &&
-          (snapshot.session.kind !== "interface" || snapshot.session.role === "observer")
-        )
-          return fail(new ValidationError("Unexpected device list"));
-        if (
-          isRunInspected(message) &&
-          (snapshot.session.kind !== "interface" ||
-            snapshot.session.role !== "admin" ||
-            message.inspection.run !== snapshot.run)
-        )
-          return fail(new ValidationError("Unexpected Run inspection"));
+        if (!api.isServerMessage(message)) return invalid("Invalid response");
+        if (message.type === "versionMismatch") {
+          const error = new VersionError(message.version, kind);
+          if (previous || phase === "ready") onVersionMismatch?.(error);
+          return fail(error, kind !== "interface");
+        }
+        if (phase === "joining" && message.type !== "snapshot") return invalid("Expected initial snapshot");
+        if (message.type === "snapshot" || message.type === "update") {
+          const issue = unexpectedView(message, message.type === "snapshot" ? message.session : snapshot.session);
+          if (issue) return invalid("Unexpected " + issue);
+        }
         switch (message.type) {
           case "management":
-            if (identity.kind !== "gateway")
-              return fail(new ValidationError("Unexpected management"));
-            for (const listener of management) listener(message);
+            if (kind !== "gateway") return invalid("Unexpected management");
+            notify(management, message);
             return;
           case "heartbeat":
             reset();
             peer.send(JSON.stringify({ type: "heartbeat" }));
             return;
-          case "versionMismatch": {
-            const error = new VersionError(message.version, identity.kind);
-            if (snapshot) onMismatch?.(error);
-            return fail(error, identity.kind !== "interface");
-          }
-          case "snapshot":
-            if (initialized) return fail(new ValidationError("Duplicate snapshot"));
-            initialized = true;
+          case "snapshot": {
+            if (phase === "ready") return invalid("Duplicate snapshot");
+            if (kind === "gateway" && message.historyToken) return invalid("Unexpected session");
+            phase = "ready";
             signal?.removeEventListener("abort", stop);
             reset();
-            outage = undefined;
-            if (
-              snapshot?.run === message.run &&
-              activityCount !== undefined &&
-              message.activityCount !== undefined
-            ) {
-              outage = {
-                run: message.run,
-                after: activityCount,
-                through: message.activityCount,
-                count: message.activityCount - activityCount,
-                durationMs: Math.round(performance.now() - lostAt),
-              };
-            }
-            activityCount = message.activityCount;
-            snapshot = message;
-            observations.clear();
-            objects.clear();
-            area = undefined;
-            features.clear();
-            tasks.clear();
-            assets.clear();
-            gateways.clear();
-            plugins.clear();
-            jobs.clear();
-            controls.clear();
-            status = "live";
-            apply(message.records);
-            if (status === "live") change("live");
+            const { records, activityCount: through, ...welcome } = message;
+            const { run } = welcome;
+            outage = previous?.run === run && activityCount !== undefined && through !== undefined && connection.status === "stale"
+              ? { run, after: activityCount, through, count: through - activityCount, durationMs: Math.round(performance.now() - connection.lostAt) }
+              : undefined;
+            snapshot = welcome;
+            change({ status: "live", socket: peer, signal: lifetime.signal }, message);
             return resolve();
-          case "update":
-            activityCount = message.activityCount;
-            apply(message.records);
-            if (message.lateReport)
-              lateReports.notify(
-                "pluginId" in message.lateReport
-                  ? message.lateReport.pluginId
-                  : message.lateReport.assetId,
-                message.lateReport,
-              );
+          }
+          case "update": {
+            apply(message);
+            const late = message.lateReport;
+            if (late) lateReports.notify("pluginId" in late ? late.pluginId : late.assetId, late);
             return;
-          default:
+          }
+          case "accepted":
+          case "refused": {
+            const issue = unexpectedReply(message, snapshot);
+            if (issue) return invalid("Unexpected " + issue);
             pending.get(message.requestId)?.resolve(message);
             pending.delete(message.requestId);
+          }
         }
       };
     }
     attempt();
+    signal?.addEventListener("abort", stop, { once: true });
   });
-  async function history(assetId: string, resource: string): Promise<unknown> {
-    return readRun("assets/" + encodeURIComponent(assetId) + "/" + resource, resource !== "trail");
-  }
-  async function postRun(
-    resource: string,
-    requestId: string,
-    body: FormData | string,
-  ): Promise<unknown> {
-    if (status !== "live" || !snapshot.uploadToken)
+
+  async function postRun<T extends { requestId: string }>(
+    resource: string, requestId: string, body: FormData | string,
+    valid: (value: unknown) => value is T, label: string,
+  ): Promise<T> {
+    if (connection.status !== "live" || !snapshot.uploadToken)
       throw new TransportError("Disconnected", "unsent", requestId);
     const headers = new Headers({ Authorization: "Bearer " + snapshot.uploadToken });
     if (typeof body === "string") headers.set("Content-Type", "application/json");
-    const controller = new AbortController();
+    // A transport may stall before reading the body or while decoding it.
+    const { signal } = connection;
+    const reading = new AbortController();
     const interrupted = new TransportError("Write interrupted", "unknown", requestId);
-    let interrupt: () => void;
-    const lost = new Promise<never>((_, reject) => {
-      interrupt = () => {
-        reject(interrupted);
-        controller.abort();
-      };
-      writes.add(interrupt);
-    });
-    async function send() {
-      const response = await fetch(new URL("/runs/" + snapshot.run + "/" + resource, url), {
-        method: "POST",
-        headers,
-        body,
-        signal: controller.signal,
-      }).catch(() => {
-        throw interrupted;
-      });
-      if (!response.ok)
-        throw new TransportError("Write HTTP " + response.status, "unknown", requestId);
-      return response.json().catch((error) => {
-        if (error instanceof SyntaxError) throw new ValidationError("Invalid upload JSON");
-        throw interrupted;
-      });
-    }
+    const lost = new Promise<never>((_, reject) =>
+      signal.addEventListener("abort", () => reject(interrupted), { signal: reading.signal }));
     try {
-      return await Promise.race([lost, send()]);
+      const path = new URL(`/runs/${snapshot.run}/${resource}`, url);
+      const response = await Promise.race([lost, fetch(path, { method: "POST", headers, body, signal })]);
+      if (!response.ok) throw new TransportError("Write HTTP " + response.status, "unknown", requestId);
+      const reply: unknown = await Promise.race([lost, response.json()]);
+      if (!valid(reply) || reply.requestId !== requestId) throw new ValidationError("Invalid " + label + " reply");
+      return reply;
+    } catch (error) {
+      if (error instanceof ValidationError || error instanceof TransportError) throw error;
+      if (error instanceof SyntaxError) throw new ValidationError("Invalid upload JSON");
+      throw interrupted;
     } finally {
-      writes.delete(interrupt!);
+      reading.abort();
     }
   }
+
   async function getRun(resource: string) {
-    const path = "/runs/" + snapshot.run + "/" + resource;
+    const { run, historyToken } = snapshot;
+    const credential = token ?? (kind === "plugin" && historyToken ? historyToken :
+      "key" in identity ? identity.key : resource.endsWith("/trail") ? undefined : historyToken);
     const headers = new Headers();
-    if (token) headers.set("Authorization", "Bearer " + token);
-    else if (identity.kind === "plugin" && snapshot.historyToken)
-      headers.set("Authorization", "Bearer " + snapshot.historyToken);
-    else if ("key" in identity) headers.set("Authorization", "Bearer " + identity.key);
-    else if (!resource.endsWith("/trail") && snapshot.historyToken)
-      headers.set("Authorization", "Bearer " + snapshot.historyToken);
-    const response = await fetchCore(new URL(path, url), { headers });
+    if (credential) headers.set("Authorization", "Bearer " + credential);
+    const response = await fetchCore(new URL(`/runs/${run}/${resource}`, url), { headers });
     if (!response.ok)
-      throw new TransportError(
-        (resource.startsWith("maps") ? "Map" : "History") + " HTTP " + response.status,
-      );
+      throw new TransportError((resource.startsWith("maps") ? "Map" : "History") + " HTTP " + response.status);
     return response;
   }
-  async function readRun(resource: string, attributed = false): Promise<unknown> {
-    if (attributed && snapshot.historyToken && status !== "live")
+  async function bytes(resource: string) {
+    return new Uint8Array(await (await getRun(resource)).arrayBuffer());
+  }
+  async function read<T extends object>(
+    resource: string, valid: (value: unknown) => value is T, label: string,
+    matches: (data: T) => boolean = () => true, attributed = false,
+  ) {
+    if (attributed && snapshot.historyToken && connection.status !== "live")
       throw new TransportError("Disconnected");
     const response = await getRun(resource);
-    try {
-      return await response.json();
-    } catch {
-      throw new ValidationError("Invalid history JSON");
-    }
-  }
-  async function workHistory(assetId: string) {
-    const body = await history(assetId, "work");
-    if (
-      !isWorkHistory(body) ||
-      body.run !== snapshot.run ||
-      body.assetId !== assetId ||
-      body.decisions.some((d) =>
-        d.type === "reordered" || d.type === "cancelRequested"
-          ? "requestedBy" in d !== (identity.kind !== "gateway")
-          : d.type === "refused"
-            ? identity.kind === "gateway" && "requestedBy" in d
-            : d.type === "accepted" && (d.task.assetId !== assetId || !allowedTask(d.task)),
-      )
-    )
-      throw new ValidationError("Invalid work history");
-    return body.decisions;
-  }
-  async function stateAt(assetId: string, at: string) {
-    if (!isInstant(at)) throw new ValidationError("Invalid instant");
-    const body = await history(assetId, "state?at=" + encodeURIComponent(at));
-    if (
-      !isAssetState(body) ||
-      body.run !== snapshot.run ||
-      body.at !== at ||
-      body.asset.id !== assetId ||
-      body.tasks?.some((task) => task.assetId !== assetId || !allowedTask(task))
-    )
-      throw new ValidationError("Invalid historical Asset");
-    return { asset: body.asset, tasks: body.tasks ?? [] };
-  }
-  async function trail(assetId: string) {
-    const body = await history(assetId, "trail");
-    if (!isTrail(body) || body.assetId !== assetId || body.run !== snapshot.run)
-      throw new ValidationError("Invalid trail");
+    const body: unknown = await response.json().catch(() => { throw new ValidationError("Invalid history JSON"); });
+    if (!valid(body) || ("run" in body && body.run !== snapshot.run) || !matches(body)) throw new ValidationError("Invalid " + label);
     return body;
   }
+  const assetPath = (id: string) => "assets/" + encodeURIComponent(id) + "/";
+  async function stateAt(assetId: string, at: string) {
+    if (!api.isInstant(at)) throw new ValidationError("Invalid instant");
+    const path = assetPath(assetId) + "state?at=" + encodeURIComponent(at);
+    const body = await read(path, api.isAssetState, "historical Asset", state =>
+      state.at === at && state.asset.id === assetId && !state.tasks?.some(t => t.assetId !== assetId || wrongView(t)), true);
+    return { asset: body.asset, tasks: body.tasks ?? [] };
+  }
+  function current() {
+    return {
+      area, gateways: gateways.current, assets: assets.current, tasks: tasks.current, objects: objects.current,
+      features: features.current, observations: observations.current, pluginControls: controls.current,
+      jobs: jobs.current, plugins: plugins.current,
+    } satisfies { [K in keyof Records]: Readonly<Records[K]> };
+  }
+  function outstandingCancellations(assetId: string) {
+    return tasks.current.filter(t => t.assetId === assetId && t.execution.cancelRequested).map(t => t.id);
+  }
+
   return {
-    watchObservation(
-      sourceId: string,
-      thread: number,
-      callback: (sighting: Api["Sighting"]) => void,
-    ) {
-      return observationsChanged.watch(sourceId + "." + thread, callback);
+    get session() { return snapshot.session; },
+    get run() { return snapshot.run; },
+    get mode() { return snapshot.mode; },
+    get lastThread() { return snapshot.lastThread; },
+    get outage() { return outage; },
+    get activityCount() { return activityCount; },
+    request,
+    send: (input: Unsent) => request({ ...input, requestId: crypto.randomUUID() }),
+    status: (): Status => connection.status,
+    watchStatus: (callback: (status: Status) => void) => watch(statuses, callback),
+    close() {
+      if (connection.status === "closed") return;
+      clearTimeout(retry);
+      change({ status: "closed" });
+      end();
     },
+    get current() { return current(); },
+    picture: (): Records => {
+      const { gateways, assets, tasks, area, ...optional } = current();
+      const present = Object.entries(optional).filter(([, list]) => list.length);
+      return {
+        gateways: [...gateways], assets: [...assets], tasks: [...tasks], ...(area && { area }),
+        ...Object.fromEntries(present.map(([key, list]) => [key, [...list]])),
+      };
+    },
+    watchPicture(callback: () => void) {
+      const stop = watch(pictures, callback);
+      callback();
+      return stop;
+    },
+    asset: assets.get,
+    watchAsset: assets.watch,
+    gateway: gateways.get,
+    watchGateway: gateways.watch,
+    task: tasks.get,
+    watchTask: tasks.watch,
+    object: objects.get,
+    watchObject: objects.watch,
+    feature: features.get,
+    watchFeature: features.watch,
+    plugin: plugins.get,
+    watchPlugin: plugins.watch,
+    mayCommandAssets: (id: string) => controls.get(id)?.mayCommandAssets,
+    watchPluginControl: controls.watch,
+    job: jobs.get,
+    watchJob: jobs.watch,
+    watchLateReport: lateReports.watch,
+    watchArea: (callback: (area: Api["OperatingArea"]) => void) => watch(areas, callback),
+    observation: (sourceId: string, thread: number) => observations.get(threadKey(sourceId, thread)),
+    watchObservation(sourceId: string, thread: number, callback: (sighting: Api["Sighting"]) => void) {
+      return observations.watch(threadKey(sourceId, thread), callback);
+    },
+    watchAssignedJobs(callback: (job: Api["AttributedJob"]) => void) {
+      assignedJobs.add(callback);
+      return () => assignedJobs.delete(callback);
+    },
+    watchManagement(callback: (message: Api["Management"]) => void) {
+      management.add(callback);
+      return () => management.delete(callback);
+    },
+
     async sightings(sourceId: string, thread: number) {
-      const body = await readRun("observations/" + encodeURIComponent(sourceId) + "/" + thread);
-      if (
-        !isSightingHistory(body) ||
-        body.run !== snapshot.run ||
-        body.sourceId !== sourceId ||
-        body.thread !== thread ||
-        body.sightings.some(
-          ({ measurement }) => measurement.sourceId !== sourceId || measurement.thread !== thread,
-        )
-      )
-        throw new ValidationError("Invalid sighting history");
+      const resource = "observations/" + encodeURIComponent(sourceId) + "/" + thread;
+      const body = await read(resource, api.isSightingHistory, "sighting history", data =>
+        data.sourceId === sourceId && data.thread === thread &&
+        data.sightings.every(({ measurement: m }) => m.sourceId === sourceId && m.thread === thread));
       return body.sightings;
     },
-    observation: (sourceId: string, thread: number) => observations.get(sourceId + "." + thread),
-    object: (id: string) => objects.get(id),
-    watchObject: objectsChanged.watch,
     async upload(input: Api["Upload"], bytes: Uint8Array) {
-      if (!isUpload(input)) throw new ValidationError("Invalid upload");
+      if (!api.isUpload(input)) throw new ValidationError("Invalid upload");
       const body = new FormData();
       body.set("metadata", JSON.stringify(input));
       body.set("content", new Blob([bytes.slice()]));
-      const reply = await postRun("objects", input.requestId, body);
-      if (!isUploadReply(reply) || reply.requestId !== input.requestId)
-        throw new ValidationError("Invalid upload reply");
-      return reply;
-    },
-    async heightAt({ latitude, longitude }: { latitude: number; longitude: number }) {
-      const body = await readRun("maps/height?latitude=" + latitude + "&longitude=" + longitude);
-      if (!isGroundHeight(body)) throw new ValidationError("Invalid ground height");
-      return body.height;
-    },
-    async terrainTile(z: number, x: number, y: number) {
-      const response = await getRun("maps/terrain/" + z + "/" + x + "/" + y);
-      return new Uint8Array(await response.arrayBuffer());
-    },
-    async vectorTile(z: number, x: number, y: number) {
-      const response = await getRun("maps/tiles/" + z + "/" + x + "/" + y);
-      return new Uint8Array(await response.arrayBuffer());
-    },
-    async mapInfo() {
-      const info = await readRun("maps");
-      if (!isMapInfo(info)) throw new ValidationError("Invalid map information");
-      return info;
-    },
-    async mapProviders() {
-      const providers = await readRun("maps/providers");
-      if (!isMapProviders(providers)) throw new ValidationError("Invalid providers");
-      return providers;
-    },
-    async setMapProviders(input: Api["SetMapProviders"]) {
-      if (!isSetMapProviders(input)) throw new ValidationError("Invalid provider selection");
-      const reply = await postRun("maps/providers", input.requestId, JSON.stringify(input));
-      if (!isMapProvidersReply(reply) || reply.requestId !== input.requestId)
-        throw new ValidationError("Invalid provider reply");
-      return reply;
+      return postRun("objects", input.requestId, body, api.isUploadReply, "upload");
     },
     async download(objectId: string) {
-      if (!isObjectId(objectId)) throw new ValidationError("Invalid Object ID");
-      const response = await getRun("objects/" + encodeURIComponent(objectId));
-      return new Uint8Array(await response.arrayBuffer());
+      if (!api.isObjectId(objectId)) throw new ValidationError("Invalid Object ID");
+      return bytes("objects/" + encodeURIComponent(objectId));
     },
-    feature: (id: string) => features.get(id),
-    watchFeature: featuresChanged.watch,
-    watchArea: (callback: (value: Api["OperatingArea"]) => void) =>
-      areaChanged.watch("area", callback),
-    picture: (): Records => ({
-      ...(area && { area }),
-      ...(objects.size && { objects: [...objects.values()] }),
-      ...(features.size && { features: [...features.values()] }),
-      ...(observations.size && { observations: [...observations.values()] }),
-      ...(controls.size && { pluginControls: [...controls.values()] }),
-      ...(jobs.size && { jobs: [...jobs.values()] }),
-      ...(plugins.size && { plugins: [...plugins.values()] }),
-      gateways: [...gateways.values()],
-      assets: [...assets.values()],
-      tasks: [...tasks.values()],
-    }),
-    trail,
+    async heightAt({ latitude, longitude }: { latitude: number; longitude: number }) {
+      const path = `maps/height?latitude=${latitude}&longitude=${longitude}`;
+      return (await read(path, api.isGroundHeight, "ground height")).height;
+    },
+    terrainTile: (z: number, x: number, y: number) => bytes(`maps/terrain/${z}/${x}/${y}`),
+    vectorTile: (z: number, x: number, y: number) => bytes(`maps/tiles/${z}/${x}/${y}`),
+    mapInfo: () => read("maps", api.isMapInfo, "map information"),
+    mapProviders: () => read("maps/providers", api.isMapProviders, "providers"),
+    async setMapProviders(input: Api["SetMapProviders"]) {
+      if (!api.isSetMapProviders(input)) throw new ValidationError("Invalid provider selection");
+      return postRun("maps/providers", input.requestId, JSON.stringify(input), api.isMapProvidersReply, "provider");
+    },
+    trail(assetId: string) {
+      return read(assetPath(assetId) + "trail", api.isTrail, "trail", trail => trail.assetId === assetId);
+    },
     stateAt,
     async assetAt(assetId: string, at: string) {
       return (await stateAt(assetId, at)).asset;
     },
-    workHistory,
+    async workHistory(assetId: string) {
+      const { decisions } = await read(assetPath(assetId) + "work", api.isWorkHistory, "work history", data =>
+        data.assetId === assetId && data.decisions.every(d => {
+          if (d.type === "accepted") return d.task.assetId === assetId && !wrongView(d.task);
+          if (d.type === "cancelRequested" || d.type === "reordered") return ("requestedBy" in d) === (kind !== "gateway");
+          return d.type !== "refused" || kind !== "gateway" || !("requestedBy" in d);
+        }), true);
+      return decisions;
+    },
     async jobResults(jobId: string) {
-      if (!isJobId(jobId)) throw new ValidationError("Invalid Job ID");
-      const body = await readRun("jobs/" + jobId + "/results");
-      if (!isJobResults(body) || body.run !== snapshot.run || body.jobId !== jobId)
-        throw new ValidationError("Invalid Job results");
+      if (!api.isJobId(jobId)) throw new ValidationError("Invalid Job ID");
+      const body = await read(`jobs/${jobId}/results`, api.isJobResults, "Job results", data => data.jobId === jobId);
       return body.results;
     },
     async replaceJobResults(jobId: string, input: Api["ReplaceJobResults"]) {
-      if (!isJobId(jobId) || !isReplaceJobResults(input))
-        throw new ValidationError("Invalid Job results");
-      const reply = await postRun(
-        "jobs/" + jobId + "/results",
-        input.requestId,
-        JSON.stringify(input),
-      );
-      if (
-        !isJobResultsReply(reply) ||
-        reply.requestId !== input.requestId ||
-        (reply.type === "accepted" && reply.jobId !== jobId)
-      )
-        throw new ValidationError("Invalid Job results reply");
+      if (!api.isJobId(jobId) || !api.isReplaceJobResults(input)) throw new ValidationError("Invalid Job results");
+      const reply = await postRun(`jobs/${jobId}/results`, input.requestId, JSON.stringify(input), api.isJobResultsReply, "Job results");
+      if (reply.type === "accepted" && reply.jobId !== jobId) throw new ValidationError("Invalid Job results reply");
       return reply;
     },
     async featureHistory(featureId: string) {
-      const body = await readRun("features/" + encodeURIComponent(featureId), true);
-      if (
-        !isFeatureHistory(body) ||
-        body.run !== snapshot.run ||
-        body.featureId !== featureId ||
-        body.events.some(
-          (event) => event.feature.id !== featureId || !allowedFeature(event.feature),
-        )
-      )
-        throw new ValidationError("Invalid feature history");
+      const body = await read("features/" + encodeURIComponent(featureId), api.isFeatureHistory, "feature history", data =>
+        data.featureId === featureId && data.events.every(e => e.feature.id === featureId && !wrongView(e.feature)), true);
       return body.events;
-    },
-    get outage() {
-      return outage;
-    },
-    get activityCount() {
-      return activityCount;
     },
     async activity(range?: ActivityRange) {
       if (range && range.run !== snapshot.run) throw new ValidationError("Different Run");
-      const query = range ? "?after=" + range.after + "&through=" + range.through : "";
-      const body = await readRun("activity" + query);
-      const { session } = snapshot;
-      if (
-        session.kind !== "interface" ||
-        !isActivity(body) ||
-        body.run !== snapshot.run ||
-        (session.role !== "admin" && body.events.some((event) => event.type === "management"))
-      )
-        throw new ValidationError("Invalid activity");
-      return body.events;
+      const query = range ? `?after=${range.after}&through=${range.through}` : "";
+      const { events } = await read("activity" + query, api.isActivity, "activity", data =>
+        snapshot.session.kind === "interface" && (admin(snapshot.session) || !data.events.some(e => e.type === "management")));
+      return events;
     },
     queueDiffers(assetId: string) {
       const asset = assets.get(assetId);
       if (!asset) return;
       const confirmed = asset.queue?.taskIds ?? [];
-      return (
-        asset.wantedQueue.length !== confirmed.length ||
-        asset.wantedQueue.some((id, index) => id !== confirmed[index])
-      );
+      return asset.wantedQueue.length !== confirmed.length || asset.wantedQueue.some((id, i) => id !== confirmed[i]);
     },
     outstandingCancellations,
     delivery(assetId: string) {
       const { session } = snapshot;
-      if (
-        status !== "live" ||
-        session.kind !== "gateway" ||
-        !gateways.get(session.id)?.assetIds.includes(assetId)
-      )
+      if (connection.status !== "live" || session.kind !== "gateway" || !gateways.get(session.id)?.assetIds.includes(assetId))
         return;
       const asset = assets.get(assetId)!;
       const cancellations = outstandingCancellations(assetId);
       return {
         ...(cancellations.length && { cancellations }),
         // A displaced Task can still be wanted while its outcome is unknown.
-        tasks: asset.wantedQueue
-          .map((id) => tasks.get(id)!)
-          .filter((task) => task.execution.state !== "running" || task.id === asset.running?.taskId),
+        tasks: asset.wantedQueue.map(id => tasks.get(id)!)
+          .filter(task => task.execution.state !== "running" || task.id === asset.running?.taskId),
         requestedSettings: asset.requestedSettings,
       };
-    },
-    task: (id: string) => tasks.get(id),
-    watchTask: tasksChanged.watch,
-    watchAsset: assetsChanged.watch,
-    get lastThread() {
-      return snapshot.lastThread;
-    },
-    plugin: (id: string) => plugins.get(id),
-    mayCommandAssets: (id: string) => controls.get(id)?.mayCommandAssets,
-    watchPluginControl: controlsChanged.watch,
-    job: (id: string) => jobs.get(id),
-    watchJob: jobsChanged.watch,
-    watchAssignedJobs(callback: (job: Api["AttributedJob"]) => void) {
-      assignedJobs.add(callback);
-      return () => assignedJobs.delete(callback);
-    },
-    watchPlugin: pluginsChanged.watch,
-    watchGateway: gatewaysChanged.watch,
-    watchManagement(callback: (message: Api["Management"]) => void) {
-      management.add(callback);
-      return () => management.delete(callback);
-    },
-    watchLateReport: lateReports.watch,
-    get session() {
-      return snapshot.session;
-    },
-    get run() {
-      return snapshot.run;
-    },
-    get mode() {
-      return snapshot.mode;
-    },
-    asset: (id: string) => assets.get(id),
-    gateway: (id: string) => gateways.get(id),
-    request,
-    status: (): Status => status,
-    watchPicture(callback: () => void) {
-      pictureChanged.add(callback);
-      callback();
-      return () => {
-        pictureChanged.delete(callback);
-      };
-    },
-    watchStatus(callback: (status: Status) => void) {
-      listeners.add(callback);
-      return () => {
-        listeners.delete(callback);
-      };
-    },
-    close: () => {
-      if (status === "closed") return;
-      clearTimeout(retry);
-      change("closed");
-      end();
     },
   };
 }

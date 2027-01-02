@@ -2,10 +2,9 @@
 import type { Api } from "@atlas-field-systems/api";
 import { useEffect } from "react";
 import { create } from "zustand";
-import { desk, useEvents, type Event } from "./core";
-import { send } from "./work";
+import { desk, useActivity, type Event } from "./core";
 
-export type Device = Api["Device"];
+type Device = Api["Device"];
 type Sources = Awaited<ReturnType<typeof desk.mapInfo>>;
 export type SourceId = keyof Sources;
 type System = { devices: Device[]; service?: Api["ServiceStatus"] & { startedAt: number }; sources?: Sources; keys?: Awaited<ReturnType<typeof desk.mapProviders>> };
@@ -13,7 +12,7 @@ export const useSystem = create<System>(() => ({ devices: [] }));
 
 async function read() {
   if (desk.status() !== "live") return;
-  const [devices, service] = await Promise.all([send({ type: "devices" }), send({ type: "service" })]);
+  const [devices, service] = await Promise.all([desk.send({ type: "devices" }), desk.send({ type: "service" })]);
   if ("devices" in devices) useSystem.setState({ devices: devices.devices });
   if ("status" in service) useSystem.setState({ service: { ...service.status, startedAt: Date.now() - service.status.uptimeMs } });
   const [sources, keys] = await Promise.all([desk.mapInfo(), desk.mapProviders()]);
@@ -27,7 +26,7 @@ export function useSystemFeed(open: boolean) {
     if (!open) return;
     refresh();
     const timer = setInterval(refresh, 5000);
-    const stop = useEvents.subscribe((events, old) => { if (events.slice(old.length).some(joins)) refresh(); });
+    const stop = useActivity.subscribe(({ batch }) => { if (batch?.events.some(joins)) refresh(); });
     return () => { clearInterval(timer); stop(); };
   }, [open]);
 }
@@ -36,11 +35,21 @@ export const sourceName = { openfreemap: "OpenFreeMap", mapterhorn: "Mapterhorn"
 export const supplies = { tiles: "Roads and names", terrain: "Ground height" } as const;
 
 type Change = Extract<Event, { type: "management" }>;
-/** Everything asked of a Gateway, each with its latest outcome, oldest first. */
+export type Edit = { value: string; outcome: Change["outcome"]; unused: boolean };
+/** A reply updates the request in place. The order of requests decides which settings a restart picked up. */
 export function changesTo(events: Event[], gatewayId: string) {
-  const changes = new Map<string, Change>();
-  for (const event of events) if (event.type === "management" && event.gatewayId === gatewayId) changes.set(event.managementId, event);
-  return [...changes.values()];
+  const requests = new Map<string, Change>();
+  for (const event of events) if (event.type === "management" && event.gatewayId === gatewayId) requests.set(event.managementId, event);
+  const changes = [...requests.values()];
+  const restart = changes.findLastIndex(c => c.action.type === "restart" && c.outcome.status === "succeeded");
+  const edits = { gateway: new Map<string, Edit>(), fieldlink: new Map<string, Edit>() };
+  let restarting = false;
+  changes.forEach((last, i) => {
+    const { action, outcome } = last;
+    if (action.type === "edit") edits[action.target].set(action.setting, { value: String(action.value), outcome, unused: i > restart && outcome.status === "succeeded" });
+    else if (outcome.status === "relayed") restarting = true;
+  });
+  return { edits, restarting };
 }
 /** The events that concern one connected thing, by its ID. */
 export function concerns(event: Event, id: string) {

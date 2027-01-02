@@ -31,11 +31,11 @@ test("Disconnect keeps a delayed discovery reply from registering Mule until Con
   await wait(() => assert.ok(frame.measurements.some(
     m => m.link.kind === "field" && m.up.bytesPerSecond > 0 && m.down.bytesPerSecond === 0,
   )));
-  assert.equal(frame.rovers[0].assignment, undefined);
+  assert.equal(frame.rovers[0]!.assignment, undefined);
   await act({ kind: "disconnect", rover });
   await act({ kind: "profile", profile: { link, up: clear, down: clear } });
   await sleep(delayMs + 1000);
-  assert.equal(frame.rovers[0].enabled, false);
+  assert.equal(frame.rovers[0]?.enabled, false);
   assert.equal(frame.core.picture.assets.length, 0);
   await act({ kind: "connect", rover });
   await wait(() => assert.equal(frame.core.picture.assets[0]?.contact.status, "yes"));
@@ -160,7 +160,11 @@ test("an agent compares both cuts against the public Atlas API and replaces the 
     const failure = frame!.recent.findLast((e) => e.item.source === "rover" && e.item.update?.taskId === task);
     assert.ok(failure?.item.source === "rover");
     const { reportId } = failure.item;
+    // The first patrol step can coincide with Fail. Keep the cut through a
+    // full step so the delayed Fieldlink can deliver both reports to North.
     await wait(() => assert.notDeepEqual(local(rover).position, position));
+    const firstStep = local(rover).position;
+    await wait(() => assert.notDeepEqual(local(rover).position, firstStep));
     assert.equal(desk.task(task)?.execution.state, "running");
     assert.equal((await trail(scout)).length, prior);
     if (shared) assert.equal((await trail(mule)).length, other);
@@ -196,12 +200,12 @@ test("an agent compares both cuts against the public Atlas API and replaces the 
   await act({ kind: "restore", link: field });
   await wait(() => assert.equal(desk.asset(scout)?.contact.status, "yes"));
   const saved = frame!.setup;
-  assert.equal(saved.profiles[0].up.delayMs, delayMs);
+  assert.equal(saved.profiles[0]?.up.delayMs, delayMs);
   await act({ kind: "load", setup: empty });
   await act({ kind: "addGateway", gateway: { key: "ridge", name: "Ridge" } });
-  await act({ kind: "addRover", rover: { ...saved.rovers[0], via: "ridge" } });
+  await act({ kind: "addRover", rover: { ...saved.rovers[0]!, via: "ridge" } });
   await wait(() => assert.equal(atCore("scout").contact.status, "yes"));
-  assert.equal(frame!.core.picture.gateways[0].name, "Ridge");
+  assert.equal(frame!.core.picture.gateways[0]?.name, "Ridge");
   assert.notEqual(frame!.run, first);
   assert.equal((await api.act(first, { kind: "load", setup: twoRovers })).applied, false);
   await act({

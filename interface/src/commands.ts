@@ -1,11 +1,11 @@
 // What an Asset can be told to do. Its details and Find offer the same actions.
-import type { Asset, Task } from "./core";
+import { useTasks, type Asset } from "./core";
 import { commandName } from "./format";
 import { pauseOf } from "./state";
 import { useUi } from "./ui";
-import { ask } from "./work";
+import { ask, unfinished } from "./work";
 
-export type Action = { text: string; pressed?: boolean; waiting?: boolean; /** The Asset says it cannot do this right now. */ off?: boolean; run(): void };
+type Action = { text: string; pressed?: boolean; waiting?: boolean; /** The Asset says it cannot do this right now. */ off?: boolean; run: () => void };
 
 export function actionsFor(asset: Asset): Action[] {
   const { picking } = useUi.getState();
@@ -13,7 +13,7 @@ export function actionsFor(asset: Asset): Action[] {
   const actions = commands.map((command): Action => ({
     text: command === "move-to" && picking ? "Pick a point" : commandName[command],
     pressed: command === "move-to" && picking === asset.id,
-    off: !(asset.availability as string[]).includes(command),
+    off: !asset.availability.includes(command),
     run() {
       if (command === "move-to") {
         const { screen, go } = useUi.getState();
@@ -36,8 +36,8 @@ export function actionsFor(asset: Asset): Action[] {
 }
 
 /** What sending one more Task means for the ones an Asset already has. */
-export function queueFor(asset: Asset, tasks: Task[]) {
-  const count = tasks.filter(t => t.assetId === asset.id && ["pending", "queued", "running"].includes(t.execution.state)).length;
+export function useQueue(asset: Asset) {
+  const count = useTasks(asset.id).filter(unfinished).length;
   const { reported, pending } = pauseOf(asset);
   const replace = reported || pending ? "Replace queue" : "Do it now";
   const pause = pending ? `${pending}.` : reported && `${asset.name} is paused.`;

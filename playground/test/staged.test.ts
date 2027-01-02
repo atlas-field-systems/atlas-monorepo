@@ -24,7 +24,7 @@ test("Mule starts at its staged position and returns to its saved home", async t
   const fix = () => desk.picture().assets[0]?.reports.find(r => r.report === "position")?.position;
   await t.waitFor(() => assert.deepEqual(fix(), position), { timeout: 10000 });
   const reply = await desk.request({
-    type: "command", requestId: crypto.randomUUID(), assetId: desk.picture().assets[0].id,
+    type: "command", requestId: crypto.randomUUID(), assetId: desk.picture().assets[0]!.id,
     action: { command: "return-home" },
   });
   assert.ok("taskId" in reply);

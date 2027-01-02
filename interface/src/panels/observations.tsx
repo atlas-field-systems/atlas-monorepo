@@ -1,4 +1,4 @@
-import { useEvents, useNow, type Sighting } from "../core";
+import { sourceName, useActivity, useNow, usePicture, type Sighting } from "../core";
 import { age, clock, minute, speed, stretch, ticksOf } from "../format";
 import { sightingSymbol } from "../map/symbols";
 import { useSeen } from "../seen";
@@ -6,17 +6,16 @@ import { idOf, sensorName, timeOf, titleOf, whereabouts } from "../sightings";
 import { useTracks } from "../tracks";
 import { useUi, type Selected } from "../ui";
 import { timeOf as happened } from "../work";
-import { useNames } from "./activity";
 import { Mark, PanelHead, Tab, useSearch } from "./list";
 
 export function ObservationTab({ sighting }: { sighting: Sighting }) {
   const now = useNow();
-  const names = useNames();
   const { sourceId, sensor, confidence, location, velocity } = sighting.measurement;
+  const source = usePicture(() => sourceName(sourceId));
   const item: Selected = { type: "sighting", id: idOf(sighting) };
   return (
     <Tab item={item} mark={<Mark item={item} sidc={sightingSymbol(sighting).sidc} />}
-      kind={names(sourceId) + ", " + sensorName[sensor].toLowerCase()} fresh={age(now - timeOf(sighting))} name={titleOf(sighting)}
+      kind={source + ", " + sensorName[sensor].toLowerCase()} fresh={age(now - timeOf(sighting))} name={titleOf(sighting)}
       info={[{ text: whereabouts(location), part: "where" }, velocity && { text: speed(Math.hypot(velocity.east, velocity.north)) }]}
       end={{ text: confidence === undefined ? undefined : Math.round(confidence * 100) + "%", part: "confidence" }} />
   );
@@ -26,7 +25,8 @@ export function ObservationTab({ sighting }: { sighting: Sighting }) {
 function Filter() {
   const now = useNow();
   const { layers, seen } = useUi();
-  const start = useEvents(events => events[0] && happened(events[0])) ?? now;
+  const first = useActivity(({ events }) => events.at(0));
+  const start = first ? happened(first) : now;
   const from = seen.from ?? start, to = seen.to ?? now;
   const part = (time: number) => ((time - start) / Math.max(1, now - start)) * 100 + "%";
   const { ticks } = ticksOf(start, now - (now - start) * 0.1, (now - start) / 5);
@@ -57,11 +57,11 @@ function Filter() {
 
 export function Observations() {
   const sightings = useSeen();
-  const names = useNames();
+  usePicture(p => p.plugins);
   const search = useSearch();
   const shown = sightings.filter(s => {
     const { classification, sensor, sourceId, note } = s.measurement;
-    return search.matches(classification.kind, classification.affiliation, sensorName[sensor], names(sourceId), note, idOf(s));
+    return search.matches(classification.kind, classification.affiliation, sensorName[sensor], sourceName(sourceId), note, idOf(s));
   });
   return (
     <>

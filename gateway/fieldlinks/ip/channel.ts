@@ -1,5 +1,8 @@
+import * as z from "zod/mini";
 import { createInterface } from "node:readline";
 import type { TLSSocket } from "node:tls";
+
+const frame = z.looseObject({});
 
 // Both peers expect traffic even when Scout has stopped moving.
 export function channel(socket: TLSSocket) {
@@ -8,11 +11,10 @@ export function channel(socket: TLSSocket) {
     if (socket.writable) socket.write(JSON.stringify(frame) + "\n");
   };
   const silence = setTimeout(() => socket.destroy(), 5000);
-  function beat() {
+  const pulse = setTimeout(() => {
     send({ heartbeat: true });
-    pulse = setTimeout(beat, 1000);
-  }
-  let pulse = setTimeout(beat, 1000);
+    pulse.refresh();
+  }, 1000);
   socket.on("data", () => silence.refresh());
   socket.on("error", () => socket.destroy());
   input.on("error", () => socket.destroy());
@@ -24,7 +26,7 @@ export function channel(socket: TLSSocket) {
   async function* messages() {
     try {
       for await (const line of input) {
-        const message = JSON.parse(line);
+        const message = frame.parse(JSON.parse(line));
         if (!message.heartbeat) yield message;
       }
     } catch (error) {

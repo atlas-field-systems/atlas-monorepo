@@ -1,11 +1,12 @@
 {
+  "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "strict": true,
     "paths": {
-      "jsts/org/locationtech/jts/io/GeoJSONReader.js": ["./src/geojson-reader.d.ts"]
+      "jsts/org/locationtech/jts/io/GeoJSONReader.js": ["./src/geojson-reader.d.ts"],
+      "jsts/org/locationtech/jts/operation/buffer/BufferOp.js": ["./src/buffer-op.d.ts"]
     },
     "module": "NodeNext",
-    "target": "ES2023",
+    "target": "ES2024",
     "rootDir": "src",
     "outDir": "dist",
     "declaration": true,

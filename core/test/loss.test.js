@@ -1,11 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { setDefaultCACertificates } from "node:tls";
-import { connect, login } from "@atlas-field-systems/client";
+import { login } from "@atlas-field-systems/client";
 import examples from "../../protocol/examples/observations.json" with { type: "json" };
-import { fixture } from "./fixture.js";
+import { fixture, openClient, readEntries } from "./fixture.js";
 
 test("Core and client each detect silence first for all roles in open and normal Runs", async (t) => {
   const Original = globalThis.WebSocket;
@@ -43,8 +41,7 @@ test("Core and client each detect silence first for all roles in open and normal
     const initialAdmin = { username: "manager", password: "private" };
     const { url } = await f.start(true, { mode, initialAdmin });
     async function attach(identity) {
-      const c = await connect(url, identity);
-      t.after(c.close);
+      const c = await openClient(t, url, identity);
       return c;
     }
     async function desk(name) {
@@ -57,11 +54,7 @@ test("Core and client each detect silence first for all roles in open and normal
       });
     }
     const admin = await desk("observer");
-    const entries = () =>
-      readFileSync(join(f.data, admin.run + ".jsonl"), "utf8")
-        .trim()
-        .split("\n")
-        .map(JSON.parse);
+    const entries = () => readEntries(f.data, admin.run);
     for (const direction of ["incoming", "outgoing"]) {
       const name = direction;
       const { key } =

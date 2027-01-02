@@ -1,11 +1,8 @@
 import { setImmediate } from "node:timers/promises";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { connect, ValidationError } from "@atlas-field-systems/client";
-import { isEntry } from "@atlas-field-systems/api";
-import { fixture } from "./fixture.js";
+import { fixture, readEntries } from "./fixture.js";
 import { capture } from "./capture.js";
 
 const northId = { kind: "gateway", name: "North" };
@@ -45,15 +42,7 @@ async function setup(t, asset = scout) {
   const north = await open(northId);
   assert.equal((await register(north, asset)).assetId, "A1");
   const desk = await open(deskId);
-  const entries = () =>
-    readFileSync(join(data, north.run + ".jsonl"), "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => {
-        const entry = JSON.parse(line);
-        assert.ok(isEntry(entry));
-        return entry;
-      });
+  const entries = () => readEntries(data, north.run);
   return {
     north,
     desk,
@@ -886,6 +875,7 @@ test("Fieldlink handoff or Asset evidence prevents Gateway confirmation until th
   assert.equal((await desk.request(handoff)).type, "refused");
   assert.equal((await north.request(handoff)).type, "accepted");
   assert.equal(entries().at(-1).type, "handedOff");
+  assert.deepEqual((await desk.activity()).find(e => e.type === "handedOff"), entries().at(-1));
   await north.request(confirm(["T2", "T3"], 12));
   await north.request(execution("T2", "running", 13));
   for (const id of ["T1", "T2", "T3"]) {

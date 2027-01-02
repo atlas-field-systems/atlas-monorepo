@@ -1,10 +1,9 @@
 // Every camera move the page makes. MapLibre's own animations keep the ground height they started from, which swings a
 // tilted map off its target and can end inside a mountain, so moves here carry the height along.
 import type { Map } from "maplibre-gl";
-import { metres, point, type Point } from "../geo";
+import { lngLat, metres, point, type Point } from "../geo";
 import { menuOn, useUi } from "../ui";
 
-const at = ({ latitude, longitude }: Point): [number, number] => [longitude, latitude];
 type Spot = Point & { altitude?: number };
 type Move = { center?: Point; height?: number; zoom?: number; pitch?: number; bearing?: number; padding?: { left?: number; right?: number; bottom?: number } };
 const settle = (part: number) => 1 - (1 - part) ** 3;
@@ -22,7 +21,7 @@ export function covered(ui = useUi.getState()) {
 
 export function cameraOf(map: Map) {
   const container = map.getContainer();
-  const groundAt = (position: Point) => map.queryTerrainElevation(at(position)) ?? 0;
+  const groundAt = (position: Point) => map.queryTerrainElevation(lngLat(position)) ?? 0;
   /** The ground in the middle of what the panels leave free. */
   function middle({ left = 0, right = 0, bottom = 0 }: Partial<ReturnType<typeof covered>> = covered()) {
     return point(map.unproject([(left + container.clientWidth - right) / 2, (container.clientHeight - bottom) / 2]).toArray());
@@ -50,7 +49,7 @@ export function cameraOf(map: Map) {
     const elevation = groundAt(center);
     const zoom = map.getZoom(), down = Math.cos((map.getPitch() * Math.PI) / 180);
     const height = map.getCenterElevation() + away(zoom, map.getCenter().lat) * down;
-    map.jumpTo({ center: at(center), zoom: Math.log2((away(0, center.latitude) * down) / (height - elevation)), elevation });
+    map.jumpTo({ center: lngLat(center), zoom: Math.log2((away(0, center.latitude) * down) / (height - elevation)), elevation });
     map.setCenterClampedToGround(true);
   }
   let held = false;
@@ -152,7 +151,7 @@ export function cameraOf(map: Map) {
     const width = container.clientWidth - left - right - aside, height = container.clientHeight - bottom - above;
     const bearing = level ? 0 : map.getBearing(), turn = (bearing * Math.PI) / 180;
     // Half the size of everything in meters, measured along the screen.
-    const half = spots.map(p => {
+    const half = spots.map((p): [number, number] => {
       const e = (p.longitude - center.longitude) * 111_320 * Math.cos((center.latitude * Math.PI) / 180), n = (p.latitude - center.latitude) * 111_320;
       return [Math.abs(e * Math.cos(turn) - n * Math.sin(turn)), Math.abs(e * Math.sin(turn) + n * Math.cos(turn))];
     });

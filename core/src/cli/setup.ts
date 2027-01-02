@@ -1,5 +1,7 @@
+import type { parseArgs } from "node:util";
 import { activeRun } from "../active.js";
 import { request } from "node:http";
+import { text } from "node:stream/consumers";
 import { randomBytes, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { cpSync, renameSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -11,35 +13,38 @@ import { setTimeout as delay } from "node:timers/promises";
 import { isLogin } from "@atlas-field-systems/api";
 import { access } from "../access.js";
 import { createAuthority, machineCertificate } from "./certificates.js";
-import { apiLabel, docker } from "./plugins.js";
-import { running, type Core } from "./containers.js";
+import { inspectImage, docker } from "./plugins.js";
+import { running } from "./containers.js";
+import type { Core, LocalRequest } from "../config.js";
 
-export const setupOptions = {
-  image: { type: "string" },
+export const settings = {
   data: { type: "string" },
   port: { type: "string" },
   tls: { type: "string" },
   address: { type: "string" },
   interface: { type: "string", multiple: true },
+  "clear-address": { type: "boolean" },
+  "clear-interfaces": { type: "boolean" },
+} as const;
+export const setupOptions = {
+  ...settings,
+  image: { type: "string" },
   open: { type: "boolean" },
   username: { type: "string" },
   "password-file": { type: "string" },
 } as const;
+type Options = ReturnType<typeof parseArgs<{ options: typeof setupOptions }>>["values"];
 
-export function credentials(username: string, file?: string) {
+function credentials(username: string, file?: string) {
   const supplied = file && readFileSync(file, "utf8").replace(/\r?\n$/, "");
   const password = supplied || randomBytes(24).toString("base64url");
   const login = { username: username.toLowerCase(), password };
   if (!isLogin(login)) throw Error("Invalid username or password");
-  return { login, output: { username: login.username, password: supplied ? undefined : password } };
+  const output = { username: login.username, password: supplied ? undefined : password };
+  return { login, output, summary: login.username + (supplied ? "" : "\nPassword: " + password) };
 }
 
-function networkSettings(options: {
-  port?: string;
-  address?: string;
-  interface?: string[];
-  open?: boolean;
-}) {
+function networkSettings(options: Options) {
   const port = Number(options.port ?? 8443);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error("Invalid port");
   const address = options.address;
@@ -53,29 +58,16 @@ function networkSettings(options: {
   return { port, address, interfaces };
 }
 
-export function setup(
-  home: string,
-  options: {
-    data?: string;
-    tls?: string;
-    port?: string;
-    address?: string;
-    open?: boolean;
-    image?: string;
-    interface?: string[];
-    username?: string;
-    "password-file"?: string;
-  },
-) {
+export function setup(home: string, options: Options) {
   const file = join(home, "core.json");
   const data = resolve(options.data ?? join(home, "data"));
   const tls = resolve(options.tls ?? join(home, "tls"));
   const database = join(data, "atlas.sqlite");
   if (existsSync(file) || existsSync(database)) throw Error("Core is already set up");
   const { port, address, interfaces } = networkSettings(options);
-  const { login, output } = credentials(options.username ?? "admin", options["password-file"]);
+  const { login, output, summary } = credentials(options.username ?? "admin", options["password-file"]);
   const image = options.image ?? "ghcr.io/atlas-field-systems/atlas-core";
-  const { api, imageId } = coreImage(image);
+  const { api, imageId } = inspectImage(image);
   const container = "atlas-core-" + randomUUID();
   const network = container + "-net";
   const mode: Core["mode"] = options.open ? "open" : "normal";
@@ -83,36 +75,21 @@ export function setup(
   mkdirSync(data, { recursive: true, mode: 0o700 });
   const ca = createAuthority(home);
   const config = { container, network, image, data, tls, ca, mode, port, address, interfaces };
-  if (!options.open) docker(["network", "create", network]);
-  try {
-    machineCertificate(config);
-    createContainer(config, imageId);
-  } catch (error) {
-    if (!options.open) docker(["network", "rm", network]);
-    throw error;
-  }
-  const db = new DatabaseSync(database);
+  using rollback = new DisposableStack();
+  if (mode === "normal") createNetwork(network, rollback);
+  machineCertificate(config);
+  createContainer(config, imageId);
+  rollback.move();
+
+  using db = new DatabaseSync(database);
   access(db, () => new Date(), login);
-  db.close();
   writeFileSync(file, JSON.stringify(config), { mode: 0o600 });
-  return {
-    ...config,
-    ...output,
-    api,
-    message:
-      "Core API " +
-      api +
-      " installed at " +
-      data +
-      "\nAdmin: " +
-      output.username +
-      (output.password ? "\nPassword: " + output.password : ""),
-  };
+  return { ...config, ...output, api, message: `Core API ${api} installed at ${data}\nAdmin: ${summary}` };
 }
 
-function coreImage(image: string) {
-  const info = JSON.parse(docker(["image", "inspect", "-f", "{{json .}}", "--", image]));
-  return { api: apiLabel(info.Config.Labels?.["org.atlas.api"]), imageId: info.Id as string };
+function createNetwork(name: string, rollback: DisposableStack) {
+  docker(["network", "create", name]);
+  rollback.defer(() => docker(["network", "rm", name]));
 }
 
 function createContainer(config: Core, image: string) {
@@ -120,26 +97,13 @@ function createContainer(config: Core, image: string) {
   const bindings = ["--network", mode === "open" ? "host" : network];
   if (mode === "normal") {
     for (const ip of new Set(["127.0.0.1", address]))
-      if (ip) bindings.push("-p", ip + ":" + port + ":" + port);
+      if (ip) bindings.push("-p", `${ip}:${port}:${port}`);
   }
   docker([
-    "create",
-    "--pull=never",
-    "--name",
-    container,
-    "--init",
-    "--restart=on-failure",
-    "--user",
-    process.getuid!() + ":" + process.getgid!(),
-    ...bindings,
-    "-v",
-    data + ":/data",
-    "-v",
-    tls + ":/tls:ro",
-    "-e",
-    "ATLAS_CONFIG=" + JSON.stringify({ mode, port, interfaces }),
-    "--",
-    image,
+    "create", "--pull=never", "--name", container, "--init", "--restart=on-failure",
+    "--user", process.getuid!() + ":" + process.getgid!(), ...bindings,
+    "-v", data + ":/data", "-v", tls + ":/tls:ro",
+    "-e", "ATLAS_CONFIG=" + JSON.stringify({ mode, port, interfaces }), "--", image,
   ]);
 }
 
@@ -149,19 +113,7 @@ export function betweenRuns(config: Core, container = config.container) {
     throw Error("End the active Run with atlas-core end-run --stop before maintenance");
 }
 
-export function configureCore(
-  file: string,
-  config: Core,
-  options: {
-    port?: string;
-    data?: string;
-    tls?: string;
-    address?: string;
-    interface?: string[];
-    "clear-address"?: boolean;
-    "clear-interfaces"?: boolean;
-  },
-) {
+export function configureCore(file: string, config: Core, options: Pick<Options, keyof typeof settings>) {
   if (!config.data || !config.tls) throw Error("Expected CLI setup");
   const stopped = (name: string) => {
     if (running(name)) throw Error("Stop Core before configuring settings");
@@ -176,10 +128,7 @@ export function configureCore(
   const data = resolve(options.data ?? config.data);
   const tls = resolve(options.tls ?? config.tls);
   const next = { ...config, ...network, data, tls };
-  const copies = [
-    [config.data, data],
-    [config.tls, tls],
-  ].filter(([from, to]) => from !== to);
+  const copies = ([[config.data, data], [config.tls, tls]] as const).filter(([from, to]) => from !== to);
   for (const [, to] of copies) {
     if (existsSync(to)) throw Error("Destination already exists: " + to);
     if (
@@ -216,34 +165,22 @@ function recreate(
   prepare?: () => void,
 ) {
   const { container, network, mode } = next;
-  const { api, imageId } = coreImage(image);
+  const { api, imageId } = inspectImage(image);
   const previous = container + "-previous";
-  const addNetwork = config.mode === "open" && mode === "normal";
-  // A start may have finished during the pull. Reserve the name before the final check.
+  // Reserve the name before the final check. Undo each completed step if installation fails.
+  using rollback = new DisposableStack();
   check(container);
   docker(["rename", container, previous]);
-  try {
-    check(previous);
-    prepare?.();
-    if (addNetwork) docker(["network", "create", network]);
-    try {
-      const pending = file + ".tmp";
-      writeFileSync(pending, JSON.stringify(next), { mode: 0o600 });
-      createContainer(next, imageId);
-      try {
-        renameSync(pending, file);
-      } catch (error) {
-        docker(["rm", container]);
-        throw error;
-      }
-    } catch (error) {
-      if (addNetwork) docker(["network", "rm", network]);
-      throw error;
-    }
-  } catch (error) {
-    docker(["rename", previous, container]);
-    throw error;
-  }
+  rollback.defer(() => docker(["rename", previous, container]));
+  check(previous);
+  prepare?.();
+  if (config.mode === "open" && mode === "normal") createNetwork(network, rollback);
+  const pending = file + ".tmp";
+  writeFileSync(pending, JSON.stringify(next), { mode: 0o600 });
+  createContainer(next, imageId);
+  rollback.defer(() => docker(["rm", container]));
+  renameSync(pending, file);
+  rollback.move();
   docker(["rm", previous]);
   if (config.mode === "normal" && mode === "open") docker(["network", "rm", network]);
   return {
@@ -277,7 +214,7 @@ export async function launch(config: Core) {
 
 export async function recover(config: Core, add: boolean, username: string, file?: string) {
   if (!config.data) throw Error("Expected CLI setup");
-  const { login, output } = credentials(username, file);
+  const { login, output, summary } = credentials(username, file);
   const change = add
     ? ({ type: "createAccount", requestId: "local", role: "admin", ...login } as const)
     : ({ type: "resetPassword", requestId: "local", ...login } as const);
@@ -285,29 +222,18 @@ export async function recover(config: Core, add: boolean, username: string, file
   if (config.mode === "normal" && running(config.container)) {
     reason = await local(config, change);
   } else {
-    const db = new DatabaseSync(join(config.data, "atlas.sqlite"));
-    try {
-      reason = access(db, () => new Date()).change({}, change);
-    } finally {
-      db.close();
-    }
+    using db = new DatabaseSync(join(config.data, "atlas.sqlite"));
+    reason = access(db, () => new Date()).change({}, change);
   }
   if (reason) throw Error(reason);
-  return {
-    ...output,
-    message:
-      (add ? "Created Admin " : "Reset password for ") +
-      output.username +
-      (output.password ? "\nPassword: " + output.password : ""),
-  };
+  return { ...output, message: (add ? "Created Admin " : "Reset password for ") + summary };
 }
 
-export function local(config: Core, change: object) {
+export function local(config: Core, change: LocalRequest) {
   const socketPath = join(config.data!, "admin.sock");
   return new Promise<string>((resolve, reject) => {
     const req = request({ socketPath, method: "POST" }, async (res) => {
-      let result = "";
-      for await (const chunk of res) result += chunk;
+      const result = await text(res);
       if (res.statusCode === 200) resolve(result);
       else reject(Error(result));
     });

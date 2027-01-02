@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { workspace } from "./browser.js";
+import { registerScout, workspace } from "./browser.js";
 
 test("Pinned battery and ground readings belong to the selected Asset and instant", async t => {
   const { north, page, openPage } = await workspace(t, ({ longitude }) => longitude);
@@ -71,8 +71,7 @@ test("Pinned battery and ground readings belong to the selected Asset and instan
 
 test("Scout stays in contact while its history catches up", async t => {
   const { north, page, openPage } = await workspace(t);
-  const description = { type: "rover", commands: [], reports: ["position"], settings: [], limits: {} };
-  await north.request({ type: "register", requestId: "register", asset: { name: "Scout", description, availableCommands: [] } });
+  await registerScout(north);
   await north.request({ type: "contact", requestId: "contact", assetId: "A1", status: "yes" });
   await openPage(`
     import { createRoot } from "react-dom/client";

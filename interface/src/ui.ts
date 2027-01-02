@@ -1,39 +1,56 @@
 // What this browser is showing. Nothing here reaches Core.
+import { keys } from "./keys";
+import * as z from "zod/mini";
 import { create } from "zustand";
+import { subscribeWithSelector } from "zustand/middleware";
+import { shallow } from "zustand/shallow";
 import type { Api } from "@atlas-field-systems/api";
 import type { Look, Tool } from "./drawings";
 import type { Point } from "./geo";
-import type { Missed } from "./missed";
 import { restructure } from "./moves";
 
 export const panelNames = {
   assets: "Assets", observations: "Observations", tracks: "Tracks", features: "Geo features",
   activity: "Activity", layers: "Layers",
 };
+export type Outline = Api["AreaOutline"];
 export type Panel = keyof typeof panelNames;
 /** The map screen has a menu for each panel. The System screen has one of its own. */
 export const menuNames = { ...panelNames, system: "System" };
 export type Screen = "home" | "map" | "system" | "asset";
 export const screenName = { home: "Home", map: "Map", system: "System" };
-export type Selected = { type: "asset" | "sighting" | "track" | "feature" | "drawing" | "gateway" | "device" | "plugin" | "source"; id: string };
 const menuOf = {
   asset: "assets", sighting: "observations", track: "tracks", feature: "features", drawing: "features",
   gateway: "system", device: "system", plugin: "system", source: "system",
 } as const;
+export type Selected =
+  | { type: "source"; id: keyof Api["MapInfo"] }
+  | { type: "asset"; id: string }
+  | { type: Exclude<keyof typeof menuOf, "asset" | "source">; id: string };
+type Destination =
+  | [screen: "asset", item: Extract<Selected, { type: "asset" }>, then?: () => void]
+  | [screen: Exclude<Screen, "asset">, item?: Selected, then?: () => void];
 /** The menu in the sidebar. Something opened from the map while no menu is open uses the menu that lists it. */
 export const menuOn = ({ screen, panel, open, selected }: Pick<Ui, "screen" | "panel" | "open" | "selected">): keyof typeof menuNames | undefined =>
   screen === "system" ? "system" : screen !== "map" ? undefined : panel ?? (open && selected ? menuOf[selected.type] : undefined);
 /** Where something opens when the current screen cannot show it. */
-const screenOf = {
-  asset: "asset", sighting: "map", track: "map", feature: "map", drawing: "map", gateway: "system", device: "system", plugin: "system", source: "system",
-} as const;
-const shows = (screen: Screen, { type }: Selected) => type === "asset" ? screen !== "home" : screenOf[type] === screen;
-export type Notice = { id: number; tone?: "bad" | "warn"; text: string; detail?: string; item?: Selected; /** Opens these in Activity. It stays until someone does, or dismisses it. */ missed?: Missed; /** What went wrong meanwhile. It makes the notice an alarm. */ failures?: { text: string; detail?: string }[] };
+function destination(item: Selected): Destination {
+  return item.type === "asset" ? ["asset", item] : [menuOf[item.type] === "system" ? "system" : "map", item];
+}
+const shows = (screen: Screen, item: Selected) => item.type === "asset" ? screen !== "home" : destination(item)[0] === screen;
+type Summary = { text: string; detail?: string };
+type Missed = { from: number; to: number; events: Api["ActivityEvent"][]; failures?: Summary[] };
+export type Notice = Summary & { tone?: "bad" | "warn" } & (
+  | { item?: Selected; missed?: never }
+  | { missed: Missed; item?: never }
+);
 export const layerNames = {
   terrain: "3D terrain", hillshade: "Relief shading", roads: "Roads and trails", names: "Place names",
   tracks: "Tracks", sightings: "Observations", features: "Geo features", cameras: "Camera coverage", groundLines: "Lines to the ground", offline: "Offline area",
 };
-export type Layer = keyof typeof layerNames;
+type Layer = keyof typeof layerNames;
+
+export type Draft = Point & { assetId: string };
 
 type Ui = {
   screen: Screen;
@@ -44,7 +61,7 @@ type Ui = {
   width: number;
   /** What was open on the map screen when it was left. */
   left?: Pick<Ui, "selected" | "open">;
-  draft?: Point & { assetId: string }; picking?: string; landing?: string;
+  draft?: Draft; picking?: string; landing?: string;
   /** The order someone is dragging an Asset's waiting Tasks into. It goes with the drag, or once Core has answered. */
   order?: { assetId: string; ids: string[]; held?: boolean };
   /** Placing a new drawing or measurement on the map. */
@@ -55,26 +72,29 @@ type Ui = {
   sending?: boolean;
   menu?: Point & { x: number; y: number }; palette: boolean;
   /** Choosing the offline area on the map, and the box dragged so far. */
-  boxing: boolean; box?: Api["AreaOutline"];
+  boxing?: { outline?: Outline };
   /** Only Observations seen in this stretch of time show. An open end means the start of the Run, or now. */
   seen: { from?: number; to?: number };
   /** Activity only shows what happened during this outage. */
   missed?: Missed;
-  layers: Record<Layer, boolean>; notices: Notice[]; hovered?: string;
+  layers: Record<Layer, boolean>; notices: (Notice & { id: number })[]; hovered?: string;
   /** Marks something on the map and opens it in the sidebar. */
-  select(selected?: Selected, open?: boolean): void;
-  toggle(panel: Panel): void;
+  select: (selected?: Selected, open?: boolean) => void;
+  toggle: (panel: Panel) => void;
   /** Opens a screen, on something if given, and then does the rest. */
-  go(screen: Screen, item?: Selected, then?: () => void): void;
+  go: (...to: Destination) => void;
   /** Opens Activity on what an outage hid. */
-  catchUp(missed: Missed): void;
-  tell(notice: Omit<Notice, "id">): void;
-  dismiss(id: number): void;
+  catchUp: (missed: Missed) => void;
+  tell: (notice: Notice) => void;
+  dismiss: (id: number) => void;
 };
 export const usualWidth = 280;
 let notice = 0;
-const saved = JSON.parse(localStorage.getItem("atlas-view") ?? "{}");
-if (saved.panel && !(saved.panel in panelNames)) saved.panel = "assets"; // Gateways and System were menus here once.
+const saved = z.object({
+  panel: z.nullish(z.string()), width: z.optional(z.number()), layers: z.optional(z.record(z.string(), z.boolean())),
+}).parse(JSON.parse(localStorage.getItem("atlas-view") ?? "{}"));
+// Older versions kept Gateways and System as panels.
+const panel = z.enum(keys(panelNames)).safeParse(saved.panel);
 
 const same = (a?: Selected, b?: Selected) => a?.id === b?.id && a?.type === b?.type;
 const picked = (old: Selected | undefined, selected: Selected | undefined, open: boolean): Partial<Ui> => ({
@@ -88,43 +108,40 @@ function entering(screen: Screen, { screen: old, selected, open, left }: Ui, ite
   const back = screen === "map" && !kept ? left : undefined;
   return {
     ...(old === "map" && { left: { selected, open } }),
-    screen, boxing: false, box: undefined, picking: undefined, draft: undefined, landing: undefined,
+    screen, boxing: undefined, picking: undefined, draft: undefined, landing: undefined,
     ...picked(selected, kept ?? back?.selected, !!item || screen === "map" && (back?.open ?? open)),
     follow: screen === "asset" ? kept?.id : undefined,
   };
 }
 /** The address names the screen, so a reload, a bookmark and the back button all work. */
-const addressOf = (screen: Screen, item?: Selected) => screen === "home" ? location.pathname : "#" + screen + (screen === "asset" ? "/" + item!.id : "");
-function addressed(): [Screen, Selected?] {
+function addressed(): Destination {
   const [name, id] = location.hash.slice(1).split("/");
   return name === "asset" && id ? ["asset", { type: "asset", id }] : [name === "map" || name === "system" ? name : "home"];
 }
-export const useUi = create<Ui>((set, get) => ({
+export const useUi = create<Ui>()(subscribeWithSelector((set, get) => ({
   screen: "home",
-  panel: "assets",
+  panel: saved.panel === null ? undefined : panel.success ? panel.data : "assets",
   open: false,
-  width: usualWidth,
+  width: saved.width ?? usualWidth,
   palette: false,
-  boxing: false,
   notices: [],
   seen: {},
-  ...saved,
   layers: { terrain: true, hillshade: true, roads: true, names: true, tracks: true, sightings: true, features: true, cameras: false, groundLines: true, offline: false, ...saved.layers },
   select(selected, open = true) {
     const { screen, selected: old, go } = get();
-    if (selected && (screen === "asset" || !shows(screen, selected))) go(screenOf[selected.type], selected);
+    if (selected && (screen === "asset" || !shows(screen, selected))) go(...destination(selected));
     else set(picked(old, selected, open));
   },
   toggle(panel) {
     const { selected } = get();
-    set({ boxing: false, box: undefined, missed: undefined });
-    if (panel === menuOn(get())) set({ panel: undefined, open: false });
-    else set({ panel, open: !!selected && menuOf[selected.type] === panel });
+    const next = panel === menuOn(get()) ? undefined : panel;
+    set({ boxing: undefined, missed: undefined, panel: next, open: !!selected && menuOf[selected.type] === next });
   },
-  go(screen, item, then) {
+  go(...[screen, item, then]) {
     const { screen: old, selected } = get();
     if (screen === old && (!item || screen === "asset" && same(item, selected))) return then?.();
-    history.pushState(null, "", addressOf(screen, item));
+    const url = screen === "home" ? location.pathname : screen === "asset" ? "#asset/" + item.id : "#" + screen;
+    history.pushState(null, "", url);
     restructure(() => set(entering(screen, get(), item)));
     then?.();
   },
@@ -139,8 +156,12 @@ export const useUi = create<Ui>((set, get) => ({
     if (!fields.missed) setTimeout(() => get().dismiss(id), 8000);
   },
   dismiss: id => set(({ notices }) => ({ notices: notices.filter(n => n.id !== id) })),
-}));
+})));
 const arrive = () => { const [screen, item] = addressed(); return entering(screen, useUi.getState(), item); };
 useUi.setState(arrive());
 addEventListener("popstate", () => restructure(() => useUi.setState(arrive())));
-useUi.subscribe(({ panel, layers, width }) => localStorage.setItem("atlas-view", JSON.stringify({ panel: panel ?? null, layers, width })));
+useUi.subscribe(
+  ({ panel, layers, width }) => ({ panel: panel ?? null, layers, width }),
+  view => localStorage.setItem("atlas-view", JSON.stringify(view)),
+  { equalityFn: shallow },
+);

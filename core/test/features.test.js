@@ -1,11 +1,7 @@
-import { on, once } from "node:events";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { isEntry } from "@atlas-field-systems/api";
-import { connect, login, resume, ValidationError } from "@atlas-field-systems/client";
-import { fixture } from "./fixture.js";
+import { ValidationError } from "@atlas-field-systems/client";
+import { normal, signIn, fixture, openClient, openWire, readEntries, accept } from "./fixture.js";
 import { capture } from "./capture.js";
 
 const desk = { kind: "interface", name: "West", deviceId: "desk" };
@@ -15,18 +11,11 @@ const point = {
   note: "Pedestrians",
   geometry: { type: "Point", coordinates: [-77, 38] },
 };
-async function accept(client, type, fields) {
-  const reply = await client.request({ type, requestId: type, ...fields });
-  assert.equal(reply.type, "accepted", reply.reason);
-  return reply;
-}
 
 test("Open Run credits the originating Interface and publishes the point before notifying readers", async (t) => {
   const { url } = await fixture(t).start();
-  const writer = await connect(url, desk);
-  t.after(writer.close);
-  const reader = await connect(url, { ...desk, deviceId: "east" });
-  t.after(reader.close);
+  const writer = await openClient(t, url, desk);
+  const reader = await openClient(t, url, { ...desk, deviceId: "east" });
   const { promise, resolve } = Promise.withResolvers();
   reader.watchFeature("M1", (record) => resolve([record, reader.feature("M1")]));
   const { featureId } = await accept(writer, "createFeature", { feature: point });
@@ -40,8 +29,7 @@ test("Open Run credits the originating Interface and publishes the point before 
   };
   assert.deepEqual(await promise, [feature, feature]);
   assert.deepEqual(writer.picture().features, [feature]);
-  const gateway = await connect(url, { kind: "gateway", name: "North" });
-  t.after(gateway.close);
+  const gateway = await openClient(t, url, { kind: "gateway", name: "North" });
   const shared = { ...point, id: "M1", createdAt: event.decidedAt };
   assert.deepEqual(gateway.feature("M1"), shared);
   assert.deepEqual(await gateway.featureHistory("M1"), [
@@ -75,18 +63,10 @@ const polygon = {
     ],
   },
 };
-const normal = { mode: "normal", initialAdmin: { username: "chief", password: "test secret" } };
-async function sign(t, url, username) {
-  const token = await login(url, username, normal.initialAdmin.password);
-  const peer = await resume(url, username + " tablet", token);
-  t.after(peer.close);
-  return peer;
-}
-
 test("Operator and Admin replace each other's drawings in acceptance order and retain deletion history", async (t) => {
   const f = fixture(t);
   const { url } = await f.start(true, normal);
-  const admin = await sign(t, url, "chief");
+  const admin = await signIn(t, url, "chief");
   for (const [username, role] of [
     ["pat", "operator"],
     ["lee", "observer"],
@@ -96,8 +76,8 @@ test("Operator and Admin replace each other's drawings in acceptance order and r
       role,
       password: normal.initialAdmin.password,
     });
-  const operator = await sign(t, url, "pat");
-  const observer = await sign(t, url, "lee");
+  const operator = await signIn(t, url, "pat");
+  const observer = await signIn(t, url, "lee");
   const featureId = "M1";
   const seen = [];
   observer.watchFeature(featureId, (record) => seen.push(record));
@@ -115,7 +95,7 @@ test("Operator and Admin replace each other's drawings in acceptance order and r
   }
   await accept(admin, "replaceFeature", { featureId, feature: line });
   await accept(operator, "replaceFeature", { featureId, feature: polygon });
-  const fresh = await sign(t, url, "lee");
+  const fresh = await signIn(t, url, "lee");
   assert.deepEqual(fresh.feature(featureId), record(polygon));
   await accept(admin, "deleteFeature", { featureId });
   await accept(observer, "service");
@@ -139,11 +119,7 @@ test("Operator and Admin replace each other's drawings in acceptance order and r
   assert.deepEqual(observer.feature(featureId), deleted);
   assert.deepEqual(await observer.featureHistory(featureId), events);
   assert.deepEqual(await operator.featureHistory(featureId), events);
-  const entries = readFileSync(join(f.data, admin.run + ".jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map(JSON.parse);
-  assert.ok(entries.every(isEntry));
+  const entries = readEntries(f.data, admin.run);
   assert.deepEqual(
     entries.filter((e) => e.feature),
     events,
@@ -157,10 +133,9 @@ test("Operator and Admin replace each other's drawings in acceptance order and r
 test("Gateway sees operational revisions only across live, fresh and HTTPS views", async (t) => {
   const frames = capture(t);
   const { url } = await fixture(t).start(true, normal);
-  const admin = await sign(t, url, "chief");
+  const admin = await signIn(t, url, "chief");
   const key = async (label) => (await accept(admin, "createKey", { kind: "gateway", label })).key;
-  const gateway = await connect(url, { kind: "gateway", name: "North", key: await key("North") });
-  t.after(gateway.close);
+  const gateway = await openClient(t, url, { kind: "gateway", name: "North", key: await key("North") });
   const featureId = "M1";
   const seen = [];
   gateway.watchFeature(featureId, (record) => seen.push(record));
@@ -174,8 +149,7 @@ test("Gateway sees operational revisions only across live, fresh and HTTPS views
     assert.equal(reply.type, "refused");
   }
   await accept(admin, "replaceFeature", { featureId, feature: point });
-  const fresh = await connect(url, { kind: "gateway", name: "South", key: await key("South") });
-  t.after(fresh.close);
+  const fresh = await openClient(t, url, { kind: "gateway", name: "South", key: await key("South") });
   const createdAt = admin.feature(featureId).attribution.createdAt;
   const record = (data) => ({ id: featureId, createdAt, ...data });
   assert.deepEqual(fresh.feature(featureId), record(point));
@@ -200,18 +174,12 @@ test("Gateway sees operational revisions only across live, fresh and HTTPS views
 
 test("Core refuses malformed and degenerate drawings without allocating or overwriting a feature", async (t) => {
   const { url } = await fixture(t).start();
-  const client = await connect(url, desk);
-  t.after(client.close);
-  const wire = new WebSocket(url.replace("https", "wss"));
-  t.after(() => wire.close());
-  await once(wire, "open");
-  const messages = on(wire, "message");
+  const client = await openClient(t, url, desk);
+  const { exchange: send, next } = await openWire(t, url);
   async function exchange(input) {
-    wire.send(JSON.stringify(input));
-    for (;;) {
-      const frame = JSON.parse((await messages.next()).value[0].data);
-      if (frame.type === "snapshot" || frame.requestId === input.requestId) return frame;
-    }
+    let frame = await send(input);
+    while (frame.type !== "snapshot" && frame.requestId !== input.requestId) frame = await next();
+    return frame;
   }
   await exchange({ ...desk, deviceId: "raw", type: "connect", version: 1 });
   for (const feature of [
@@ -289,8 +257,7 @@ test("Core refuses malformed and degenerate drawings without allocating or overw
 
 test("Restart restores revisions and deletions, then Run end archives them and keeps the M counter", async (t) => {
   const f = fixture(t);
-  const first = await connect((await f.start()).url, desk);
-  t.after(first.close);
+  const first = await openClient(t, (await f.start()).url, desk);
   const { run } = first;
   await accept(first, "createFeature", { feature: point });
   await accept(first, "createFeature", { feature: polygon });
@@ -300,8 +267,7 @@ test("Restart restores revisions and deletions, then Run end archives them and k
   const events = (await first.activity()).filter((e) => e.feature);
   first.close();
   const { url } = await f.restart();
-  const restored = await connect(url, desk);
-  t.after(restored.close);
+  const restored = await openClient(t, url, desk);
   assert.equal(restored.run, run);
   assert.deepEqual(restored.picture().features, picture);
   assert.deepEqual(
@@ -323,8 +289,7 @@ test("Restart restores revisions and deletions, then Run end archives them and k
   assert.equal((await accept(restored, "createFeature", { feature: line })).featureId, "M3");
   await accept(restored, "endRun", { run });
   restored.close();
-  const next = await connect(url, desk);
-  t.after(next.close);
+  const next = await openClient(t, url, desk);
   assert.notEqual(next.run, run);
   assert.equal(next.feature("M1"), undefined);
   assert.equal(next.feature("M2"), undefined);
@@ -335,9 +300,6 @@ test("Restart restores revisions and deletions, then Run end archives them and k
   await assert.rejects(next.featureHistory("M1"), /404/);
   assert.equal((await fetch(url + "/runs/" + run + "/features/M1")).status, 404);
   assert.equal((await accept(next, "createFeature", { feature: point })).featureId, "M4");
-  const archived = readFileSync(join(f.data, "archives", run, run + ".jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map(JSON.parse);
+  const archived = readEntries(f.data, "archives", run, run);
   assert.deepEqual(archived.filter((e) => e.feature).slice(0, 4), events);
 });

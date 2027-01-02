@@ -33,7 +33,7 @@ test("refreshing Atlas after a rebuild loads the new entry script", async t => {
   rmSync(join(dist, "assets", "first.js"));
   build("second");
   const entry = /src="([^"]+)"/.exec(await read("/"))!;
-  assert.equal(await read(entry[1]), "second");
+  assert.equal(await read(entry[1]!), "second");
 });
 
 test("a slow viewer skips superseded frames and catches up on drain", async t => {

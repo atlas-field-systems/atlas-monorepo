@@ -1,17 +1,17 @@
-import type { Frame } from "../model.ts";
-import { assetType, element, type Selection } from "./network.ts";
+import { button, element, get, input } from "./dom.ts";
+import { assetType, type Field, type Selection } from "./network.ts";
 
-export function sidebar(choose: (selection: Selection) => void, current: () => Frame) {
-  const aside = document.querySelector("aside")!;
-  const edge = document.querySelector<HTMLElement>(".edge")!;
-  const search = document.querySelector<HTMLInputElement>("#finder input")!;
-  const results = document.querySelector("#results")!;
-  const find = document.querySelector<HTMLButtonElement>("#find")!;
+export function sidebar(choose: (selection: Selection) => void, current: () => Field) {
+  const aside = get("aside");
+  const edge = get(".edge");
+  const search = input("#finder input");
+  const results = get("#results");
+  const find = button("find");
   const panels = ["inspector", "people", "finder"] as const;
   function show(panel: typeof panels[number]) {
-    for (const id of panels) document.getElementById(id)!.hidden = panel !== id;
-    document.querySelector("#people-tab")!.setAttribute("aria-pressed", String(panel === "people"));
-    document.querySelector("#network-tab")!.setAttribute("aria-pressed", String(panel === "inspector"));
+    for (const id of panels) get("#" + id).hidden = panel !== id;
+    get("#people-tab").setAttribute("aria-pressed", String(panel === "people"));
+    get("#network-tab").setAttribute("aria-pressed", String(panel === "inspector"));
   }
   function resize(width: number) {
     const size = Math.round(Math.max(260, Math.min(width, window.innerWidth / 2, 540)));
@@ -30,7 +30,7 @@ export function sidebar(choose: (selection: Selection) => void, current: () => F
   };
 
   function filter() {
-    const { gateways, rovers } = current().setup;
+    const { stations } = current();
     const query = search.value.toLowerCase().trim();
     results.replaceChildren();
     function add(name: string, detail: string, selection: Selection) {
@@ -41,9 +41,9 @@ export function sidebar(choose: (selection: Selection) => void, current: () => F
       results.append(button);
     }
     add("Core", "Open Run", { kind: "core" });
-    for (const gateway of gateways) {
+    for (const gateway of stations) {
       add(gateway.name, "Gateway · DataLink", { kind: "uplink", gateway: gateway.key });
-      for (const rover of rovers.filter(r => r.via === gateway.key)) {
+      for (const rover of gateway.rovers) {
         add(rover.name, assetType(rover) + " · " + gateway.name, { kind: "rover", rover: rover.key });
         add(rover.name + " ↔ " + gateway.name, "IP Fieldlink", { kind: "field", rover: rover.key });
       }
@@ -64,9 +64,9 @@ export function sidebar(choose: (selection: Selection) => void, current: () => F
     show("inspector");
     find.focus();
   }
-  document.getElementById("close-find")!.onclick = close;
+  button("close-find").onclick = close;
   document.addEventListener("keydown", e => {
-    if (e.key === "Escape" && !document.getElementById("finder")!.hidden) close();
+    if (e.key === "Escape" && !get("#finder").hidden) close();
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !document.querySelector("dialog[open]")) {
       e.preventDefault();
       find.click();

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { setDefaultCACertificates } from "node:tls";
+import { localTls } from "../../test/tls.js";
 import { connect, login, resume } from "@atlas-field-systems/client";
 import { startCore } from "@atlas-field-systems/core";
 
@@ -73,16 +73,9 @@ export async function field(t, { start = true, normal = false, network, cli } = 
   issue(trust, join(dir, "original"), "rover-1", cli);
   copyFileSync(join(dir, "original"), file);
   mkdirSync(data);
-  execFileSync("openssl", [
-    "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
-    "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1" + (network ? ",IP:" + network : ""),
-    "-keyout", "key", "-out", "cert",
-  ], { cwd: data, stdio: "ignore" });
   const ca = join(data, "cert");
-  const cert = readFileSync(ca, "utf8");
-  setDefaultCACertificates([cert]);
   const initialAdmin = { username: "chief", password: "private-password" };
-  const options = { data, cert, key: readFileSync(join(data, "key")),
+  const options = { data, ...localTls(data, network),
     ...normal && { mode: "normal", initialAdmin, listenOnNetwork: !!network } };
   core = await startCore(options);
   const url = core.url;

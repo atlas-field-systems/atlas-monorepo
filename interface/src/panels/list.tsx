@@ -1,9 +1,25 @@
 // The parts every menu shares. A title with a search bar, and tabs that say something about each thing.
 import { ChevronLeft, Search } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { symbolUrl } from "../map/symbols";
 import { shared } from "../moves";
 import { menuNames, menuOn, useUi, type Selected } from "../ui";
+
+/** Focus Cancel first, and keep Escape from closing the selection underneath. */
+export function Confirm({ label, question, cancel, children }: {
+  label: string; question: ReactNode; cancel: () => void; children: ReactNode;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => button.current!.focus(), []);
+  return (
+    <div className="commands" role="alertdialog" aria-label={label}
+      onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); cancel(); } }}>
+      <p>{question}</p>
+      <button ref={button} onClick={cancel}>Cancel</button>
+      {children}
+    </div>
+  );
+}
 
 export function useSearch() {
   const [text, setText] = useState("");
@@ -51,7 +67,7 @@ export function Facts({ rows, of }: { rows: [string, ReactNode][]; of?: string }
   const part = (...name: string[]) => of ? shared(of, ...name) : {};
   return (
     <table className="readings"><tbody>
-      {rows.filter(([, value]) => value).map(([key, value]) => <tr key={key}><th scope="row" {...part(key, "label")}>{key}</th><td colSpan={2} {...part(key)}>{value}</td></tr>)}
+      {rows.filter(([, value]) => Boolean(value)).map(([key, value]) => <tr key={key}><th scope="row" {...part(key, "label")}>{key}</th><td colSpan={2} {...part(key)}>{value}</td></tr>)}
     </tbody></table>
   );
 }

@@ -5,21 +5,29 @@ import type { Selected } from "../ui";
 import { battery, doing, typeName } from "../state";
 import { Mark, PanelHead, Tab, useSearch } from "./list";
 
-export function AssetTab({ asset, search }: { asset: Asset; search?: ReturnType<typeof useSearch> }) {
-  const now = useNow();
-  const tasks = usePicture(p => p.tasks);
-  const fix = useCurrentFix(asset.id);
-  const state = doing(asset, tasks, fix);
-  if (search && !search.matches(asset.name, asset.id, typeName[asset.description.type], state.text)) return null;
+export function useAssetSummary(asset: Asset) {
+  const now = useNow(), fix = useCurrentFix(asset.id);
+  const state = doing(asset, fix);
   const position = report(asset, "position");
-  const reached = asset.contact.status === "yes";
+  const live = asset.contact.status === "yes" ? fix : undefined;
   const item: Selected = { type: "asset", id: asset.id };
-  return (
-    <Tab item={item} mark={<Mark item={item} sidc={assetSymbol(asset).sidc} />}
-      kind={typeName[asset.description.type] + " " + asset.id} fresh={position && reportAge(now, position.measuredAt)} name={asset.name}
-      info={[{ ...state, part: "state" }, reached && fix?.speed !== undefined && fix.speed > 0.3 && { text: speed(fix.speed), part: "Speed" }, reached && fix?.altitude !== undefined && { text: meters(fix.altitude), part: "Altitude" }]}
-      end={{ ...battery(asset), part: "Battery" }} onNear={() => openTrail(asset.id)} /* Its history is there by the time of the click. */ />
-  );
+  const info = [
+    { ...state, part: "state" },
+    live?.speed !== undefined && live.speed > 0.3 && { text: speed(live.speed), part: "Speed" },
+  ];
+  return {
+    item, name: asset.name, mark: <Mark item={item} sidc={assetSymbol(asset).sidc} />,
+    info, end: { ...battery(asset), part: "Battery" }, fresh: position && reportAge(now, position.measuredAt),
+    state, altitude: live?.altitude,
+  };
+}
+
+export function AssetTab({ asset, search }: { asset: Asset; search?: ReturnType<typeof useSearch> }) {
+  const { state, altitude, info, ...summary } = useAssetSummary(asset);
+  const kind = typeName[asset.description.type];
+  if (search && !search.matches(asset.name, asset.id, kind, state.text)) return null;
+  if (altitude !== undefined) info.push({ text: meters(altitude), part: "Altitude" });
+  return <Tab {...summary} info={info} kind={kind + " " + asset.id} onNear={() => openTrail(asset.id)} />;
 }
 
 export function Assets() {

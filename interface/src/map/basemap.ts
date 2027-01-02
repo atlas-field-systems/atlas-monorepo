@@ -1,23 +1,23 @@
 import type { Api } from "@atlas-field-systems/api";
-import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
+import type { ExpressionSpecification, FillLayerSpecification, FilterSpecification, LineLayerSpecification, StyleSpecification, SymbolLayerSpecification } from "maplibre-gl";
 import regular from "@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2?url";
 import extended from "@fontsource-variable/archivo/files/archivo-latin-ext-wdth-normal.woff2?url";
 
 const source = "map";
-const line = (id: string, layer: string, filter: unknown, color: string, width: number[], extra = {}) => ({
+const line = (id: string, layer: string, filter: FilterSpecification, color: string, width: number[], extra?: LineLayerSpecification["paint"]): LineLayerSpecification => ({
   id, type: "line", source, "source-layer": layer, filter,
   layout: { "line-cap": "round", "line-join": "round" },
   paint: { "line-color": color, "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], ...width], ...extra },
-}) as LayerSpecification;
-const fill = (id: string, layer: string, color: string, filter?: unknown, opacity: unknown = 1) => ({
+});
+const fill = (id: string, layer: string, color: string, filter?: FilterSpecification, opacity = 1): FillLayerSpecification => ({
   id, type: "fill", source, "source-layer": layer, ...(filter ? { filter } : {}), paint: { "fill-color": color, "fill-opacity": opacity },
-}) as LayerSpecification;
-const text = (id: string, layer: string, filter: unknown, size: unknown, color: string, extra = {}, paint = {}) => ({
+});
+const text = (id: string, layer: string, filter: FilterSpecification, size: NonNullable<SymbolLayerSpecification["layout"]>["text-size"], color: string, extra?: SymbolLayerSpecification["layout"]): SymbolLayerSpecification => ({
   id, type: "symbol", source, "source-layer": layer, filter,
   layout: { "text-field": ["coalesce", ["get", "name:latin"], ["get", "name"]], "text-font": ["Archivo"], "text-size": size, "text-max-width": 7, ...extra },
-  paint: { "text-color": color, "text-halo-color": "#101415", "text-halo-width": 1.2, ...paint },
-}) as LayerSpecification;
-const among = (key: string, ...values: string[]) => ["in", ["get", key], ["literal", values]];
+  paint: { "text-color": color, "text-halo-color": "#101415", "text-halo-width": 1.2 },
+});
+const among = (key: string, ...values: string[]): ExpressionSpecification => ["in", ["get", key], ["literal", values]];
 
 const road = "transportation";
 export const roadLayers = ["track-case", "track", "path", "minor", "road-case", "road", "highway-case", "highway", "rail"];
@@ -39,7 +39,7 @@ export function basemap({ tiles, terrain }: Api["MapInfo"]): StyleSpecification 
       fill("built", "landuse", "#23292c", among("class", "residential", "commercial", "industrial"), 0.7),
       fill("water", "water", "#0c1a22"),
       line("streams", "waterway", true, "#1c3946", [10, 0.4, 14, 1.2, 18, 4]),
-      { ...fill("buildings", "building", "#333b3e", undefined, 0.8), minzoom: 14 } as LayerSpecification,
+      { ...fill("buildings", "building", "#333b3e", undefined, 0.8), minzoom: 14 },
       line("borders", "boundary", ["<=", ["get", "admin_level"], 4], "#5a666a", [4, 0.6, 12, 1.4], { "line-dasharray": [4, 3] }),
       line("track-case", road, among("class", "track"), "#0f1314", [12, 1.2, 14, 3, 18, 9]),
       line("track", road, among("class", "track"), "#7b7a68", [12, 0.5, 14, 1.2, 18, 5], { "line-dasharray": [4, 1.5] }),

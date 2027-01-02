@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
-import { workspace } from "./browser.js";
+import { registerScout, workspace } from "./browser.js";
 
 test("An open trail keeps its Positions and speeds through late reports and reconnects", async t => {
   const { north, page, openPage, restart } = await workspace(t);
@@ -17,8 +17,7 @@ test("An open trail keeps its Positions and speeds through late reports and reco
       assert.equal(reply.type, "accepted");
     }
   }
-  const description = { type: "rover", commands: [], reports: ["position"], settings: [], limits: {} };
-  await north.request({ type: "register", requestId: "register", asset: { name: "Scout", description, availableCommands: [] } });
+  await registerScout(north);
   await send(1, 2, 3, 5);
 
   await openPage('import * as page from "./core"; window.atlas = page;');
@@ -64,8 +63,7 @@ test("An open trail keeps its Positions and speeds through late reports and reco
 
 test("Corrections replace the same measurement time in motion and the open trail", async t => {
   const { north, page, openPage } = await workspace(t);
-  const description = { type: "rover", commands: [], reports: ["position"], settings: [], limits: {} };
-  await north.request({ type: "register", requestId: "register", asset: { name: "Scout", description, availableCommands: [] } });
+  await registerScout(north);
   const start = Date.now() - 10000;
   async function send(second, latitude) {
     const measurement = { report: "position", measuredAt: new Date(start + second * 1000).toISOString(), position: { latitude, longitude: 145 } };
@@ -100,8 +98,7 @@ test("Corrections replace the same measurement time in motion and the open trail
 
 test("Reselecting Scout recovers a failed trail read on the live connection", async t => {
   const { north, page, openPage } = await workspace(t);
-  const description = { type: "rover", commands: [], reports: ["position"], settings: [], limits: {} };
-  await north.request({ type: "register", requestId: "register", asset: { name: "Scout", description, availableCommands: [] } });
+  await registerScout(north);
   const start = Date.now() - 10_000;
   async function position(second) {
     const measurement = { report: "position", measuredAt: new Date(start + second * 1000).toISOString(), position: { latitude: second, longitude: 145 } };
@@ -138,8 +135,7 @@ test("Reselecting Scout recovers a failed trail read on the live connection", as
 
 test("A ten-hour trail at four fixes per second shows a new peak while an earlier fix is pinned", async t => {
   const { north, page, openPage } = await workspace(t);
-  const description = { type: "rover", commands: [], reports: ["position"], settings: [], limits: {} };
-  await north.request({ type: "register", requestId: "register", asset: { name: "Scout", description, availableCommands: [] } });
+  await registerScout(north);
   await openPage(`
     import { createRoot } from "react-dom/client";
     import { desk, useTrails } from "./core";

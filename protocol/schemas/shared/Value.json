@@ -1,3 +1,0 @@
-{
-  "anyOf": [{ "$ref": "#/$defs/Text" }, { "type": ["number", "boolean"] }]
-}

@@ -30,6 +30,10 @@ const stop = desk.watchPicture(() => {
 
 Call `stop()` when the page closes.
 
+Use `desk.current` to compare updates. Each read-only list keeps its identity until Core sends records for that list or replaces the snapshot. Missing lists are empty. `desk.picture()` gives you fresh arrays in the API shape.
+
+Use `desk.send({ type: "service" })` to let the client assign a request ID, or `desk.request({ type: "service", requestId: "check" })` to supply your own. Both return the same Core reply type.
+
 ## Inspect a late report
 
 ```ts
@@ -205,7 +209,7 @@ After reload call `resume` directly. Each connection uses a fresh single-use tic
 
 Operators and Admins can inspect devices. An Admin sends `disconnectDevice` with `deviceId` from the selected record's `id`. Names can repeat. Use `desk.request` with a unique request ID for each account action.
 
-Signed-in users can change their own password. Admins can create and delete accounts, reset passwords and change roles. See the [account request schema](../atlas-api/api.json) for the exact fields.
+Signed-in users can change their own password. Admins can create and delete accounts, reset passwords and change roles. See the [account request schema](../atlas-api/schema.ts) for the exact fields.
 
 Role values are `observer`, `operator` and `admin`. Core lowercases usernames and retains them on past work.
 

@@ -19,7 +19,7 @@ The Asset process joins through the public IP Fieldlink, reads [AssetEnd.work](.
 
 ### Standalone Scout
 
-Build the Gateway SDK and IP end first. Then bundle the shared Asset with the public IP end as a separate build step. Keep the [existing output](../../gateway/package-cli.js) and command, `node atlas-rover.mjs --name Scout --file scout.rover`. The copied bundle needs neither the launcher nor Linux network tools.
+Build the Gateway SDK and IP end first. Then bundle the shared Asset with the public IP end as a separate build step. Keep the [existing output](../../gateway/cli/package.ts) and command, `node atlas-rover.mjs --name Scout --file scout.rover`. The copied bundle needs neither the launcher nor Linux network tools.
 
 Preserve [Scout's behavior](../../gateway/rover/index.ts) through configuration. Scout reports four route points then stops patrolling, drives Tasks in two steps, refuses altitude and holds after switching Gateways until new work arrives. Keep its JSON log events. Playground retains its repeating patrols.
 

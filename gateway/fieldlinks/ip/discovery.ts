@@ -1,4 +1,5 @@
 import { createSocket, type Socket } from "node:dgram";
+import { log } from "../../src/io.js";
 import { networkInterfaces } from "node:os";
 import { EventEmitter, on, once } from "node:events";
 
@@ -39,7 +40,7 @@ export async function advertise(listenPort: number, health: (ready: boolean) => 
         udp.addMembership(group, address);
         ready = true;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENODEV") throw error;
+        if (!(error instanceof Error && "code" in error && error.code === "ENODEV")) throw error;
         joined = undefined;
       }
     }
@@ -83,7 +84,7 @@ export async function* discover(): AsyncGenerator<{ host: string; port: number; 
   }
   const retry = setInterval(ask, 1000);
   ask();
-  console.log(JSON.stringify({ event: "looking", at: new Date().toISOString() }));
+  log("looking");
   try {
     for await (const [reply] of on(replies, "reply")) yield reply;
   } finally {

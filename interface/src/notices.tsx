@@ -1,131 +1,149 @@
 import { X } from "lucide-react";
 import { useEffect } from "react";
-import { useEvents, useOutage, usePicture, type Event } from "./core";
+import { desk, useActivity, usePicture, type Event, type Outage } from "./core";
 import { describe } from "./describe";
-import { span } from "./format";
-import { missedDuring, type Outage } from "./missed";
+import { span, taskName } from "./format";
+import { timeOf } from "./work";
 import { shared } from "./moves";
-import { taskName } from "./state";
 import { useUi, type Notice, type Selected } from "./ui";
-import { assetOf } from "./work";
 
-type Said = Omit<Notice, "id">;
-const nameOf = (id?: string) => {
-  const { assets, gateways } = usePicture.getState();
-  return [...assets, ...gateways].find(one => one.id === id)?.name;
-};
+const nameOf = (id = "") => desk.asset(id)?.name ?? desk.gateway(id)?.name;
+const lineOf = (event: Event) => describe(event, id => nameOf(id) ?? "", id => id);
 
-function noticeFor(event: Event): Said | undefined {
+function noticeFor(event: Event): Notice | undefined {
   if (event.type === "management") {
     if (event.outcome.status === "relayed" || event.outcome.status === "succeeded" && event.action.type === "edit") return;
-    return { ...describe(event, id => nameOf(id) ?? "", id => id)!, item: { type: "gateway", id: event.gatewayId } };
+    return { ...lineOf(event)!, item: { type: "gateway", id: event.gatewayId } };
   }
   if (event.type !== "task") return;
-  const id = assetOf(event)!, name = nameOf(id);
+  const id = event.source, name = nameOf(id);
   const item: Selected = { type: "asset", id };
   const { taskId, state, reason } = event.update;
-  const task = usePicture.getState().tasks.find(t => t.id === taskId);
+  const task = desk.task(taskId);
   if (!name || !task) return;
-  const what = taskName(task.action) + " " + taskId;
+  const what = taskName(task);
   if (state === "running" && task.execution.state === "running" && !reason) return { text: name + " started", detail: what, item };
   if (state === "done") return { text: name + " finished", detail: what, item };
   if (state === "failed") return { tone: "bad", text: name + " failed " + what, detail: reason, item };
 }
 
 /** Whether a Gateway or an Asset is in contact after this event, if the event says so. */
-function contactIn(event: Event): { item: Selected; lost: boolean } | undefined {
-  if (event.type === "contact") return { item: { type: "asset", id: event.source }, lost: event.status === "no" };
-  if (event.type === "disconnected" && event.session.kind === "gateway") return { item: { type: "gateway", id: event.session.id }, lost: true };
-  if (event.type === "connected" && event.actor.kind === "gateway") return { item: { type: "gateway", id: event.actor.id }, lost: false };
+type Contact = { id: string; lost: boolean };
+function contactIn(event: Event): Contact | undefined {
+  if (event.type === "contact") return { id: event.source, lost: event.status === "no" };
+  if (event.type === "disconnected" && event.session.kind === "gateway") return { id: event.session.id, lost: true };
+  if (event.type === "connected" && event.actor.kind === "gateway") return { id: event.actor.id, lost: false };
 }
-const count = (assets: number) => assets === 1 ? "1 Asset" : assets + " Assets";
-/** What changed in contact between two points in the feed. Assets behind one Gateway share a notice, and a quick drop says nothing. */
-function contactNotices(before: Event[], fresh: Event[]): Said[] {
-  const state = new Map<string, boolean>();
-  for (const event of before) { const one = contactIn(event); if (one) state.set(one.item.id, one.lost); }
-  const now = new Map<string, { item: Selected; lost: boolean }>();
-  for (const event of fresh) { const one = contactIn(event); if (one) now.set(one.item.id, one); }
+
+const count = (n: number) => n === 1 ? "1 Asset" : n + " Assets";
+const reach = (n: number) => n ? count(n) + " out of reach" : undefined;
+
+/** A Gateway loss covers its Assets. Group individual changes behind the same Gateway. */
+function contactNotices(changes: Contact[]): Notice[] {
   const { gateways } = usePicture.getState();
   return [true, false].flatMap(lost => {
-    const changed = [...now.values()].filter(one => one.lost === lost && (state.get(one.item.id) ?? false) !== lost).map(one => one.item);
-    const tone = lost ? "bad" as const : undefined, did = lost ? " lost contact" : " back in contact";
-    const said = (item: Selected, detail?: string): Said => ({ tone, text: nameOf(item.id) + (lost ? did : " is" + did), detail, item });
-    return gateways.flatMap(({ id, name, assetIds }) => {
+    const ids = new Set(changes.filter(one => one.lost === lost).map(one => one.id));
+    const tone = lost ? "bad" as const : undefined;
+    const did = lost ? " lost contact" : " is back in contact";
+    return gateways.flatMap<Notice>(({ id, name, assetIds }) => {
       const item: Selected = { type: "gateway", id };
-      const own = changed.filter(one => (assetIds as string[]).includes(one.id));
-      if (changed.some(one => one.id === id)) return [said(item, lost && assetIds.length ? count(assetIds.length) + " out of reach" : undefined)];
-      return own.length > 1 ? [{ tone, text: count(own.length) + (lost ? did : " are" + did), detail: "Through " + name, item }] : own.map(one => said(one));
+      if (ids.has(id)) return [{ tone, text: name + did, detail: lost ? reach(assetIds.length) : undefined, item }];
+      const own = assetIds.filter(id => ids.has(id));
+      if (own.length > 1) return [{ tone, text: count(own.length) + (lost ? did : " are back in contact"), detail: "Through " + name, item }];
+      return own.map(id => ({ tone, text: nameOf(id) + did, item: { type: "asset", id } }));
     });
   });
 }
 
-/** The Gateways that went out of contact since that picture, and the Assets that did so on their own. */
+type Failure = Pick<Notice, "text" | "detail">;
 function lostSince(before: Outage["before"]) {
   const { gateways, assets } = usePicture.getState();
-  const went = <T extends { id: string; contact: { status: string } }>(now: T[], old: T[]) =>
-    now.filter(one => one.contact.status === "no" && old.find(o => o.id === one.id)?.contact.status !== "no");
-  const gone = went(gateways, before.gateways);
-  return { gateways: gone, assets: went(assets, before.assets).filter(asset => !gone.some(gateway => gateway.assetIds.includes(asset.id))) };
+  const covered = new Set([...before.gateways, ...before.assets].filter(r => r.contact.status === "no").map(r => r.id));
+  const losses: Failure[] = [];
+  for (const record of [...gateways, ...assets]) {
+    if (record.contact.status !== "no" || covered.has(record.id)) continue;
+    const text = record.name + " lost contact";
+    if ("assetIds" in record) {
+      losses.push({ text, detail: reach(record.assetIds.length) });
+      for (const id of record.assetIds) covered.add(id);
+    } else losses.push({ text });
+  }
+  return losses;
 }
-/** What went wrong during an outage and still is. */
-function failuresIn({ events, before }: Outage) {
-  const lost = lostSince(before);
-  return [
-    ...events.flatMap(event => {
-      const said = contactIn(event) ? undefined : noticeFor(event) ?? describe(event, id => nameOf(id) ?? "", id => id);
-      return said?.tone === "bad" ? [said] : [];
-    }),
-    ...lost.gateways.map(({ name, assetIds }) => ({ text: name + " lost contact", detail: assetIds.length ? count(assetIds.length) + " out of reach" : undefined })),
-    ...lost.assets.map(({ name }) => ({ text: name + " lost contact" })),
-  ];
+
+function recovery({ events, durationMs }: Outage, losses: Failure[]): Notice {
+  const times: number[] = [], missed: Event[] = [], failures: Failure[] = [];
+  for (const event of events) {
+    // This device's departure and return bound the outage, even when the computer slept.
+    if (event.type === "connected" && event.actor.id === desk.session.id ||
+        event.type === "disconnected" && event.session.id === desk.session.id) {
+      times.push(timeOf(event));
+      continue;
+    }
+    const line = lineOf(event);
+    if (!line) continue;
+    missed.push(event);
+    if (line.tone === "bad" && !contactIn(event)) failures.push(event.type === "task" ? noticeFor(event) ?? line : line);
+  }
+  failures.push(...losses);
+  const to = Math.max(...times), from = Math.min(to - durationMs, ...times);
+  const text = "Core back after " + span(to - from);
+  const summary = { from, to, events: missed }, detail = missed.length + " missed";
+  if (failures.length) return { tone: "bad", text, detail, missed: { ...summary, failures } };
+  return missed.length ? { text, detail, missed: summary } : { text, detail: "Nothing missed" };
 }
 
 export function Notices() {
   const notices = useUi(u => u.notices);
-  useEffect(() => usePicture.subscribe((now, old) => { if (now.run !== old.run) useUi.getState().tell({ text: "A new Run started" }); }), []);
+  useEffect(() => usePicture.subscribe(p => p.run, () => useUi.getState().tell({ text: "A new Run started" })), []);
   useEffect(() => {
     const opened = Date.now();
     const { tell } = useUi.getState();
     const isNew = (event: Event) => Date.parse("receivedAt" in event ? event.receivedAt : event.decidedAt) > opened;
     // A lost Gateway takes its Assets along within a second or so. Waiting for them keeps it one notice.
-    let from: number | undefined;
-    const settle = () => {
-      const events = useEvents.getState();
-      if (from !== undefined) contactNotices(events.slice(0, from), events.slice(from)).forEach(tell);
-      from = undefined;
-    };
-    function back(outage: Outage) {
-      if (outage.run !== usePicture.getState().run) return; // Another Run started while it waited.
-      const missed = missedDuring(outage), failures = failuresIn(outage), hidden = missed.events.length;
-      const text = "Core back after " + span(missed.to - missed.from);
-      if (failures.length) tell({ tone: "bad", text, detail: hidden + " missed", missed: { ...missed, failed: failures.length }, failures });
-      else tell({ text, ...(hidden ? { detail: hidden + " missed", missed } : { detail: "Nothing missed" }) });
+    const lost = new Set<string>(), pending = new Map<string, Contact>();
+    function remember({ id, lost: down }: Contact) {
+      if (down) lost.add(id);
+      else lost.delete(id);
     }
-    const stop = useOutage.subscribe(({ last }) => {
-      const { gateways, assets } = lostSince(last!.before);
-      // When Core itself restarts, the Gateways and Assets need a moment to come back too.
-      if (gateways.length || assets.length) setTimeout(back, 3000, last);
-      else back(last!);
-    });
-    const quit = useEvents.subscribe((events, old) => {
-      if (events.length < old.length) from = undefined; // Another Run.
-      if (events.length > old.length && events[old.length] === useOutage.getState().last?.events[0]) return; // One notice covers a whole outage.
-      for (const [i, event] of events.slice(old.length).entries()) {
-        if (!isNew(event)) continue;
-        const notice = noticeFor(event);
-        if (notice) tell(notice);
-        if (from === undefined && contactIn(event)) {
-          from = old.length + i;
-          setTimeout(settle, 1500);
+    function settle() {
+      const changed = [...pending.values()].filter(one => lost.has(one.id) !== one.lost);
+      changed.forEach(remember);
+      pending.clear();
+      contactNotices(changed).forEach(tell);
+    }
+    for (const event of useActivity.getState().events) {
+      const contact = contactIn(event);
+      if (contact) remember(contact);
+    }
+    return useActivity.subscribe(({ batch }) => {
+      if (!batch) { lost.clear(); pending.clear(); return; }
+      for (const event of batch.events) {
+        const live = batch.type === "live" && isNew(event);
+        const contact = contactIn(event);
+        if (contact) {
+          if (live && !pending.size) setTimeout(settle, 1500);
+          if (live || pending.size) pending.set(contact.id, contact);
+          else remember(contact);
+        } else if (live) {
+          const notice = noticeFor(event);
+          if (notice) tell(notice);
         }
       }
+      if (batch.type === "outage") {
+        // Gateways and Assets need a moment to rejoin after Core restarts.
+        const losses = lostSince(batch.before);
+        if (!losses.length) tell(recovery(batch, losses));
+        else setTimeout(() => {
+          if (batch.run === usePicture.getState().run) tell(recovery(batch, lostSince(batch.before)));
+        }, 3000);
+      }
     });
-    return () => { stop(); quit(); };
   }, []);
   return (
     <div className="notices" role="status">
-      {notices.map(({ id, tone, text, detail, item, missed, failures }) => (
-        <div key={id} data-tone={tone} role={failures && "alert"}>
+      {notices.map(({ id, tone, text, detail, item, missed }) => (
+        <div key={id} data-tone={tone} role={missed?.failures && "alert"}>
           <button onClick={() => {
             const { select, catchUp, dismiss } = useUi.getState();
             if (item) select(item);
@@ -133,8 +151,8 @@ export function Notices() {
             catchUp(missed);
             dismiss(id);
           }}><b>{text}</b>{detail && <span {...(missed && shared("missed", missed.from))}>{detail}</span>}
-            {failures && <><strong {...shared("missed", missed!.from, "failed")}>{failures.length} failed</strong>
-              <ul>{failures.slice(0, 4).map(({ text, detail }, i) => <li key={i}><b>{text}</b> {detail}</li>)}{failures.length > 4 && <li>and {failures.length - 4} more</li>}</ul></>}</button>
+            {missed?.failures && <><strong {...shared("missed", missed.from, "failed")}>{missed.failures.length} failed</strong>
+              <ul>{missed.failures.slice(0, 4).map(({ text, detail }, i) => <li key={i}><b>{text}</b> {detail}</li>)}{missed.failures.length > 4 && <li>and {missed.failures.length - 4} more</li>}</ul></>}</button>
           <button className="icon-button" title="Dismiss" onClick={() => useUi.getState().dismiss(id)}><X /></button>
         </div>
       ))}

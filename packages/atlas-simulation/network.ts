@@ -1,12 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { readlinkSync } from "node:fs";
-import { clear, sameLink, type Conditions, type Link, type Measurement, type Profile } from "./model.ts";
+import { clear, linkKey, type Conditions, type Link, type Measurement, type Profile } from "./model.ts";
 
 type Counters = { bytes: number; drops: number };
 type Direction = Counters & { id: string };
 type Connection = {
   profile: Profile;
-  cut: boolean;
   up: Direction;
   down: Direction;
   sampledAt: number;
@@ -23,7 +22,9 @@ function shape(id: string, { delayMs, jitterMs, lossPercent, rateKbps }: Conditi
 }
 
 export class Network {
-  #links: Connection[] = [];
+  #links = new Map<string, Connection>();
+  #cuts = new Map<string, Link>();
+  get cuts() { return [...this.#cuts.values()]; }
   #rovers = new Map<string, { address: string; handle: number }>();
 
   constructor(parentNet: string) {
@@ -35,7 +36,7 @@ export class Network {
 
   #add(link: Link, up: string, down: string) {
     const pref = link.kind === "field" ? 1 : 2;
-    let next = this.#links.length * 2;
+    let next = this.#links.size * 2;
     function direction(match: string): Direction {
       const id = "1:" + (++next).toString(16);
       tc(`class add dev lo parent 1: classid ${id} htb rate 1tbit quantum 65536`);
@@ -43,9 +44,8 @@ export class Network {
       tc(`filter add dev lo parent 1: protocol ip pref ${pref} flower ${match} classid ${id}`);
       return { id, bytes: 0, drops: 0 };
     }
-    this.#links.push({
+    this.#links.set(linkKey(link), {
       profile: { link, up: clear, down: clear },
-      cut: false,
       up: direction(up),
       down: direction(down),
       sampledAt: performance.now(),
@@ -80,14 +80,14 @@ export class Network {
   }
 
   #connection(link: Link) {
-    const connection = this.#links.find((c) => sameLink(c.profile.link, link));
-    if (!connection) throw Error("Unknown Playground link");
+    const connection = this.#links.get(linkKey(link));
+    if (!connection) throw Error("Unknown link");
     return connection;
   }
 
   profile(profile: Profile) {
     const connection = this.#connection(profile.link);
-    if (!connection.cut) {
+    if (!this.#cuts.has(linkKey(profile.link))) {
       shape(connection.up.id, profile.up);
       shape(connection.down.id, profile.down);
     }
@@ -96,8 +96,9 @@ export class Network {
 
   cut(link: Link, blocked: boolean) {
     const connection = this.#connection(link);
-    connection.cut = blocked;
+    this.#cuts.delete(linkKey(link));
     if (!blocked) return this.profile(connection.profile);
+    this.#cuts.set(linkKey(link), link);
     // Replacing the queue also discards packets still waiting out a delay.
     for (const { id } of [connection.up, connection.down])
       tc(`qdisc replace dev lo parent ${id} pfifo limit 0`);
@@ -109,9 +110,9 @@ export class Network {
     const counters = new Map<string, Counters>();
     const stats = /^class htb (\S+) .*\n\s*Sent (\d+) bytes .* \(dropped (\d+),/gm;
     for (const [, id, bytes, drops] of tc("-s class show dev lo").matchAll(stats))
-      counters.set(id, { bytes: Number(bytes), drops: Number(drops) });
+      counters.set(id!, { bytes: Number(bytes), drops: Number(drops) });
     const now = performance.now();
-    return this.#links.map((connection) => {
+    return Array.from(this.#links.values(), connection => {
       const intervalMs = Math.round(now - connection.sampledAt);
       connection.sampledAt = now;
       function read(direction: Direction) {

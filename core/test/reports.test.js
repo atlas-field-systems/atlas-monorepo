@@ -2,9 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { connect } from "@atlas-field-systems/client";
 import { capture } from "./capture.js";
-import { fixture } from "./fixture.js";
+import { fixture, openClient } from "./fixture.js";
 
 const early = "2026-12-25T10:00:04.001Z";
 const latest = "2026-12-25T10:00:04.002Z";
@@ -41,11 +40,7 @@ const second = [
 async function setup(t) {
   const { start, data, restart } = fixture(t);
   const { url } = await start();
-  async function open(identity) {
-    const client = await connect(url, identity);
-    t.after(client.close);
-    return client;
-  }
+  const open = (identity) => openClient(t, url, identity);
   const north = await open({ kind: "gateway", name: "North" });
   const asset = {
     name: "Scout",
@@ -146,8 +141,7 @@ test("A clock jump cannot pin the live Position after the rover clock recovers",
   await late.close();
   await north.close();
   const { url } = await restart();
-  const restored = await connect(url, { kind: "interface", name: "Desk", deviceId: "west" });
-  t.after(restored.close);
+  const restored = await openClient(t, url, { kind: "interface", name: "Desk", deviceId: "west" });
   assert.deepEqual(restored.asset("A1").reports, [second[0]]);
   assert.deepEqual(await restored.trail("A1"), trail);
 });

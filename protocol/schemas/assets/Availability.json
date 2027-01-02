@@ -1,7 +1,0 @@
-{
-  "type": "array",
-  "items": {
-    "$ref": "#/$defs/CommandName"
-  },
-  "uniqueItems": true
-}

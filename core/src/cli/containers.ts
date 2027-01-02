@@ -1,21 +1,10 @@
+import type { Core } from "../config.js";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { apiLabel, docker, inspect, type Installation } from "./plugins.js";
 
-export type Core = {
-  container: string;
-  network: string;
-  mode: "open" | "normal";
-  port: number;
-  ca: string;
-  tls?: string;
-  address?: string;
-  interfaces?: string[];
-  image?: string;
-  data?: string;
-};
 export const containerName = (plugin: Installation) => "atlas-plugin-" + plugin.id;
 export function running(container: string) {
   return docker(["ps", "-q", "--filter", "name=^/" + container + "$"]) !== "";
@@ -37,9 +26,9 @@ export function coreApi(container: string) {
   );
 }
 
-export function start(core: Core, plugin: Installation) {
+export function start(core: Core, plugin: Installation, version: number) {
   const { api } = inspect(plugin.imageId);
-  if (api !== coreApi(core.container) || running(containerName(plugin))) return;
+  if (api !== version || running(containerName(plugin))) return;
   const ca = "/atlas/ca.pem";
   const open = core.mode === "open";
   if (!open && !plugin.key) return;
@@ -56,20 +45,10 @@ export function start(core: Core, plugin: Installation) {
     const file = join(dir, "env");
     writeFileSync(file, environment.join("\n") + "\n", { mode: 0o600 });
     docker([
-      "run",
-      "-d",
-      "--init",
-      "--rm",
-      "--pull=never",
-      "--name",
-      containerName(plugin),
-      "--network",
-      open ? "container:" + core.container : core.network,
-      "--mount",
-      "type=bind,src=" + core.ca + ",dst=" + ca + ",readonly",
-      "--env-file",
-      file,
-      plugin.imageId,
+      "run", "-d", "--init", "--rm", "--pull=never", "--name", containerName(plugin),
+      "--network", open ? "container:" + core.container : core.network,
+      "--mount", "type=bind,src=" + core.ca + ",dst=" + ca + ",readonly",
+      "--env-file", file, plugin.imageId,
     ]);
   } finally {
     rmSync(dir, { recursive: true });

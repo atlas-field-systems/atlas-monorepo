@@ -25,6 +25,39 @@ test("A normal Run keeps the signed-in operator on the map through a reload", as
   same("same session after reload", frames.filter(f => f.type === "snapshot").map(f => f.session), [session, session]);
 });
 
+test("Cancelling an offline area clears the box. Only the next drag reaches Core", async t => {
+  const field = await lab(t);
+  await field.startGateway();
+  const scout = await field.asset("Scout");
+  await scout.do("drive", 0);
+  const { page, frames } = await field.open();
+  await page.locator(".home-system h2").click();
+  const choose = button(page, "Choose area"), save = button(page, "Download");
+  const draw = async (x, y) => {
+    await clickButton(choose);
+    await visible(page, "Drag a box on the map");
+    same("fresh selection", await save.isDisabled(), true);
+    await page.mouse.move(810, 390);
+    await page.mouse.down();
+    await page.mouse.move(x, y, { steps: 4 });
+    await page.mouse.up();
+    await visible(page, "Drag again to change it, or press Download.");
+  };
+  await draw(750, 450);
+  await page.keyboard.press("Escape");
+  await choose.waitFor();
+  same("cancelled locally", field.desk.current.area, undefined);
+  await draw(880, 315);
+  await clickButton(save);
+  await visible(page, "Ready without internet");
+  const { area } = field.desk.current;
+  same("area ready", area.status, "ready");
+  const { west, east, south, north } = area.outline;
+  same("ordered corners", west < east && south < north, true);
+  same("area in the browser", frames.findLast(f => f.records?.area)?.records.area, area);
+  same("one selection", (await field.desk.activity()).filter(e => e.type === "areaSelected").length, 1);
+});
+
 test("System controls the real Gateway and grants and removes Plugin control", async t => {
   const field = await lab(t);
   const { desk } = field;

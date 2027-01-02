@@ -2,12 +2,16 @@
   "name": "@atlas-field-systems/api",
   "private": true,
   "type": "module",
-  "exports": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./api.json": "./dist/api.json"
+  },
   "scripts": {
-    "build": "node build.js"
+    "build": "tsc && node build.ts"
   },
   "devDependencies": {
     "@atlas-field-systems/protocol": "file:../../protocol",
+    "@types/json-schema": "^7.0.15",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "esbuild": "^0.28.2",

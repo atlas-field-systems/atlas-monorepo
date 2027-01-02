@@ -13,7 +13,7 @@ import {
   ValidationError,
   VersionError,
 } from "@atlas-field-systems/client";
-import { fixture } from "./fixture.js";
+import { fixture, openClient } from "./fixture.js";
 
 test("Client checks Core frames and HTTPS history and changes its picture only on updates", async (t) => {
   const { tls } = fixture(t);
@@ -143,8 +143,7 @@ test("Local validation sends nothing, replies match by ID and interrupted work s
       if (seen.length === 3) socket.terminate();
     });
   });
-  const gateway = await connect(url, { kind: "gateway", name: "North" });
-  t.after(gateway.close);
+  const gateway = await openClient(t, url, { kind: "gateway", name: "North" });
   const report = {
     type: "report",
     assetId: "A1",
@@ -191,13 +190,12 @@ test("Interface exposes both mismatch directions, closes each socket and retries
   });
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const errors = [];
-  const desk = await connect(url, identity, {
+  const desk = await openClient(t, url, identity, {
     onVersionMismatch(error) {
       errors.push(error);
       setImmediate(() => t.mock.timers.tick(1000));
     },
   });
-  t.after(desk.close);
   await Promise.all(closed);
   assert.equal(closed.length, 2);
   assert.deepEqual(attempts, Array(3).fill({ ...identity, type: "connect", version: 1 }));
@@ -327,8 +325,7 @@ test("Historical replies must match the Run, Asset and instant and never populat
     (socket) => welcome(socket, { kind: "gateway", id: "G1", name: "North" }),
     (_, res) => res.end(responses.shift()),
   );
-  const client = await connect(url, { kind: "gateway", name: "North" });
-  t.after(client.close);
+  const client = await openClient(t, url, { kind: "gateway", name: "North" });
   await assert.rejects(client.assetAt("A1", "2026-12-25T10:00:03Z"), ValidationError);
   assert.equal(responses.length, 6);
   for (let i = 0; i < 5; i++) await assert.rejects(client.assetAt("A1", at), ValidationError);
@@ -367,8 +364,7 @@ test("Interface replaces the stale snapshot before notifying restored Gateway an
       }),
     );
   });
-  const client = await connect(url, { kind: "interface", deviceId: "west", name: "Desk" });
-  t.after(client.close);
+  const client = await openClient(t, url, { kind: "interface", deviceId: "west", name: "Desk" });
   const seen = [];
   client.watchGateway("G1", (g) =>
     seen.push([g.assetIds, client.asset("A1").name, client.asset("A2")]),
@@ -391,6 +387,30 @@ test("Interface replaces the stale snapshot before notifying restored Gateway an
     JSON.stringify({ type: "update", records: { assets: [], gateways: [] }, lateReport }),
   );
   assert.deepEqual(await late, lateReport);
+});
+
+test("A picture watcher can close the client during reconnection without a later live notification", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  let peer;
+  const url = await controlled(t, socket => {
+    peer = socket;
+    welcome(socket, { kind: "interface", name: "Desk", id: "west", role: "admin" });
+  });
+  const client = await openClient(t, url, { kind: "interface", deviceId: "west", name: "Desk" });
+  const changes = [];
+  const stale = Promise.withResolvers(), closed = Promise.withResolvers();
+  client.watchStatus(status => {
+    changes.push(status);
+    if (status === "stale") stale.resolve();
+    if (status === "closed") closed.resolve();
+  });
+  client.watchPicture(() => { if (changes.length) client.close(); });
+  peer.terminate();
+  await stale.promise;
+  t.mock.timers.tick(1000);
+  await closed.promise;
+  assert.deepEqual(changes, ["stale", "closed"]);
+  assert.equal(client.status(), "closed");
 });
 
 test("A Gateway rejects attributed Tasks on the socket and in HTTPS work history", async (t) => {
@@ -420,8 +440,7 @@ test("A Gateway rejects attributed Tasks on the socket and in HTTPS work history
         ),
       ),
   );
-  const gateway = await connect(url, { kind: "gateway", name: "North" });
-  t.after(gateway.close);
+  const gateway = await openClient(t, url, { kind: "gateway", name: "North" });
   await assert.rejects(gateway.workHistory("A1"), ValidationError);
   history.decisions = [
     { type: "reordered", decidedAt: run, requestedBy: "west", wantedQueue: ["T1"] },
@@ -467,8 +486,7 @@ test("A Gateway client rejects an attributed Admin inspection reply", async (t) 
       ),
     );
   });
-  const gateway = await connect(url, { kind: "gateway", name: "North" });
-  t.after(gateway.close);
+  const gateway = await openClient(t, url, { kind: "gateway", name: "North" });
   await assert.rejects(
     gateway.request({ type: "inspectRun", requestId: "inspect" }),
     TransportError,
@@ -483,8 +501,7 @@ test("A Gateway client rejects Interface presence replies", async (t) => {
       socket.send(JSON.stringify({ type: "accepted", requestId: "devices", devices: [] })),
     );
   });
-  const gateway = await connect(url, { kind: "gateway", name: "North" });
-  t.after(gateway.close);
+  const gateway = await openClient(t, url, { kind: "gateway", name: "North" });
   await assert.rejects(gateway.request({ type: "devices", requestId: "devices" }), TransportError);
   assert.equal(gateway.status(), "closed");
 });
@@ -511,8 +528,7 @@ test("An Operator client rejects Admin activity and Gateway settings on both tra
     },
     (_, res) => res.end(JSON.stringify({ run, events: [event] })),
   );
-  const viewer = await connect(url, { kind: "interface", name: "Desk", deviceId: "west" });
-  t.after(viewer.close);
+  const viewer = await openClient(t, url, { kind: "interface", name: "Desk", deviceId: "west" });
   await assert.rejects(viewer.activity(), ValidationError);
   const status = new Promise((resolve) => viewer.watchStatus(resolve));
   const { default: gateway } = await import("../../protocol/examples/gateway.json", {
@@ -536,8 +552,7 @@ test("A Gateway client rejects an Admin management acceptance", async (t) => {
       ),
     );
   });
-  const gateway = await connect(url, { kind: "gateway", name: "North" });
-  t.after(gateway.close);
+  const gateway = await openClient(t, url, { kind: "gateway", name: "North" });
   await assert.rejects(
     gateway.request({
       type: "manageGateway",
@@ -558,8 +573,7 @@ test("Job result reads reject other Runs, Jobs, malformed shapes and extra attri
     (socket) => welcome(socket, { kind: "gateway", id: "G1", name: "North" }),
     (_, res) => res.end(JSON.stringify(reply)),
   );
-  const client = await connect(url, { kind: "gateway", name: "North" });
-  t.after(client.close);
+  const client = await openClient(t, url, { kind: "gateway", name: "North" });
   for (reply of [
     { ...body, run: "2026-12-24T10:00:01.000Z" },
     { ...body, jobId: "J2" },
@@ -606,12 +620,11 @@ test("Losing live contact settles HTTPS writes even with stalled fetch or respon
     peer = socket;
     welcome(socket, { kind: "gateway", id: "G1", name: "North" }, crypto.randomUUID());
   });
-  const gateway = await connect(url, { kind: "gateway", name: "North" });
+  const gateway = await openClient(t, url, { kind: "gateway", name: "North" });
   const back = Promise.withResolvers();
   gateway.watchStatus((status) => {
     if (status === "live") back.resolve();
   });
-  t.after(gateway.close);
   const late = Promise.withResolvers();
   const requests = [];
   t.mock.method(globalThis, "fetch", async (url) => {
@@ -653,8 +666,7 @@ test("Losing live contact settles HTTPS writes even with stalled fetch or respon
 
 test("Unreachable Core reports transport loss across sign-in and HTTPS reads", async (t) => {
   const core = await fixture(t).start(false);
-  const desk = await connect(core.url, { kind: "interface", deviceId: "d", name: "Desk" });
-  t.after(desk.close);
+  const desk = await openClient(t, core.url, { kind: "interface", deviceId: "d", name: "Desk" });
   await core.close();
   for (const read of [
     () => login(core.url, "admin", "password"),

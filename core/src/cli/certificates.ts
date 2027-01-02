@@ -16,21 +16,9 @@ export function createAuthority(home: string) {
   expiry.setUTCFullYear(today.getUTCFullYear() + 10);
   const days = (expiry.getTime() - today.getTime()) / 86400000;
   openssl(
-    "req",
-    "-x509",
-    ...subjectKey,
-    "-days",
-    String(days),
-    "-subj",
-    "/CN=Atlas local CA",
-    "-addext",
-    "basicConstraints=critical,CA:TRUE",
-    "-addext",
-    "keyUsage=critical,keyCertSign,cRLSign",
-    "-keyout",
-    join(home, "ca.key"),
-    "-out",
-    ca,
+    "req", "-x509", ...subjectKey, "-days", String(days), "-subj", "/CN=Atlas local CA",
+    "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+    "-keyout", join(home, "ca.key"), "-out", ca,
   );
   return ca;
 }
@@ -69,20 +57,8 @@ export function machineCertificate(
   );
   openssl("req", "-new", ...subjectKey, "-subj", "/CN=localhost", "-keyout", key, "-out", request);
   openssl(
-    "x509",
-    "-req",
-    "-in",
-    request,
-    "-CA",
-    ca,
-    "-CAkey",
-    join(ca, "..", "ca.key"),
-    "-days",
-    "365",
-    "-extfile",
-    extensions,
-    "-out",
-    cert,
+    "x509", "-req", "-in", request, "-CA", ca, "-CAkey", join(ca, "..", "ca.key"),
+    "-days", "365", "-extfile", extensions, "-out", cert,
   );
   return { cert, key };
 }

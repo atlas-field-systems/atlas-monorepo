@@ -1,43 +1,47 @@
 import { useLayoutEffect, useMemo } from "react";
-import { useEvents, usePicture } from "../core";
+import { useShallow } from "zustand/react/shallow";
+import { assetOf, desk, useActivity, usePicture, type Event } from "../core";
 import { describe } from "../describe";
-import { clock, stretch } from "../format";
+import { clock, stretch, taskName } from "../format";
 import { restructure, shared } from "../moves";
-import { taskName } from "../state";
 import { useUi } from "../ui";
-import { assetOf, timeOf } from "../work";
+import { timeOf } from "../work";
 import { PanelHead, useSearch } from "./list";
 
+// A deleted drawing has no label in the live picture.
 export function useNames() {
-  const assets = usePicture(p => p.assets), gateways = usePicture(p => p.gateways), plugins = usePicture(p => p.plugins);
-  const events = useEvents();
+  const { events } = useActivity();
+  const current = usePicture(useShallow(({ assets, gateways, plugins }) =>
+    new Map([...assets, ...gateways, ...plugins].map(record => [record.id, record.name]))));
   return useMemo(() => {
-    const names = new Map([...assets, ...gateways, ...plugins].map(r => [r.id as string, r.name]));
-    for (const e of events) if (e.type === "featureCreated" || e.type === "featureReplaced") names.set(e.feature.id, e.feature.label); // A deleted one has no name left.
-    return (id?: string) => names.get(id ?? "") ?? id ?? "";
-  }, [assets, gateways, plugins, events]);
+    const names = new Map(current);
+    for (const e of events) if (e.type === "featureCreated" || e.type === "featureReplaced") names.set(e.feature.id, e.feature.label);
+    return (id = "") => names.get(id) ?? id;
+  }, [current, events]);
 }
 
-/** Names a Task the same way everywhere, by its Command and number. */
-export function useTaskNames() {
-  const events = useEvents();
-  return useMemo(() => {
-    const names = new Map(events.flatMap(e => e.type === "taskRequested" ? [[e.task.id as string, taskName(e.task.action) + " " + e.task.id]] : []));
-    return (id: string) => names.get(id) ?? id;
-  }, [events]);
+function taskOf(id: string) {
+  const task = desk.task(id);
+  return task ? taskName(task) : id;
+}
+
+export function linesOf(events: Event[], names: (id?: string) => string, feed?: "run" | "missed") {
+  return events.flatMap((event, index) => {
+    const restart = feed && event.type === "started" && (feed === "missed" || index > 0);
+    const line = restart ? { text: "Core restarted" } : describe(event, names, taskOf);
+    return line ? [{ event, index, time: timeOf(event), line }] : [];
+  }).sort((a, b) => b.time - a.time || b.index - a.index);
 }
 
 export function Activity() {
-  const events = useEvents();
+  const { events } = useActivity();
   const names = useNames();
-  const taskOf = useTaskNames();
   const search = useSearch();
   const missed = useUi(u => u.missed);
   useLayoutEffect(() => { if (missed) search.setText(""); }, [missed]);
-  const lines = useMemo(() => (missed?.events ?? events)
-    .map((event, index) => ({ event, index, time: timeOf(event), line: event.type === "started" && (missed || index) ? { text: "Core restarted" } : describe(event, names, taskOf) }))
-    .filter(({ line }) => line && search.matches(line.text))
-    .sort((a, b) => a.time - b.time).reverse().slice(0, missed ? undefined : 400), [events, names, taskOf, missed, search.text]);
+  const lines = useMemo(() => linesOf(missed?.events ?? events, names, missed ? "missed" : "run")
+    .filter(({ line }) => search.matches(line.text))
+    .slice(0, missed ? undefined : 400), [events, names, missed, search.text]);
   function open(event: typeof events[number]) {
     if (event.type === "featureCreated" || event.type === "featureReplaced") return useUi.getState().select({ type: "feature", id: event.feature.id }, false);
     const id = assetOf(event);
@@ -50,15 +54,15 @@ export function Activity() {
       <PanelHead name="Activity" search={search}>
         {missed && <div className="stretch-head">
           <b {...shared("missed", missed.from)}>{missed.events.length} missed</b>
-          {missed.failed && <b data-tone="bad" {...shared("missed", missed.from, "failed")}>{missed.failed} failed</b>}<span>{stretch(missed)}</span>
+          {missed.failures && <b data-tone="bad" {...shared("missed", missed.from, "failed")}>{missed.failures.length} failed</b>}<span>{stretch(missed)}</span>
           <button className="text-button end" onClick={() => restructure(() => useUi.setState({ missed: undefined }))}>Show all</button>
         </div>}
       </PanelHead>
       <div className="scroll">
         {lines.map(({ event, index, time, line }) => (
-          <button className="row event-row" key={index} {...shared("event", time, line!.text)} onClick={() => open(event)}>
+          <button className="row event-row" key={index} {...shared("event", time, line.text)} onClick={() => open(event)}>
             <time>{clock(time)}</time>
-            <span data-tone={line!.tone}>{line!.text}</span>
+            <span data-tone={line.tone}>{line.text}</span>
           </button>
         ))}
       </div>

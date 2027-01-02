@@ -1,59 +1,54 @@
 // The System page's side of the sidebar. The Run, the offline area and recent changes, then one connected thing at a time.
 import { Monitor, Mountain, Plug, RadioTower, Route } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { desk, useEvents, useNow, usePicture, type Asset, type Event, type Gateway } from "../core";
-import { describe } from "../describe";
-import { age, clock, distance } from "../format";
+import { useEffect, useMemo, useState } from "react";
+import { desk, useActivity, useNow, useLive, usePicture, type Asset, type Gateway } from "../core";
+import { age, clock, distance, taskName } from "../format";
 import { metres } from "../geo";
 import type { MapView } from "../map";
 import { assetSymbol, symbolUrl } from "../map/symbols";
-import { taskName } from "../state";
-import { changesTo, concerns, isChange, sourceName, supplies, useSystem, type SourceId } from "../system";
+import { changesTo, concerns, isChange, sourceName, supplies, useSystem, type Edit, type SourceId } from "../system";
 import { idOf } from "../sightings";
-import { useUi } from "../ui";
-import { ask, send, timeOf } from "../work";
-import { useNames, useTaskNames } from "./activity";
-import { Facts, Head } from "./list";
+import { useUi, type Outline } from "../ui";
+import { ask, timeOf, unfinished } from "../work";
+import { linesOf, useNames } from "./activity";
+import { Confirm, Facts, Head } from "./list";
 import { ObservationTab } from "./observations";
 
-const useLive = () => usePicture(p => p.status === "live");
 export const marks = { gateway: <RadioTower />, device: <Monitor />, plugin: <Plug />, tiles: <Route />, terrain: <Mountain /> };
 
 /** What happened, newest first. */
-function Log({ about }: { about: (event: Event) => boolean }) {
-  const events = useEvents();
-  const names = useNames(), taskOf = useTaskNames();
-  const lines = useMemo(() => events.filter(about).map(event => ({ time: timeOf(event), line: describe(event, names, taskOf) }))
-    .filter(({ line }) => line).sort((a, b) => a.time - b.time).reverse().slice(0, 200), [events, names, taskOf, about]);
+function Log({ id }: { id?: string }) {
+  const { events } = useActivity();
+  const names = useNames();
+  const lines = useMemo(() => {
+    const filtered = id ? events.filter(event => concerns(event, id)) : events.filter(isChange);
+    return linesOf(filtered, names).slice(0, 200);
+  }, [events, names, id]);
   return (
     <section className="history">
       <h3>History</h3>
-      {lines.map(({ time, line }, i) => <p className="log" key={lines.length - i}><time>{clock(time)}</time><span data-tone={line!.tone}>{line!.text}</span></p>)}
+      {lines.map(({ time, line }, i) => <p className="log" key={lines.length - i}><time>{clock(time)}</time><span data-tone={line.tone}>{line.text}</span></p>)}
     </section>
   );
 }
-const useLog = (id: string) => useMemo(() => (event: Event) => concerns(event, id), [id]);
+
 
 /** Asks before something that cannot be taken back, in the place of the button that was pressed. */
 function Sure({ question, note, act, cancel }: { question: string; note?: string; act: [string, () => void]; cancel: () => void }) {
   const live = useLive();
-  const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => button.current!.focus(), []);
   return (
-    <div className="commands" role="alertdialog" aria-label={question} onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); cancel(); } }}>
-      <p>{question}</p>
-      <button ref={button} onClick={cancel}>Cancel</button>
+    <Confirm label={question} question={question} cancel={cancel}>
       <button className="primary" disabled={!live} onClick={() => { cancel(); act[1](); }}>{act[0]}</button>
       {note && <p className="note">{note}</p>}
-    </div>
+    </Confirm>
   );
 }
 
 function Run() {
-  const { run, assets, tasks } = usePicture();
+  const { run, tasks } = usePicture();
   const live = useLive();
   const [warning, setWarning] = useState<string>();
-  const open = tasks.filter(t => ["pending", "queued", "running"].includes(t.execution.state));
+  const open = tasks.filter(unfinished);
   const waiting = open.filter(t => !t.execution.cancelRequested);
   async function review() {
     const reply = await ask({ type: "inspectRun" });
@@ -64,13 +59,13 @@ function Run() {
       <h3>Run</h3>
       <Facts rows={[["Started", clock(Date.parse(run))], ["Unfinished", !open.length && "No Tasks"]]} />
       {open.map(task => {
-        const asset = assets.find(a => a.id === task.assetId)!;
+        const asset = desk.asset(task.assetId)!;
         const stale = asset.staleWork?.taskIds.includes(task.id);
         return (
           <div className="row work-row" key={task.id}>
             <img src={symbolUrl(assetSymbol(asset).sidc)} alt="" />
             <button className="text-button" onClick={() => useUi.getState().select({ type: "asset", id: asset.id })}>{asset.name}</button>
-            <span data-tone={stale ? "warn" : undefined}>{taskName(task.action)} {task.id}, {task.execution.state}{stale && " · Stale"}</span>
+            <span data-tone={stale ? "warn" : undefined}>{taskName(task)}, {task.execution.state}{stale && " · Stale"}</span>
             {task.execution.cancelRequested ? <span data-tone="warn">Cancelling</span>
               : <button className="text-button" disabled={!live} onClick={() => ask({ type: "cancel", taskId: task.id })}>Cancel</button>}
           </div>
@@ -87,7 +82,6 @@ function Run() {
   );
 }
 
-type Outline = NonNullable<ReturnType<typeof useUi.getState>["box"]>;
 /** How far it is across and from top to bottom. */
 function sides({ west, east, south, north }: Outline) {
   const latitude = (south + north) / 2;
@@ -97,9 +91,9 @@ function sides({ west, east, south, north }: Outline) {
 function Offline({ view }: { view: MapView }) {
   const area = usePicture(p => p.area);
   const live = useLive();
-  const { boxing, box } = useUi();
-  const stop = () => useUi.setState({ boxing: false, box: undefined });
-  const keep = async (outline: Outline) => { if ((await ask({ type: "selectArea", outline }))?.type === "accepted") stop(); };
+  const boxing = useUi(ui => ui.boxing), box = boxing?.outline;
+  const stop = () => useUi.setState({ boxing: undefined });
+  const keep = async (outline: Outline) => { if (await ask({ type: "selectArea", outline })) stop(); };
   return (
     <section>
       <h3>Offline maps</h3>
@@ -114,10 +108,10 @@ function Offline({ view }: { view: MapView }) {
       <div className="commands">
         {boxing ? <>
           <button onClick={stop}>Cancel</button>
-          <button className="primary" disabled={!live || !box} onClick={() => void keep(box!)}>Download</button>
+          <button className="primary" disabled={!live || !box} onClick={() => box && keep(box)}>Download</button>
         </> : <>
           {area && <button onClick={() => { useUi.setState({ layers: { ...useUi.getState().layers, offline: true } }); view.showArea(area.outline); }}>Show on map</button>}
-          <button disabled={!live} onClick={() => useUi.setState({ boxing: true, follow: undefined })}>Choose area</button>
+          <button disabled={!live} onClick={() => useUi.setState({ boxing: {}, follow: undefined })}>Choose area</button>
         </>}
       </div>
     </section>
@@ -133,7 +127,7 @@ export function System({ view }: { view: MapView }) {
       <div className="scroll">
         <Run key={run} />
         <Offline view={view} />
-        <Log about={isChange} />
+        <Log />
       </div>
     </>
   );
@@ -142,20 +136,16 @@ export function System({ view }: { view: MapView }) {
 type Managed = Extract<Gateway, { settings: unknown }>;
 type Setting = Managed["settings"][string];
 /** One setting the Gateway described itself. It shows the value the Gateway confirmed until another is typed. */
-function SettingRow({ gateway, target, name, setting }: { gateway: Gateway; target: "gateway" | "fieldlink"; name: string; setting: Setting }) {
+function SettingRow({ gateway, target, name, setting, edit }: {
+  gateway: Gateway; target: "gateway" | "fieldlink"; name: string; setting: Setting; edit?: Edit;
+}) {
   const live = useLive() && gateway.contact.status === "yes";
-  const events = useEvents();
   const [text, setText] = useState<string>();
-  const { last, unused } = useMemo(() => {
-    const changes = changesTo(events, gateway.id);
-    const index = changes.findLastIndex(({ action }) => action.type === "edit" && action.target === target && action.setting === name);
-    const last = changes.at(index);
-    return index < 0 ? {} : { last, unused: last!.outcome.status === "succeeded" && !changes.slice(index).some(({ action, outcome }) => action.type === "restart" && outcome.status === "succeeded") };
-  }, [events, gateway.id, target, name]);
-  const waiting = last?.outcome.status === "relayed";
-  const refused = last && "reason" in last.outcome && text !== undefined && last.action.type === "edit" && String(last.action.value) === text ? last.outcome.reason : undefined;
+  const outcome = edit?.outcome;
+  const waiting = outcome?.status === "relayed";
+  const refused = outcome && "reason" in outcome && edit.value === text ? outcome.reason : undefined;
   const { value, unit, description, requiresRestart } = setting;
-  useEffect(() => { if (last?.outcome.status === "succeeded") setText(undefined); }, [last]);
+  useEffect(() => { if (outcome?.status === "succeeded") setText(undefined); }, [outcome]);
   const save = (value: string | number | boolean) => void ask({ type: "manageGateway", gatewayId: gateway.id, action: { type: "edit", target, setting: name, value } });
   const valid = typeof value !== "number" || Number.isFinite(Number(text));
   const changed = text !== undefined && text.trim() !== "" && text !== String(value);
@@ -169,7 +159,7 @@ function SettingRow({ gateway, target, name, setting }: { gateway: Gateway; targ
           onKeyDown={e => { if (e.key === "Escape" && text !== undefined) { e.stopPropagation(); setText(undefined); } }} /> {unit}</span>}
       {waiting ? <p data-tone="warn">Awaiting {gateway.name}</p> : refused ? <p data-tone="bad">{refused}</p>
         : changed ? <p>{requiresRestart && <span>Used after a restart</span>}<button className="text-button" disabled={!valid}>Save</button></p>
-          : requiresRestart && unused && <p data-tone="warn">Used after a restart</p>}
+          : requiresRestart && edit?.unused && <p data-tone="warn">Used after a restart</p>}
     </form>
   );
 }
@@ -185,21 +175,21 @@ function AssetRow({ asset }: { asset: Asset }) {
 }
 
 export function GatewayDetails({ id }: { id: string }) {
-  const gateway = usePicture(p => p.gateways.find(g => g.id === id));
+  const gateway = usePicture(() => desk.gateway(id));
   const assets = usePicture(p => p.assets);
-  const events = useEvents();
+  const { events } = useActivity();
   const now = useNow();
   const live = useLive();
-  const about = useLog(id);
   const [asking, setAsking] = useState<"gateway" | "fieldlink">();
-  const restarting = useMemo(() => changesTo(events, id).findLast(({ action, outcome }) => action.type === "restart" && outcome.status === "relayed"), [events, id]);
+  const { edits, restarting } = useMemo(() => changesTo(events, id), [events, id]);
   if (!gateway) return null;
   const link = "fieldlink" in gateway ? gateway.fieldlink : undefined;
   const lost = gateway.contact.status !== "yes";
-  const own = assets.filter(a => (gateway.assetIds as string[]).includes(a.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const own = assets.filter(a => gateway.assetIds.includes(a.id)).sort((a, b) => a.name.localeCompare(b.name));
   const reached = own.filter(a => a.contact.status === "yes").length;
-  const managed = "settings" in gateway ? gateway as Managed : undefined;
-  const settings = managed ? ([["gateway", managed.settings], ["fieldlink", managed.fieldlink.settings]] as const).flatMap(([target, all]) => Object.entries(all).map(([name, setting]) => ({ target, name, setting }))) : [];
+  const settings = "settings" in gateway ? (["gateway", "fieldlink"] as const).flatMap(target =>
+    Object.entries((target === "gateway" ? gateway : gateway.fieldlink).settings)
+      .map(([name, setting]) => ({ target, name, setting, edit: edits[target].get(name) }))) : [];
   const restart = (target: "gateway" | "fieldlink") => void ask({ type: "manageGateway", gatewayId: gateway.id, action: { type: "restart", target } });
   return (
     <>
@@ -210,8 +200,8 @@ export function GatewayDetails({ id }: { id: string }) {
         ? <Sure question={asking === "gateway" ? `Restart ${gateway.name}?` : `Restart the Fieldlink of ${gateway.name}?`} act={["Restart", () => restart(asking)]} cancel={() => setAsking(undefined)}
           note={reached > 0 ? `${reached === 1 ? "1 Asset loses" : reached + " Assets lose"} contact until it is back.` : undefined} />
         : <div className="commands">
-          <button disabled={!live || lost || !!restarting} onClick={() => setAsking("gateway")}>Restart</button>
-          <button disabled={!live || lost || !!restarting} onClick={() => setAsking("fieldlink")}>Restart Fieldlink</button>
+          <button disabled={!live || lost || restarting} onClick={() => setAsking("gateway")}>Restart</button>
+          <button disabled={!live || lost || restarting} onClick={() => setAsking("fieldlink")}>Restart Fieldlink</button>
         </div>}
       <div className="scroll">
         <Facts rows={[
@@ -221,7 +211,7 @@ export function GatewayDetails({ id }: { id: string }) {
         ]} />
         {settings.length > 0 && <section><h3>Settings</h3>{settings.map(one => <SettingRow key={one.target + one.name} gateway={gateway} {...one} />)}</section>}
         <section><h3>Assets</h3>{own.map(asset => <AssetRow key={asset.id} asset={asset} />)}</section>
-        <Log about={about} />
+        <Log id={id} />
       </div>
     </>
   );
@@ -230,9 +220,8 @@ export function GatewayDetails({ id }: { id: string }) {
 const roleName = { observer: "Observer", operator: "Operator", admin: "Admin" } as const;
 export function DeviceDetails({ id }: { id: string }) {
   const device = useSystem(s => s.devices.find(d => d.id === id));
-  const events = useEvents();
+  const { events } = useActivity();
   const live = useLive();
-  const about = useLog(id);
   if (!device) return null;
   const here = id === desk.session.id;
   const joined = events.findLast(e => e.type === "connected" && e.actor.id === id);
@@ -243,19 +232,18 @@ export function DeviceDetails({ id }: { id: string }) {
       {!here && connected && <div className="commands"><button disabled={!live} onClick={() => ask({ type: "disconnectDevice", deviceId: id })}>Disconnect</button></div>}
       <div className="scroll">
         <Facts rows={[["User", device.username], ["Device", here && "This browser"], ["Connected", connected && joined && "Since " + clock(timeOf(joined))]]} />
-        <Log about={about} />
+        <Log id={id} />
       </div>
     </>
   );
 }
 
 export function PluginDetails({ id }: { id: string }) {
-  const plugin = usePicture(p => p.plugins.find(one => one.id === id));
-  const allowed = usePicture(p => p.controls.find(c => c.pluginId === id)?.mayCommandAssets ?? false);
+  const plugin = usePicture(() => desk.plugin(id));
+  const allowed = usePicture(() => desk.mayCommandAssets(id) ?? false);
   const sightings = usePicture(p => p.sightings);
   const live = useLive();
   const now = useNow();
-  const about = useLog(id);
   if (!plugin) return null;
   const own = sightings.filter(s => s.measurement.sourceId === id);
   const { status, lastContactAt } = plugin.contact;
@@ -272,7 +260,7 @@ export function PluginDetails({ id }: { id: string }) {
           ["Jobs", plugin.pluginJobTypes.map(({ label }) => label).join(", ") || "None"],
         ]} />
         {own.length > 0 && <section><h3>Observations</h3>{own.map(sighting => <ObservationTab key={idOf(sighting)} sighting={sighting} />)}</section>}
-        <Log about={about} />
+        <Log id={id} />
       </div>
     </>
   );

@@ -1,24 +1,23 @@
 // The Tasks an Asset was given, in the order wanted. Dragging a waiting one changes the order.
 import { GripVertical } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { desk, useMotion, usePicture, type Asset } from "../core";
-import { clock, distance, ordinal } from "../format";
+import { desk, useMotion, useLive, useTasks, type Asset } from "../core";
+import { clock, distance, ordinal, commandName } from "../format";
 import { metres } from "../geo";
 import { legsOf } from "../legs";
 import { shared, still } from "../moves";
-import { taskName } from "../state";
 import { useUi } from "../ui";
-import { ask, confirmedQueue, isWaiting, orderOf, useJobs, type Job } from "../work";
+import { ask, confirmedQueue, isWaiting, orderOf, tasksIn, useTimings, type TaskTiming } from "../work";
 
-function Steps({ job }: { job: Job }) {
-  const { acceptedAt, handedOffAt } = job;
+function Steps({ timing }: { timing: TaskTiming }) {
+  const { acceptedAt, handedOffAt } = timing;
   const accepted = `Core accepted the Task at ${clock(acceptedAt)}.`;
   const steps: [string, number?, string?][] = [
     handedOffAt === undefined
       ? ["Accepted", acceptedAt, accepted]
       : ["Handoff", handedOffAt, `${accepted} The Gateway records handoff before sending. Only the Asset can confirm receipt.`],
-    ["Queued", job.queuedAt],
-    ["Started", job.startedAt],
+    ["Queued", timing.queuedAt],
+    ["Started", timing.startedAt],
   ];
   return (
     <ol className="steps" data-handoff={handedOffAt !== undefined}>
@@ -46,7 +45,7 @@ function useDragging(asset: Asset, waiting: string[], live: boolean) {
   const list = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState<{ id: string; top: number; grab: number }>();
   const seen = useRef<Map<string, number>>(undefined); // How far down each row appeared last.
-  const rows = () => new Map([...list.current!.children].map(row => [(row as HTMLElement).dataset.task!, row as HTMLElement]));
+  const rows = () => new Map([...list.current!.querySelectorAll<HTMLElement>(":scope > [data-task]")].map(row => [row.dataset.task!, row]));
   useLayoutEffect(() => {
     const next = new Map<string, number>();
     for (const [id, row] of rows()) {
@@ -67,14 +66,14 @@ function useDragging(asset: Asset, waiting: string[], live: boolean) {
     held: held?.id,
     list: {
       ref: list,
-      onPointerMove({ clientY }: PointerEvent) {
+      onPointerMove({ currentTarget, clientY }: PointerEvent) {
         if (!held || over) return;
-        const all = rows(), own = all.get(held.id)!, others = waiting.filter(id => id !== held.id).map(id => all.get(id)!);
-        const first = all.get(waiting[0])!, last = all.get(waiting.at(-1)!)!;
-        const wanted = clientY - list.current!.getBoundingClientRect().top - held.grab;
+        const all = rows(), own = all.get(held.id)!, ordered = waiting.map(id => all.get(id)!);
+        const first = ordered[0]!, last = ordered.at(-1)!;
+        const wanted = clientY - currentTarget.getBoundingClientRect().top - held.grab;
         const top = Math.max(first.offsetTop, Math.min(last.offsetTop + last.offsetHeight - own.offsetHeight, wanted));
         setHeld({ ...held, top });
-        const place = others.filter(row => row.offsetTop + row.offsetHeight / 2 - (row.offsetTop > own.offsetTop ? own.offsetHeight : 0) < top).length;
+        const place = ordered.filter(row => row !== own && row.offsetTop + row.offsetHeight / 2 - (row.offsetTop > own.offsetTop ? own.offsetHeight : 0) < top).length;
         if (waiting[place] !== held.id) put(held.id, place, true);
       },
       onPointerCancel() { setHeld(undefined); forget(); }, // The browser took it, to scroll on a touch screen.
@@ -87,10 +86,11 @@ function useDragging(asset: Asset, waiting: string[], live: boolean) {
       },
     },
     lift: (id: string) => ({ currentTarget, target, clientY, pointerId, button }: PointerEvent) => {
-      if (button || (target as Element).closest(".text-button")) return;
+      if (button || target instanceof Element && target.closest(".text-button")) return;
       const { top } = currentTarget.getBoundingClientRect();
-      list.current!.setPointerCapture(pointerId);
-      setHeld({ id, top: top - list.current!.getBoundingClientRect().top, grab: clientY - top });
+      const parent = list.current!;
+      parent.setPointerCapture(pointerId);
+      setHeld({ id, top: top - parent.getBoundingClientRect().top, grab: clientY - top });
     },
     step: (id: string) => (event: KeyboardEvent) => {
       const by = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0, place = waiting.indexOf(id) + by;
@@ -104,16 +104,16 @@ function useDragging(asset: Asset, waiting: string[], live: boolean) {
 }
 
 export function Queue({ asset }: { asset: Asset }) {
-  const jobs = useJobs(asset.id);
-  const tasks = usePicture(p => p.tasks);
-  const live = usePicture(p => p.status === "live");
+  const timings = useTimings(asset.id);
+  const tasks = useTasks(asset.id);
+  const live = useLive();
   const fix = useMotion(m => m[asset.id]?.last);
   const moving = useUi(u => u.order?.assetId === asset.id && u.order);
   const wanted = orderOf(asset), confirmed = confirmedQueue(asset);
   const waiting = wanted.filter(isWaiting);
   const { held, list, lift, step } = useDragging(asset, waiting, live);
-  const queue = wanted.map(id => tasks.find(t => t.id === id)).filter(t => t !== undefined);
-  const cancelling = tasks.filter(t => t.assetId === asset.id && t.execution.cancelRequested && !wanted.includes(t.id));
+  const queue = tasksIn(wanted);
+  const cancelling = tasks.filter(t => t.execution.cancelRequested && !wanted.includes(t.id));
   const { legs } = legsOf(asset, [...queue, ...cancelling], fix);
   return (
     <section>
@@ -127,7 +127,7 @@ export function Queue({ asset }: { asset: Asset }) {
         {legs.map(({ task, from, to }, i) => {
           const { id, action, execution } = task;
           const gap = from && to ? metres(from, to) : undefined;
-          const job = jobs.find(j => j.id === id), name = taskName(action);
+          const timing = timings.get(id), name = commandName[action.command];
           const place = confirmed.indexOf(id), mine = wanted.includes(id);
           const movable = live && waiting.length > 1 && waiting.includes(id) && !execution.cancelRequested;
           return (
@@ -140,7 +140,7 @@ export function Queue({ asset }: { asset: Asset }) {
               {execution.cancelRequested
                 ? <span className="end" data-tone="warn">Cancel requested</span>
                 : <button className="text-button end" disabled={!live} onClick={() => ask({ type: "cancel", taskId: task.id })}>Cancel</button>}
-              {job && <Steps job={job} />}
+              {timing && <Steps timing={timing} />}
             </div>
           );
         })}

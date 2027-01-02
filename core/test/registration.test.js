@@ -1,9 +1,7 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { connect } from "@atlas-field-systems/client";
-import { fixture } from "./fixture.js";
+import { fixture, openClient, readEntries } from "./fixture.js";
 import { capture } from "./capture.js";
 
 const registration = {
@@ -20,8 +18,7 @@ test("Only a Gateway can register Scout and only its registering Gateway can rep
   const connections = capture(t);
   const { start, data } = fixture(t);
   const { url } = await start();
-  const desk = await connect(url, { kind: "interface", name: "West Desk", deviceId: "west-device" });
-  t.after(desk.close);
+  const desk = await openClient(t, url, { kind: "interface", name: "West Desk", deviceId: "west-device" });
   assert.equal(desk.mode, "open");
   assert.equal(desk.session.role, "admin");
   assert.deepEqual(await desk.request(registration), {
@@ -31,8 +28,7 @@ test("Only a Gateway can register Scout and only its registering Gateway can rep
   });
   assert.deepEqual(desk.picture().assets, []);
 
-  const north = await connect(url, { kind: "gateway", name: "North" });
-  t.after(north.close);
+  const north = await openClient(t, url, { kind: "gateway", name: "North" });
   assert.equal((await north.request(registration)).assetId, "A1");
   const report = {
     type: "report",
@@ -51,8 +47,7 @@ test("Only a Gateway can register Scout and only its registering Gateway can rep
     reason: "Only a Gateway can send this request.",
   });
 
-  const south = await connect(url, { kind: "gateway", name: "South" });
-  t.after(south.close);
+  const south = await openClient(t, url, { kind: "gateway", name: "South" });
   const snapshot = connections.at(-1)[1].fromCore;
   assert.equal(snapshot.type, "snapshot");
   assert.doesNotMatch(JSON.stringify(snapshot), /west-device|West Desk|admin/);
@@ -73,10 +68,7 @@ test("Only a Gateway can register Scout and only its registering Gateway can rep
   assert.deepEqual(trail.points.map((point) => point.measurement), [report.measurement]);
   assert.doesNotMatch(JSON.stringify(trail), /west-device|West Desk|admin/);
 
-  const changes = readFileSync(join(data, north.run + ".jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line))
+  const changes = readEntries(data, north.run)
     .filter((entry) => entry.type === "registered" || entry.type === "measured");
   assert.deepEqual(changes.map((entry) => entry.type), ["registered", "measured"]);
   for (const entry of changes) assert.deepEqual(entry.actor, north.session);
@@ -127,8 +119,7 @@ test("A resumed Run keeps registrations and independent Gateway, Asset and Task 
 
 test("Position history follows measurement order when the second arrival was measured first", async (t) => {
   const { url } = await fixture(t).start();
-  const gateway = await connect(url, { kind: "gateway", name: "North" });
-  t.after(gateway.close);
+  const gateway = await openClient(t, url, { kind: "gateway", name: "North" });
   await gateway.request(registration);
   for (const second of [2, 1]) {
     const measurement = {

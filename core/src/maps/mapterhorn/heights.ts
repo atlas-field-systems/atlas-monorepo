@@ -27,19 +27,11 @@ export function heights(
       let pixels = recent.get(key);
       if (!pixels) {
         let bytes: Buffer;
-        if (offline) {
-          try {
-            bytes = await stored(z, x, y);
-          } catch {
-            continue;
-          }
-        } else {
-          try {
-            bytes = await tile(z, x, y);
-          } catch {
-            offline = true;
-            continue;
-          }
+        try {
+          bytes = await (offline ? stored : tile)(z, x, y);
+        } catch {
+          offline = true;
+          continue;
         }
         pixels = bytes.length ? await sharp(bytes).raw().toBuffer() : bytes;
         if (recent.size === 16) recent.delete(recent.keys().next().value!);

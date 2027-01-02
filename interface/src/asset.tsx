@@ -1,6 +1,6 @@
 // One Asset on the whole screen. The map beside it follows it.
 import { useEffect, useMemo } from "react";
-import { report, useAsset, useCurrentFix, useEvents, useMotion, usePicture, useTrails, type Asset } from "./core";
+import { report, useAsset, useCurrentFix, useAssetEvents, useMotion, useTasks, useTrails, type Asset } from "./core";
 import { clock, degrees, distance, meters, speed } from "./format";
 import { metres } from "./geo";
 import { inLanes, Lanes } from "./lanes";
@@ -12,24 +12,28 @@ import { Facts, Mark, partOf } from "./panels/list";
 import { Queue } from "./panels/queue";
 import { doing, typeName } from "./state";
 import { useUi, type Selected } from "./ui";
-import { assetOf, timeOf } from "./work";
+import { timeOf } from "./work";
 
-const around = (bearing: number, away: number): [number, number] => [Math.sin((bearing * Math.PI) / 180) * away, -Math.cos((bearing * Math.PI) / 180) * away];
+function around(bearing: number, away: number) {
+  const radians = bearing * Math.PI / 180;
+  return `${Math.sin(radians) * away},${-Math.cos(radians) * away}`;
+}
 
 /** Which way it moves and which way its camera looks, seen from above with north up. */
 function Compass({ asset }: { asset: Asset }) {
   const at = useUi(u => u.at);
   const heading = useMotion(m => m[asset.id]?.last.heading);
   const trail = useTrails(t => t[asset.id]);
-  const then = at !== undefined && trail?.length ? fixAt(trail, at).heading : undefined;
+  const then = at !== undefined && trail ? fixAt(trail, at)?.heading : undefined;
   const camera = report(asset, "camera");
   if (heading === undefined && !camera) return null;
   const arrow = (bearing: number) => `M${[around(bearing, 33), around(bearing + 145, 17), around(bearing + 180, 8), around(bearing - 145, 17)].join("L")}Z`;
-  const half = camera && Math.min(359, camera.horizontalFov) / 2;
+  const cone = (bearing: number, half: number) =>
+    `M0,0L${around(bearing - half, 44)}A44,44 0 ${half > 90 ? 1 : 0} 1 ${around(bearing + half, 44)}Z`;
   return (
     <div className="compass">
       <svg viewBox="-46 -58 92 104" aria-hidden="true">
-        {camera && <path className="view-cone" d={`M0,0L${around(camera.orientation.bearing - half!, 44)}A44,44 0 ${half! > 90 ? 1 : 0} 1 ${around(camera.orientation.bearing + half!, 44)}Z`} />}
+        {camera && <path className="view-cone" d={cone(camera.orientation.bearing, Math.min(359, camera.horizontalFov) / 2)} />}
         <circle r={44} />
         {Array.from({ length: 24 }, (_, i) => i * 15).map(b => <path key={b} d={`M${around(b, 44)}L${around(b, b % 90 ? 41 : 37)}`} />)}
         <text y={-48}>N</text>
@@ -50,19 +54,19 @@ function Compass({ asset }: { asset: Asset }) {
 
 function SoFar({ asset }: { asset: Asset }) {
   const trail = useTrails(t => t[asset.id]);
-  const records = usePicture(p => p.tasks);
+  const records = useTasks(asset.id);
   const moved = useMemo(() => {
     if (!trail?.length || asset.description.type === "sensor") return;
     let far = 0, fast: number | undefined, high: number | undefined;
     for (const [i, fix] of trail.entries()) {
-      if (i > 0) far += metres(trail[i - 1], fix);
+      if (i > 0) far += metres(trail[i - 1]!, fix);
       if (fix.speed !== undefined) fast = Math.max(fast ?? -Infinity, fix.speed);
       if (fix.altitude !== undefined) high = Math.max(high ?? -Infinity, fix.altitude);
     }
     return { far, fast, high };
   }, [trail, asset.description.type]);
   const ended = (end: "done" | "failed" | "cancelled") => {
-    const count = records.filter(task => task.assetId === asset.id && task.execution.state === end).length;
+    const count = records.filter(task => task.execution.state === end).length;
     return count > 0 && `${count} ${end === "done" ? "finished" : end}`;
   };
   const tasks = [ended("done"), ended("failed"), ended("cancelled")].filter(Boolean).join(", ");
@@ -77,9 +81,9 @@ function SoFar({ asset }: { asset: Asset }) {
 
 const reportName = { position: "position", battery: "battery", camera: "camera", observation: "Observations", setting: "" } as const;
 function About({ asset }: { asset: Asset }) {
-  const events = useEvents();
+  const events = useAssetEvents(asset.id);
   const { description: { reports, limits } } = asset;
-  const registered = events.find(e => e.type === "registered" && assetOf(e) === asset.id);
+  const registered = events.find(e => e.type === "registered");
   const { sidc, affiliation } = assetSymbol(asset);
   const sends = reports.map(r => reportName[r]).filter(Boolean).join(", ");
   return (
@@ -99,12 +103,11 @@ function About({ asset }: { asset: Asset }) {
 export function AssetScreen({ view }: { view: MapView }) {
   const id = useUi(u => u.selected?.id);
   const asset = useAsset(id);
-  const tasks = usePicture(p => p.tasks);
   const fix = useCurrentFix(id);
   // An Asset lives as long as its Run.
   useEffect(() => { if (!asset) queueMicrotask(() => useUi.getState().go("home")); }, [!asset]); // React changes the page after this.
   if (!asset) return null;
-  const state = doing(asset, tasks, fix);
+  const state = doing(asset, fix);
   const works = asset.description.commands.length > 0;
   const item: Selected = { type: "asset", id: asset.id };
   return (

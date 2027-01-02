@@ -1,10 +1,8 @@
-import { randomUUID } from "node:crypto";
-import { type connect, TransportError } from "@atlas-field-systems/client";
+import { type Client, interrupted } from "./core.js";
+import { reasonOf } from "./io.js";
 import type { Management, ManagementResult } from "@atlas-field-systems/api";
 import type { Fieldlink } from "@atlas-field-systems/gateway/sdk";
 import type { Instance } from "./instance.js";
-
-type Client = Awaited<ReturnType<typeof connect>>;
 
 type Control = {
   persist(): void;
@@ -22,14 +20,6 @@ export function management(
   let healthy = false;
   let timer: NodeJS.Timeout;
 
-  async function send(request: Parameters<Client["request"]>[0]) {
-    try {
-      await client.request(request);
-    } catch (error) {
-      if (!(error instanceof TransportError)) throw error;
-    }
-  }
-
   async function publish() {
     if (client.status() !== "live") return;
     const details = {
@@ -37,7 +27,7 @@ export function management(
       fieldlink: { type, diagnostics: link.diagnostics(), settings: link.settings },
       settings: { diagnosticInterval: interval },
     };
-    await send({ type: "gatewayDetails", requestId: randomUUID(), details });
+    await client.send({ type: "gatewayDetails", details }).catch(interrupted);
   }
 
   function schedule() {
@@ -46,7 +36,7 @@ export function management(
   }
 
   async function result(managementId: string, outcome: ManagementResult) {
-    await send({ type: "managementResult", requestId: randomUUID(), managementId, outcome });
+    await client.send({ type: "managementResult", managementId, outcome }).catch(interrupted);
   }
 
   let waiting = pending ? [pending] : [];
@@ -73,7 +63,8 @@ export function management(
       return;
     }
     const { value, setting } = action;
-    const previous = action.target === "fieldlink" ? link.settings[setting].value : interval.value;
+    const previous = interval.value;
+    const previousField = action.target === "fieldlink" ? link.settings[setting]!.value : undefined;
     try {
       if (action.target === "fieldlink") link.edit(setting, value);
       else {
@@ -82,13 +73,13 @@ export function management(
         interval.value = value;
       }
     } catch (error) {
-      return result(managementId, { status: "failed", reason: (error as Error).message });
+      return result(managementId, { status: "failed", reason: reasonOf(error) });
     }
     try {
       control.persist();
     } catch {
-      if (action.target === "fieldlink") link.edit(setting, previous);
-      else interval.value = previous as number;
+      if (previousField !== undefined) link.edit(setting, previousField);
+      else interval.value = previous;
       return result(managementId, { status: "failed", reason: "Could not save the setting on the Gateway." });
     }
     if (action.target === "gateway") schedule();
@@ -96,11 +87,12 @@ export function management(
   }
 
   // Core can relay requests as soon as it sees the connection.
-  let started!: () => void;
-  let serial = new Promise<void>(resolve => { started = resolve; });
+  const ready = Promise.withResolvers<void>();
+  let serial = ready.promise;
   client.watchManagement(message => {
     const { action, managementId } = message;
-    if (action.type === "restart" && action.target === "gateway") {
+    const restart = action.type === "restart" && action.target === "gateway";
+    if (restart) {
       if (pending) return; // One outcome closes all outstanding Gateway restarts.
       pending = managementId;
       control.persist();
@@ -108,27 +100,30 @@ export function management(
     const run = client.run;
     serial = serial.then(async () => {
       if (client.run !== run || client.status() !== "live") return;
-      if (action.type === "restart" && action.target === "gateway") clearInterval(timer);
+      if (restart) clearInterval(timer);
       await apply(message);
     });
   });
 
+  async function update() {
+    await publish();
+    await confirm();
+  }
+
   schedule();
   return {
-    started,
+    started: ready.resolve,
     pending: () => pending,
-    async online(newRun: boolean) {
+    online(newRun: boolean) {
       if (newRun) {
         pending = undefined;
         waiting = [];
       }
-      await publish();
-      await confirm();
+      return update();
     },
-    async health(ready: boolean) {
+    health(ready: boolean) {
       healthy = ready;
-      await publish();
-      await confirm();
+      return update();
     },
     values() {
       const fieldlink = Object.fromEntries(Object.entries(link.settings).map(([name, setting]) => [name, setting.value]));

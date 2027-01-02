@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+import { z } from "zod";
 import { execFileSync, fork, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -10,12 +12,13 @@ import { setDefaultCACertificates } from "node:tls";
 import { startCore } from "@atlas-field-systems/core";
 import { connect as observe } from "@atlas-field-systems/client";
 import { Network } from "../network.ts";
-import type { Desk, Gateway, Rover, RoverMessage, RoverInput, Setup } from "../model.ts";
+import { forwarded, resetWork, type AtRover, type Desk, type Gateway, type Rover, type RoverMessage, type RoverInput, type Setup } from "../model.ts";
 import type { RoverStart } from "../rover/devices.ts";
 import type { Command, Message, Options, Request } from "./field.ts";
 
-const [home, data, origin, parentNet] = process.argv.slice(2);
-const { setup, options }: { setup: Setup; options?: Options } = (await once(process, "message"))[0];
+const [home, data, origin, parentNet] = z.tuple([z.string(), z.string(), z.string(), z.string()]).parse(process.argv.slice(2));
+const initial = await new Promise<{ setup: Setup; options?: Options }>(resolve => process.once("message", resolve));
+const { setup, options } = initial;
 const host = "127.0.0.1";
 const network = new Network(parentNet);
 const cli = join(import.meta.dirname, "../../../gateway/dist/cli/index.js");
@@ -30,7 +33,9 @@ async function mapFetch(url: string) {
   const response = await new Promise<IncomingMessage>((resolve, reject) => {
     get({ socketPath: join(home, "maps"), path: "/" + encodeURIComponent(url) }, resolve).on("error", reject);
   });
-  return new Response(Readable.toWeb(response) as ReadableStream<Uint8Array>, {
+  const body = Readable.toWeb(response);
+  assert(body instanceof ReadableStream);
+  return new Response(body, {
     status: response.statusCode,
     headers: { "content-type": response.headers["content-type"] ?? "" },
   });
@@ -61,23 +66,28 @@ await once(bridge, "listening");
 
 const operator = (name: string) => observe(core.url, { kind: "interface", name, deviceId: crypto.randomUUID() });
 const observer = options ? undefined : await operator("Playground");
-const rovers = new Map<string, { ip: string; rover: RoverStart; child?: ChildProcess }>();
+type Robot = { ip: string; rover: RoverStart; state: AtRover; child?: ChildProcess };
+const rovers = new Map<string, Robot>();
 let currentRun = observer?.run;
 function publish() {
   if (!observer) return;
   if (currentRun !== observer.run) {
     currentRun = observer.run;
-    for (const { child } of rovers.values()) child?.send({ run: currentRun } satisfies RoverInput);
+    for (const record of rovers.values()) {
+      record.state = resetWork(record.state);
+      send({ state: record.state });
+      record.child?.send({ run: currentRun } satisfies RoverInput);
+    }
   }
-  const { assets, gateways, tasks, observations } = observer.picture();
-  send({ run: observer.run, core: { status: observer.status(), picture: { assets, gateways, tasks, observations } } });
+  const { assets, gateways, tasks, observations } = observer.current;
+  const picture = { assets, gateways, tasks, observations: observations.length ? observations : undefined };
+  send({ run: observer.run, core: { status: observer.status(), picture } });
 }
 observer?.watchPicture(publish);
 observer?.watchStatus(publish);
 const people = new Map<string, Desk>();
 const children = new Set<ChildProcess>();
 let patrol: Desk | undefined;
-const joined = new Map<string, string>();
 function supervise(child: ChildProcess, label: string) {
   children.add(child);
   child.once("exit", (code, signal) => {
@@ -99,6 +109,10 @@ async function halt(record: { child?: ChildProcess }) {
   await closed;
 }
 const trust = (key: string) => join(data, "gateway-" + key, "trust");
+const gatewayEvent = z.discriminatedUnion("event", [
+  z.object({ event: z.enum(["listening", "online"]), gatewayId: z.string() }),
+  forwarded.extend({ event: z.enum(["forwarded", "confirmed"]), run: z.string() }),
+]);
 async function addGateway(gateway: Gateway) {
   const peers = new Set<Socket>();
   const relay = createServer(socket => {
@@ -119,37 +133,25 @@ function startGateway(key: string) {
   const { gateway, port } = record;
   const dir = join(data, "gateway-" + key);
   mkdirSync(dir, { recursive: true });
-  const child = spawn(
-    process.execPath,
-    [
-      ...preloads, ...(options?.gatewayProbe ? ["--import", options.gatewayProbe] : []), cli,
-      "start",
-      "--fieldlink",
-      "ip",
-      "--name=" + gateway.name,
-      "--core",
-      "https://" + host + ":" + port,
-      "--ca",
-      join(home, "cert"),
-      "--trust",
-      trust(gateway.key),
-      "--instance",
-      dir,
-    ],
-    { stdio: ["ignore", "pipe", "inherit"] },
-  );
+  const child = spawn(process.execPath, [
+    ...preloads, ...(options?.gatewayProbe ? ["--import", options.gatewayProbe] : []),
+    cli, "start", "--fieldlink", "ip", "--name=" + gateway.name, "--core", `https://${host}:${port}`,
+    "--ca", join(home, "cert"), "--trust", trust(gateway.key), "--instance", dir,
+  ], { stdio: ["ignore", "pipe", "inherit"] });
   record.child = child;
   supervise(child, gateway.name);
   createInterface({ input: child.stdout }).on("line", (line) => {
     if (!line.startsWith("{")) return;
-    const entry = JSON.parse(line);
-    log(gateway.key, entry);
-    const { event, gatewayId, run, assetId, reportId, receivedAt, forwardedAt, reason } = entry;
-    if (event === "listening" || event === "online") {
-      send({ gateway: gateway.key, gatewayId });
-    } else if (event === "forwarded" || event === "confirmed") {
-      send({ run, trace: { source: "gateway", gateway: gateway.key, assetId, reportId, receivedAt, forwardedAt } });
-    } else if (reason && !options) console.error(gateway.name, reason);
+    const entry: unknown = JSON.parse(line);
+    log(key, entry);
+    const { data } = gatewayEvent.safeParse(entry);
+    if (!data) {
+      if (!options && entry && typeof entry === "object" && "reason" in entry && entry.reason) console.error(gateway.name, entry.reason);
+    } else if ("gatewayId" in data) send({ gateway: key, gatewayId: data.gatewayId });
+    else {
+      const { run, event, ...report } = data;
+      send({ run, trace: { source: "gateway", gateway: key, ...report } });
+    }
   });
 }
 
@@ -171,24 +173,29 @@ function startRover(key: string) {
   });
   let last = rover.route[0];
   child.on("message", (message: RoverMessage) => {
-    if ("state" in message) {
-      if (message.state.assignment) joined.set(key, message.state.assignment.assetId);
-      send(message);
-      const point = message.report?.position;
-      if (observer && rover.type === "quadcopter" && point &&
-          (point.latitude !== last.latitude || point.longitude !== last.longitude)) {
-        last = point;
-        // The launch height is supplied by the setup. Elsewhere use the same terrain as Atlas.
-        if (point.latitude === rover.route[0].latitude && point.longitude === rover.route[0].longitude) return;
-        void observer.heightAt(point).then(height => {
-          if (last === point && child.connected) child.send({ point, height } satisfies RoverInput);
-        }, () => {}); // Offline maps leave the last ground reading in effect.
-      }
-    } else response!(message.error);
+    if (!("state" in message)) return response!(message.error);
+    const state = { ...message.state, enabled: record.state.enabled };
+    if (observer && state.assignment?.run !== observer.run) {
+      record.state = resetWork(state);
+      return send({ state: record.state });
+    }
+    record.state = state;
+    send({ ...message, state });
+    const point = message.report?.position;
+    if (!observer || rover.type !== "quadcopter" || !point ||
+        (point.latitude === last.latitude && point.longitude === last.longitude)) return;
+    last = point;
+    // The setup supplies launch height. Elsewhere use Atlas terrain, keeping the last reading while offline.
+    if (point.latitude === rover.route[0].latitude && point.longitude === rover.route[0].longitude) return;
+    void observer.heightAt(point).then(height => {
+      if (last === point && child.connected) child.send({ point, height } satisfies RoverInput);
+    }, () => {});
   });
 }
 function addRover(rover: Rover) {
-  rovers.set(rover.key, { ip: network.rover(rover.key), rover });
+  const state: AtRover = { key: rover.key, enabled: !rover.staged, position: rover.route[0], queue: [], latest: [] };
+  rovers.set(rover.key, { ip: network.rover(rover.key), rover, state });
+  if (observer) send({ state });
   if (!rover.staged) startRover(rover.key);
 }
 
@@ -205,21 +212,14 @@ async function joinOperator(name: string) {
 }
 
 async function setPatrol(connected: boolean) {
-  if (!connected) {
-    patrol?.close();
-    patrol = undefined;
-    send({ patrol: null });
-    return;
-  }
+  if (!connected) return patrol?.close();
   if (patrol) return;
   const client = await observe(core.url, { kind: "plugin", name: "Patrol", installationId: "patrol" });
   patrol = client;
-  client.watchPicture(() => {
-    const id = client.session.id;
-    send({ patrol: { id, allowed: client.mayCommandAssets(id) === true } });
-  });
+  const id = client.session.id;
+  client.watchPicture(() => send({ patrol: { id, allowed: client.mayCommandAssets(id) === true } }));
   client.watchStatus(status => {
-    if (status === "closed" && client === patrol) {
+    if (status === "closed") {
       patrol = undefined;
       send({ patrol: null });
     }
@@ -246,59 +246,64 @@ async function apply(id: number, action: Command) {
       if (!relay.attached) for (const peer of relay.peers) peer.destroy();
       return;
     }
-    case "restart":
-      await halt(rovers.get(action.key)!);
-      joined.delete(action.key);
+    case "restart": {
+      const record = rovers.get(action.key)!;
+      await halt(record);
+      record.state = resetWork(record.state);
       return startRover(action.key);
-    case "addGateway":
-      return addGateway(action.gateway);
-    case "addRover":
-      return addRover(action.rover);
-    case "join":
-      return joinOperator(action.name);
-    case "leave":
-      if (!people.has(action.name)) throw Error("Unknown operator");
-      people.get(action.name)!.close();
-      return;
-    case "patrol":
-      return setPatrol(action.connected);
-    case "recall": {
-      if (!patrol) throw Error("Connect Patrol first");
-      const assetId = joined.get(action.rover);
-      if (!assetId) throw Error("Wait for the Asset to register");
-      const reply = await patrol.request({
-        type: "command", requestId: crypto.randomUUID(), assetId, action: { command: "return-home" },
-      });
-      if (reply.type === "refused") throw Error(reply.reason);
-      return;
     }
-    case "profile":
-      return network.profile(action.profile);
-    case "cut":
-    case "restore":
-      return network.cut(action.link, action.kind === "cut");
-    case "connect":
-    case "disconnect": {
-      const record = rovers.get(action.rover)!;
-      if (record.child) network.disconnect(action.rover, action.kind === "disconnect");
-      else if (action.kind === "connect") startRover(action.rover);
+    case "addGateway": return addGateway(action.gateway);
+    case "addRover": return addRover(action.rover);
+    case "join": return joinOperator(action.name);
+    case "leave": {
+      const person = people.get(action.name);
+      if (!person) throw Error("Unknown operator");
+      return person.close();
+    }
+    case "patrol": return setPatrol(action.connected);
+    case "profile": return network.profile(action.profile);
+    case "cut": case "restore":
+      network.cut(action.link, action.kind === "cut");
+      if (observer) send({ cuts: network.cuts });
       return;
-    }
-    default: {
-      const { child, rover } = rovers.get(action.rover)!;
-      if (!child) {
-        if (action.kind === "mode") rover.mode = action.mode;
-        else if (action.kind === "move") rover.position = { ...(rover.position ?? rover.route[0]), ...action.position };
-        else throw Error("Connect this rover first");
-        return;
-      }
-      if (!joined.has(action.rover)) throw Error("Wait for the rover to register");
-      return new Promise<void>((resolve, reject) => {
-        response = (error) => (error ? reject(Error(error)) : resolve());
-        child.send({ id, action } satisfies RoverInput);
-      });
-    }
+    default: return drive(id, action);
   }
+}
+
+async function drive(id: number, action: Extract<Command, { rover: string }>) {
+  const record = rovers.get(action.rover);
+  if (!record) throw Error("Unknown rover");
+  const { child, state, rover } = record;
+  if (action.kind === "recall") {
+    if (state.awaitingReassignment) throw Error("Wait for the rover to register in this Run.");
+    if (!patrol) throw Error("Connect Patrol first");
+    if (!state.assignment) throw Error("Wait for the Asset to register");
+    const reply = await patrol.send({ type: "command", assetId: state.assignment.assetId, action: { command: "return-home" } });
+    if (reply.type === "refused") throw Error(reply.reason);
+    return;
+  }
+  if (action.kind === "connect" || action.kind === "disconnect") {
+    const enabled = action.kind === "connect";
+    if (child) network.disconnect(action.rover, !enabled);
+    else if (enabled) startRover(action.rover);
+    state.enabled = enabled;
+    if (observer) send({ state });
+    return;
+  }
+  if (!child) {
+    if (action.kind === "mode") rover.mode = action.mode;
+    else if (action.kind === "move") {
+      state.position = { ...state.position, ...action.position };
+      rover.position = state.position;
+      send({ state });
+    } else throw Error("Connect this rover first");
+    return;
+  }
+  if (!state.assignment && !state.awaitingReassignment) throw Error("Wait for the rover to register");
+  return new Promise<void>((resolve, reject) => {
+    response = error => error ? reject(Error(error)) : resolve();
+    child.send({ id, action } satisfies RoverInput);
+  });
 }
 async function stop() {
   clearInterval(sampling);

@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
-import { connect } from "@atlas-field-systems/client";
-import { fixture } from "./fixture.js";
+import { isActivity, isActivityEvent } from "@atlas-field-systems/api";
+import { fixture, openClient, readEntries, accept } from "./fixture.js";
 import { capture } from "./capture.js";
 
 const desk = { kind: "interface", deviceId: "desk", name: "Desk" };
@@ -17,8 +17,7 @@ test("Service clocks follow Core restart and Run rollover independently", async 
   time += 90000;
   const { url } = await f.restart(options);
   time += 3000;
-  const first = await connect(url, desk);
-  t.after(first.close);
+  const first = await openClient(t, url, desk);
   const { status } = await first.request(service);
   assert.equal(status.uptimeMs, 3000);
   assert.equal(status.runDurationMs, 93000);
@@ -29,8 +28,7 @@ test("Service clocks follow Core restart and Run rollover independently", async 
   await first.request({ type: "endRun", requestId: "end", run: first.run });
   first.close();
   time += 5000;
-  const next = await connect(url, desk);
-  t.after(next.close);
+  const next = await openClient(t, url, desk);
   const after = (await next.request(service)).status;
   assert.equal(after.uptimeMs, 8000);
   assert.equal(after.runDurationMs, 5000);
@@ -38,8 +36,7 @@ test("Service clocks follow Core restart and Run rollover independently", async 
 
 test("Load follows the last few seconds, not the time since Core started", async (t) => {
   const { url } = await fixture(t).start();
-  const client = await connect(url, desk);
-  t.after(client.close);
+  const client = await openClient(t, url, desk);
   const load = async () => (await client.request(service)).status.load;
   const busyUntil = performance.now() + 1500;
   while (performance.now() < busyUntil);
@@ -52,10 +49,8 @@ test("Late work and applied settings sort by event time inside stable acceptance
   const frames = capture(t);
   const f = fixture(t);
   const { url } = await f.start();
-  const gateway = await connect(url, north);
-  t.after(gateway.close);
-  const operator = await connect(url, desk);
-  t.after(operator.close);
+  const gateway = await openClient(t, url, north);
+  const operator = await openClient(t, url, desk);
   const asset = {
     name: "Scout",
     description: {
@@ -67,13 +62,8 @@ test("Late work and applied settings sort by event time inside stable acceptance
     },
     availableCommands: [],
   };
-  async function send(peer, type, fields) {
-    const reply = await peer.request({ type, requestId: type, ...fields });
-    assert.equal(reply.type, "accepted", reply.reason);
-    return reply;
-  }
-  const { assetId } = await send(gateway, "register", { asset });
-  const { taskId } = await send(operator, "command", { assetId, action: { command: "land" } });
+  const { assetId } = await accept(gateway, "register", { asset });
+  const { taskId } = await accept(operator, "command", { assetId, action: { command: "land" } });
   const after = operator.activityCount;
   assert.equal(after, 5);
   f.advance(60000);
@@ -84,27 +74,26 @@ test("Late work and applied settings sort by event time inside stable acceptance
     measuredAt: at(22),
     position: { latitude: 0, longitude: 0 },
   };
-  await send(gateway, "report", { ...report, measurement: position });
-  await send(gateway, "task", {
+  await accept(gateway, "report", { ...report, measurement: position });
+  await accept(gateway, "task", {
     ...report,
     update: { taskId, state: "done", eventTime: at(30) },
   });
   const setting = { setting: "pause", value: true };
-  await send(operator, "setting", { assetId, setting });
-  await send(gateway, "report", {
+  await accept(operator, "setting", { assetId, setting });
+  await accept(gateway, "report", {
     ...report,
     measurement: { report: "setting", ...setting, measuredAt: at(25) },
   });
-  await send(gateway, "task", {
+  await accept(gateway, "task", {
     ...report,
     update: { taskId, state: "running", eventTime: at(20) },
   });
-  await send(gateway, "queue", {
+  await accept(gateway, "queue", {
     ...report,
     queue: { effectiveAt: at(10), taskIds: [taskId] },
   });
-  const late = await connect(url, { ...desk, deviceId: "late" });
-  t.after(late.close);
+  const late = await openClient(t, url, { ...desk, deviceId: "late" });
   const run = late.run;
   assert.equal(late.activityCount, 11);
   const changes = await late.activity({ run, after, through: 10 });
@@ -129,6 +118,6 @@ test("Late work and applied settings sort by event time inside stable acceptance
   await assert.rejects(gateway.activity(), /403/);
   assert.doesNotMatch(JSON.stringify(frames[0]), /activityCount|desk|uptimeMs/);
   assert.ok(!JSON.stringify(frames[2][1]).includes("taskRequested"));
-  const { isActivity } = await import("@atlas-field-systems/api");
+  assert.equal(late.activityCount, readEntries(f.data, run).filter(isActivityEvent).length);
   assert.equal(isActivity({ run, events: [{ ...changes[2], measurement: position }] }), false);
 });

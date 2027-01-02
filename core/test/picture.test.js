@@ -1,20 +1,15 @@
 import { isDeepStrictEqual } from "node:util";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { connect } from "@atlas-field-systems/client";
 import { capture } from "./capture.js";
-import { fixture } from "./fixture.js";
+import { fixture, openClient } from "./fixture.js";
 import observations from "../../protocol/examples/observations.json" with { type: "json" };
 import plugin from "../../protocol/examples/plugin.json" with { type: "json" };
 
 test("One picture notice per snapshot or update includes new records and related changes", async (t) => {
   const frames = capture(t);
   const { url } = await fixture(t).start();
-  async function open(identity) {
-    const client = await connect(url, identity);
-    t.after(client.close);
-    return client;
-  }
+  const open = (identity) => openClient(t, url, identity);
   const desk = await open({ kind: "interface", name: "Desk", deviceId: "west" });
   const seen = [];
   const stop = desk.watchPicture(() => seen.push(desk.picture()));
@@ -53,11 +48,22 @@ test("One picture notice per snapshot or update includes new records and related
       for (const record of records) assert.ok(seen[i][key].some((r) => isDeepStrictEqual(r, record)));
   }
   const picture = seen.at(-1);
+  const current = desk.current;
+  assert.deepEqual(current.assets, picture.assets);
+  assert.deepEqual(current.tasks, picture.tasks);
+  assert.ok(Object.isFrozen(current.tasks));
+  desk.picture().assets.pop();
+  assert.equal(desk.picture().assets.length, 1);
   assert.deepEqual(picture.gateways.map((g) => g.name), ["North", "South"]);
   assert.deepEqual(picture.assets[0].wantedQueue, ["T1"]);
   for (const key of ["tasks", "observations", "features", "objects", "plugins", "jobs"])
     assert.equal(picture[key].length, 1, key);
   stop();
   await desk.request({ type: "cancelJob", requestId: "cancel", jobId: "J1" });
+  assert.equal(desk.current.tasks, current.tasks);
+  assert.equal(desk.current.assets, current.assets);
+  assert.notEqual(desk.current.jobs, current.jobs);
+  assert.equal(current.jobs[0].execution.cancelRequested, false);
+  assert.equal(desk.current.jobs[0].execution.cancelRequested, true);
   assert.equal(seen.length, messages.length);
 });

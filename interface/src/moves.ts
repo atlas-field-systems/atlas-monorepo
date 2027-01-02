@@ -44,15 +44,19 @@ function fly(air: Element, from: Place, { element, outer, inner, size, color, ba
   const [x, y] = [from.inner.x - inner.x, from.inner.y - inner.y];
   if (Math.abs(x) + Math.abs(y) + Math.abs(from.size - size) < 1) return;
   const timing = { duration: takes, easing };
-  let copy = element.cloneNode(!element.querySelector("[data-shared]")) as HTMLElement | SVGSVGElement; // Parts with a name of their own travel by themselves.
+  // Parts with a name of their own travel by themselves.
+  const clone = element.cloneNode(!element.querySelector("[data-shared]"));
+  let copy: HTMLElement | SVGSVGElement;
   if (element instanceof SVGGraphicsElement) {
     const box = element.getBBox(), chart = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     chart.setAttribute("viewBox", [box.x, box.y, box.width, box.height].join(" "));
     chart.setAttribute("preserveAspectRatio", "none");
-    chart.append(copy);
+    chart.append(clone);
     chart.dataset.shared = element.dataset.shared;
     copy = chart;
   } else {
+    if (!(clone instanceof HTMLElement)) return;
+    copy = clone;
     const now = getComputedStyle(element);
     for (const look of looks) copy.style[look] = now[look];
   }

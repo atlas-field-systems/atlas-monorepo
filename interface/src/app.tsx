@@ -1,3 +1,5 @@
+import { keys } from "./keys";
+import { shallow } from "zustand/shallow";
 import { Activity as Pulse, Box, Eye, Layers as Stack, List, LocateFixed, Map as MapIcon, MapPin, Maximize, Minus, Navigation2, Plus, Radar } from "lucide-react";
 import type { MapMouseEvent } from "maplibre-gl";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
@@ -57,7 +59,7 @@ function Sidebar({ view }: { view: MapView }) {
   const next = panel
     ? { shown: panel, open: ui.open, item: ui.open ? ui.selected : last.item, away: false, visit: last.visit + (last.away ? 1 : 0) }
     : { ...last, away: true };
-  if ((Object.keys(next) as (keyof typeof next)[]).some(key => next[key] !== last[key])) setLast(next);
+  if (!shallow(last, next)) setLast(next);
   const { shown, open, item, visit } = next;
   const Menu = shown && menus[shown];
   return (
@@ -97,12 +99,13 @@ function MapTools({ view: { map, ease, showAll, zoom } }: { view: MapView }) {
 function Pointer({ view: { map } }: { view: MapView }) {
   const text = useRef<HTMLSpanElement>(null), ruler = useRef<HTMLElement>(null);
   useLayoutEffect(() => { // Lets go of the map before the next screen moves it.
+    const coordinates = text.current!, scale = ruler.current!;
     let pointer: MapMouseEvent["point"] | undefined;
     function read() {
-      if (!pointer) return void (text.current!.textContent = "");
+      if (!pointer) return void (coordinates.textContent = "");
       const spot = map.unproject(pointer);
       const ground = map.queryTerrainElevation(spot);
-      text.current!.textContent = place({ latitude: spot.lat, longitude: spot.lng }) + (ground === null ? "" : "   " + meters(ground));
+      coordinates.textContent = place({ latitude: spot.lat, longitude: spot.lng }) + (ground === null ? "" : "   " + meters(ground));
     }
     const over = map.on("mousemove", ({ point }) => { pointer = point; read(); });
     const out = map.on("mouseout", () => { pointer = undefined; read(); });
@@ -110,8 +113,8 @@ function Pointer({ view: { map } }: { view: MapView }) {
       const perPixel = (Math.cos((map.getCenter().lat * Math.PI) / 180) * 40_075_016) / (512 * 2 ** map.getZoom());
       const most = perPixel * 110, unit = 10 ** Math.floor(Math.log10(most));
       const length = unit * [5, 2, 1].find(n => n * unit <= most)!;
-      ruler.current!.style.width = length / perPixel + "px";
-      ruler.current!.textContent = length >= 1000 ? length / 1000 + " km" : length + " m";
+      scale.style.width = length / perPixel + "px";
+      scale.textContent = length >= 1000 ? length / 1000 + " km" : length + " m";
     }
     measure();
     const move = map.on("move", () => { measure(); read(); }); // The ground can move under a pointer that stays still.
@@ -132,7 +135,7 @@ export function App() {
   useEffect(() => { void openMap(container.current!).then(setView); }, []);
   const covered = screen === "system" && !ui.boxing;
   useLayoutEffect(() => view?.enter(screen, covered), [view, covered, screen]);
-  const failed = useUi(u => u.notices.reduce((sum, { missed }) => sum + (missed?.failed ?? 0), 0));
+  const failed = ui.notices.reduce((sum, { missed }) => sum + (missed?.failures?.length ?? 0), 0);
   useEffect(() => {
     // What failed during an outage shows from another tab too.
     document.title = (failed ? failed + " failed · " : "") + (screen === "asset" ? asset?.name + " · " : screen === "home" ? "" : screenName[screen] + " · ") + "Atlas";
@@ -143,27 +146,24 @@ export function App() {
         event.preventDefault();
         useUi.setState({ palette: true });
       }
-      if (event.key !== "Escape" || useUi.getState().palette) return;
-      const { screen, menu, tool, changing, picking, draft, at, open, boxing, select } = useUi.getState();
-      if (boxing) useUi.setState({ boxing: false, box: undefined });
-      else if (menu) useUi.setState({ menu: undefined });
-      else if (tool) useUi.setState({ tool: undefined });
-      else if (changing) useUi.setState({ changing: undefined });
-      else if (picking) useUi.setState({ picking: undefined });
-      else if (draft) useUi.setState({ draft: undefined });
-      else if (at !== undefined) useUi.setState({ at: undefined });
-      else if (screen !== "map" && screen !== "system") return;
-      else if (open) useUi.setState({ open: false });
-      else select();
+      const ui = useUi.getState();
+      if (event.key !== "Escape" || ui.palette) return;
+      const top = (["boxing", "menu", "tool", "changing", "picking", "draft", "at"] as const).find(key => ui[key] !== undefined);
+      if (top) return useUi.setState({ [top]: undefined });
+      if (ui.screen === "map" || ui.screen === "system") {
+        if (ui.open) useUi.setState({ open: false });
+        else ui.select();
+      }
     }
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, []);
 
-  const mapped = screen === "map" || screen === "asset" || ui.boxing;
+  const mapped = screen === "map" || screen === "asset" || !!ui.boxing;
   const timed = screen === "map" && asset;
+  const style: CSSProperties & { "--sidebar": string } = { "--sidebar": ui.width + "px" };
   return (
-    <div className="app" data-screen={screen} data-panel={!!panel} data-timeline={!!timed} style={{ "--sidebar": ui.width + "px" } as CSSProperties}>
+    <div className="app" data-screen={screen} data-panel={!!panel} data-timeline={!!timed} style={style}>
       <Bar />
       <main>
         <div className="behind" inert />
@@ -175,14 +175,14 @@ export function App() {
             {(ui.seen.from ?? ui.seen.to) !== undefined && (
               <p className="past">Observations and Tracks seen {stretch(ui.seen)}<button className="text-button" onClick={() => useUi.setState({ seen: {} })}>Any time</button></p>
             )}
-            {ui.boxing && <p className="hint">{ui.box ? "Drag again to change it, or press Download." : "Drag a box over the ground to keep. Esc cancels."}</p>}
+            {ui.boxing && <p className="hint">{ui.boxing.outline ? "Drag again to change it, or press Download." : "Drag a box over the ground to keep. Esc cancels."}</p>}
             {ui.tool && <p className="hint">{toolHint[ui.tool.kind]} Esc cancels.</p>}
             {target && <p className="hint">Click where {target.name} should go. Esc cancels.</p>}
-            {draft && <SendTask key={draft.assetId} view={view} />}
+            {draft && <SendTask key={draft.assetId} view={view} draft={draft} />}
           </>}
         </div>
         {screen === "map" && <nav className="rail" aria-label="Panels">
-          {(Object.keys(panelNames) as Panel[]).map(id => {
+          {keys(panelNames).map(id => {
             const Icon = icons[id];
             const { layers, seen } = ui;
             const less = id !== "observations" ? "" : !layers.sightings ? ", hidden on the map" : seen.from ?? seen.to ? ", filtered by time" : "";

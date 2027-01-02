@@ -1,9 +1,9 @@
+import { keys } from "../keys";
 import { MapPin, Pentagon, Ruler, Spline } from "lucide-react";
 import { useNow, usePicture, type Feature } from "../core";
-import { begin, shapeName, toolName, useDrawings, useSketch, type Drawing, type Geometry, type Tool } from "../drawings";
+import { featureColors, begin, shapeName, toolName, useDrawings, useSketch, type Drawing, type Geometry } from "../drawings";
 import { age, distance, place } from "../format";
 import { areaOf, lengthOf, middleOf } from "../geo";
-import { featureColors } from "../map/symbols";
 import { size } from "../sightings";
 import { useUi } from "../ui";
 import { PanelHead, Tab, useSearch } from "./list";
@@ -24,7 +24,7 @@ function Tools() {
   const using = useUi(u => u.tool?.kind);
   return (
     <div className="commands tools">
-      {(Object.keys(toolName) as Tool[]).map(kind => {
+      {keys(toolName).map(kind => {
         const Icon = icons[kind];
         return <button key={kind} aria-pressed={using === kind} onClick={() => using === kind ? useUi.setState({ tool: undefined }) : begin(kind)}><Icon />{toolName[kind]}</button>;
       })}

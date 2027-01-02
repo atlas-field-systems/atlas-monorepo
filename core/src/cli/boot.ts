@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 
-export function boot(home: string, action: string) {
+export function boot(home: string, action: string | undefined) {
   const name = "atlas-core.service";
   if (action === "enable") {
     const quote = (value: string) => JSON.stringify(value.replaceAll("%", "%%"));
-    const cli = [process.execPath, process.argv[1]].map(quote).join(" ");
+    const cli = [process.execPath, process.argv[1]!].map(quote).join(" ");
     writeFileSync(
       "/etc/systemd/system/" + name,
       `[Unit]

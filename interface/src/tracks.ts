@@ -7,7 +7,7 @@ import { idOf, spotOf, timeOf, titleOf } from "./sightings";
 
 export type Track = {
   id: string; name: string; kind: string; position: Point & { altitude?: number }; accuracy: number;
-  speed?: number; heading?: number; time: number; from: Sighting[];
+  speed?: number; heading?: number; time: number; from: [Sighting, ...Sighting[]];
 };
 const kindOf = ({ measurement }: Sighting) => measurement.classification.kind;
 const foe = ({ measurement: { classification: { affiliation } } }: Sighting) => affiliation === "suspect" || affiliation === "hostile";
@@ -19,11 +19,11 @@ function pointsAt(bearing: Sighting, fix: Part) {
 }
 
 // The map and panels share one calculation for the visible sightings and their history.
-let built: { sightings: Sighting[]; reports: Record<string, Sighting[]>; tracks: Track[] } | undefined;
+let built: { sightings: Sighting[]; reports: ReturnType<typeof useReports.getState>; tracks: Track[] } | undefined;
 export function tracksOf(sightings: Sighting[], reports = useReports.getState()): Track[] {
   if (built?.sightings === sightings && built.reports === reports) return built.tracks;
   // The picture orders sightings by source and thread. The first position gives each group its identity.
-  const groups: { first: Part; parts: Part[]; from: Sighting[] }[] = [];
+  const groups: { first: Part; parts: Part[]; from: Track["from"] }[] = [];
   for (const sighting of sightings) {
     const spot = spotOf(sighting.measurement.location);
     if (!spot) continue;

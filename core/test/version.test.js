@@ -1,8 +1,8 @@
-import { connect, ValidationError } from "@atlas-field-systems/client";
+import { ValidationError } from "@atlas-field-systems/client";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { fixture } from "./fixture.js";
+import { fixture, openClient } from "./fixture.js";
 test("Core identifies incompatible versions and closes before registering a device", async (t) => {
   const { url } = await fixture(t).start();
   assert.match(url, /^https:\/\/127\.0\.0\.1:/);
@@ -76,8 +76,7 @@ test("A malformed measurement gets a matched refusal on a usable connection", as
 
 test("Invalid values under escaped Gateway names get matched refusals", async (t) => {
   const { url } = await fixture(t).start();
-  const client = await connect(url, { kind: "gateway", name: "North" });
-  t.after(client.close);
+  const client = await openClient(t, url, { kind: "gateway", name: "North" });
   const socket = new WebSocket(url.replace("https", "wss"));
   t.after(() => socket.close());
   await once(socket, "open");
