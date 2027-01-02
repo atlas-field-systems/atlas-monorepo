@@ -2,7 +2,7 @@
 import type { Api } from "@atlas-field-systems/api";
 import { useEffect } from "react";
 import { create } from "zustand";
-import { desk, useActivity, type Event } from "./core";
+import { desk, hasRole, useActivity, type Event } from "./core";
 
 type Device = Api["Device"];
 type Sources = Awaited<ReturnType<typeof desk.mapInfo>>;
@@ -12,10 +12,10 @@ export const useSystem = create<System>(() => ({ devices: [] }));
 
 async function read() {
   if (desk.status() !== "live") return;
-  const [devices, service] = await Promise.all([desk.send({ type: "devices" }), desk.send({ type: "service" })]);
-  if ("devices" in devices) useSystem.setState({ devices: devices.devices });
+  const [devices, service] = await Promise.all([hasRole("operator") ? desk.send({ type: "devices" }) : undefined, desk.send({ type: "service" })]);
+  if (devices && "devices" in devices) useSystem.setState({ devices: devices.devices });
   if ("status" in service) useSystem.setState({ service: { ...service.status, startedAt: Date.now() - service.status.uptimeMs } });
-  const [sources, keys] = await Promise.all([desk.mapInfo(), desk.mapProviders()]);
+  const [sources, keys] = await Promise.all([desk.mapInfo(), hasRole("admin") ? desk.mapProviders() : undefined]);
   useSystem.setState({ sources, keys });
 }
 const refresh = () => { read().catch(() => {}); }; // The next reading asks again.
@@ -59,4 +59,4 @@ export function concerns(event: Event, id: string) {
 }
 /** Changes to the system itself, apart from the work in the field. */
 export const isChange = (event: Event) =>
-  ["started", "management", "pluginControl", "providersSelected", "areaSelected"].includes(event.type) || event.type === "disconnected" && event.actor !== "core";
+  ["started", "management", "managementSummary", "pluginControl", "providersSelected", "areaSelected"].includes(event.type) || event.type === "disconnected" && event.actor !== "core";

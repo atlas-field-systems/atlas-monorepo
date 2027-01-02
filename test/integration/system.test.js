@@ -34,6 +34,44 @@ test("A normal Run keeps the signed-in operator on the map through a reload", as
   same("operator sees the failed restart", await page.locator('.event-row [data-tone="bad"]').allTextContents(), ["North restart failed"]);
 });
 
+test("Each role can use only what Core lets it do, and signs out for the next person", async t => {
+  const field = await lab(t, { initialAdmin: { username: "admin", password: crypto.randomUUID() } });
+  const password = crypto.randomUUID();
+  for (const role of ["observer", "operator"])
+    same(role + " created", (await field.desk.send({ type: "createAccount", username: role, password, role })).type, "accepted");
+  const { key } = await field.desk.send({ type: "createKey", kind: "gateway", label: "North" });
+  const gateway = await connect(field.url, { kind: "gateway", name: "North", key });
+  t.after(gateway.close);
+  field.observe("North", gateway);
+  const description = { type: "rover", commands: ["move-to", "return-home"], reports: ["position"], settings: ["pause"], limits: {} };
+  const { assetId } = await gateway.send({ type: "register", asset: { name: "Scout", description, availableCommands: ["move-to", "return-home"] } });
+  await gateway.send({ type: "contact", assetId, status: "yes" });
+  const { page, frames } = await field.open();
+  const enabled = names => Promise.all(names.map(name => button(page, name).isEnabled()));
+  async function signIn(role) {
+    await page.getByLabel("Username").fill(role);
+    await page.getByLabel("Password").fill(password);
+    await clickButton(button(page, "Sign in"));
+    await page.locator(".logo").click();
+  }
+  for (const [role, works] of [["observer", false], ["operator", true]]) {
+    await signIn(role);
+    await map(page, "Scout");
+    same(role + " commands", await enabled(["Move", "Return home", "Pause"]), [works, works, works]);
+    await page.locator(".logo").click();
+    await page.locator(".home-system h2").click();
+    await reading(page, "User", role);
+    same(role + " System controls", await enabled(["End Run", "Choose area", "Sign out"]), [false, false, true]);
+    await visible(page.locator(".diagram"), "OpenFreeMap");
+    same(role + " device list", await page.locator(".diagram").getByText("Devices", { exact: true }).count(), Number(works));
+    same(role + " was refused nothing", frames.filter(f => f.type === "refused"), []);
+    await clickButton(button(page, "Sign out"));
+    await page.getByLabel("Username").waitFor();
+  }
+  await page.reload();
+  await page.getByLabel("Username").waitFor();
+});
+
 test("Cancelling an offline area clears the box. Only the next drag reaches Core", async t => {
   const field = await lab(t);
   await field.startGateway();

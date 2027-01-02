@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { keys } from "./keys";
-import { useAsset, useLive } from "./core";
+import { useAsset, useMay } from "./core";
 import { begin, tools } from "./drawings";
 import { place } from "./format";
 import type { MapView } from "./map";
@@ -9,7 +9,7 @@ import { useUi } from "./ui";
 export function MapMenu({ view }: { view: MapView }) {
   const menu = useUi(u => u.menu)!;
   const selected = useAsset(useUi(u => u.selected?.id));
-  const live = useLive();
+  const may = useMay("operator");
   const screen = useUi(u => u.screen);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => box.current!.querySelector("button")?.focus(), [menu]);
@@ -28,7 +28,7 @@ export function MapMenu({ view }: { view: MapView }) {
       }}>
       <p>{place(menu)}</p>
       {mover && <>
-        <button role="menuitem" disabled={!live} onClick={() => useUi.setState({ menu: undefined, draft: { assetId: mover.id, ...spot }, picking: undefined, tool: undefined })}>Move {mover.name} here</button>
+        <button role="menuitem" disabled={!may} onClick={() => useUi.setState({ menu: undefined, draft: { assetId: mover.id, ...spot }, picking: undefined, tool: undefined })}>Move {mover.name} here</button>
         <hr />
       </>}
       {kinds.map(kind => <button role="menuitem" key={kind} onClick={() => { close(); begin(kind, spot); }}>{tools[kind].menu}</button>)}

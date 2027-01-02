@@ -2,7 +2,7 @@
 import { keys } from "../keys";
 import { Crosshair } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { useActivity, useLive, usePicture } from "../core";
+import { useActivity, useMay, usePicture } from "../core";
 import { featureColors, change, remove, tools, useDrawings, useSketch, type Geometry, type Look } from "../drawings";
 import { clock, distance, place } from "../format";
 import { lengthOf, middleOf } from "../geo";
@@ -59,7 +59,7 @@ const Center = ({ geometry, view }: { geometry: Geometry; view: MapView }) =>
 export function DrawingDetails({ id, view }: { id: string; view: MapView }) {
   const drawing = useDrawings(all => all.find(d => d.id === id));
   const now = useSketch(s => s.now?.id === id ? s.now : undefined);
-  const live = useLive();
+  const may = useMay("operator");
   const [asking, setAsking] = useState(false), sending = useUi(u => u.sending);
   if (!drawing) return null;
   const { label, colour, note, geometry } = drawing;
@@ -83,7 +83,7 @@ export function DrawingDetails({ id, view }: { id: string; view: MapView }) {
         </Confirm>
       ) : (
         <div className="commands">
-          <button className="primary" disabled={!live || sending || !label.trim() || now?.crossed} title="Everyone sees it" onClick={share}>Share</button>
+          <button className="primary" disabled={!may || sending || !label.trim() || now?.crossed} title="Everyone sees it" onClick={share}>Share</button>
           <button onClick={() => setAsking(true)}>Delete</button>
           {now?.crossed && <Crossed />}
         </div>
@@ -99,7 +99,7 @@ export function FeatureDetails({ id, view }: { id: string; view: MapView }) {
   const feature = usePicture(p => p.features.find(f => f.id === id));
   const changing = useUi(u => u.changing?.id === id ? u.changing : undefined);
   const now = useSketch(s => s.now?.id === id ? s.now : undefined);
-  const live = useLive();
+  const may = useMay("operator");
   const { events } = useActivity();
   const [asking, setAsking] = useState(false), sending = useUi(u => u.sending);
   useEffect(() => { if (!feature && useUi.getState().selected?.id === id) useUi.getState().select(); }, [!feature]); // Someone deleted it.
@@ -122,18 +122,18 @@ export function FeatureDetails({ id, view }: { id: string; view: MapView }) {
         name={changing ? <Name label={label} onChange={edit} /> : label} tools={<Center geometry={geometry} view={view} />} />
       {asking ? (
         <Confirm label="Delete" question={`Delete ${label} for everyone?`} cancel={() => setAsking(false)}>
-          <button className="primary" disabled={!live} onClick={() => { setAsking(false); void ask({ type: "deleteFeature", featureId: id }); }}>Delete</button>
+          <button className="primary" disabled={!may} onClick={() => { setAsking(false); void ask({ type: "deleteFeature", featureId: id }); }}>Delete</button>
         </Confirm>
       ) : changing ? (
           <div className="commands">
-            <button className="primary" disabled={!live || sending || !label.trim() || now?.crossed} title="Everyone sees the change" onClick={save}>Save</button>
+            <button className="primary" disabled={!may || sending || !label.trim() || now?.crossed} title="Everyone sees the change" onClick={save}>Save</button>
             <button onClick={() => turn()}>Cancel</button>
             {now?.crossed && <Crossed />}
           </div>
         ) : (
           <div className="commands">
-            <button disabled={!live} onClick={() => turn({ id, label, colour, note })}>Edit</button>
-            <button disabled={!live} onClick={() => setAsking(true)}>Delete</button>
+            <button disabled={!may} onClick={() => turn({ id, label, colour, note })}>Edit</button>
+            <button disabled={!may} onClick={() => setAsking(true)}>Delete</button>
           </div>
         )}
       <div className="scroll">

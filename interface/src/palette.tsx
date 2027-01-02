@@ -1,7 +1,7 @@
 import { keys } from "./keys";
 import { useEffect, useRef, useState } from "react";
 import { actionsFor } from "./commands";
-import { currentFix, useAsset, useMotion, useLive, usePicture, useTrails } from "./core";
+import { currentFix, desk, signOut, useAsset, useMotion, useMay, usePicture, useTrails } from "./core";
 import { begin, tools } from "./drawings";
 import type { MapView } from "./map";
 import { assetSymbol, symbolUrl } from "./map/symbols";
@@ -15,7 +15,7 @@ export function Palette({ view }: { view: MapView }) {
   const motion = useMotion();
   const trails = useTrails();
   const layers = useUi(u => u.layers);
-  const live = useLive();
+  const may = useMay("operator");
   const selected = useAsset(useUi(u => u.selected?.type === "asset" ? u.selected.id : undefined));
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
@@ -24,7 +24,7 @@ export function Palette({ view }: { view: MapView }) {
   const close = () => useUi.setState({ palette: false });
 
   const { screen, go, select, toggle } = useUi.getState();
-  const entries: Entry[] = !selected || !live || screen === "home" ? [] : actionsFor(selected).filter(action => !action.waiting).map(({ text, run }) => ({ text, note: selected.name, run }));
+  const entries: Entry[] = !selected || !may || screen === "home" ? [] : actionsFor(selected).filter(action => !action.waiting).map(({ text, run }) => ({ text, note: selected.name, run }));
   entries.push(...assets.map((asset): Entry => ({
     text: asset.name, note: doing(asset, currentFix(motion[asset.id], trails[asset.id])).text, image: symbolUrl(assetSymbol(asset).sidc), also: typeName[asset.description.type] + " " + asset.id,
     run() {
@@ -43,6 +43,7 @@ export function Palette({ view }: { view: MapView }) {
     entries.push({ text: "Open " + panelNames[panel], run: () => go("map", undefined, () => { if (menuOn(useUi.getState()) !== panel) toggle(panel); }) });
   for (const layer of keys(layerNames))
     entries.push({ text: (layers[layer] ? "Hide " : "Show ") + layerNames[layer].toLowerCase(), run: () => useUi.setState({ layers: { ...layers, [layer]: !layers[layer] } }) });
+  if (desk.mode !== "open") entries.push({ text: "Sign out", run: signOut });
   const found = /^\s*(-?\d{1,2}(?:\.\d+)?)[\s,]+(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(query);
   const words = query.trim().toLowerCase();
   const results: Entry[] = found

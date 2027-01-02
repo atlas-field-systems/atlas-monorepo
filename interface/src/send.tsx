@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueue } from "./commands";
-import { desk, useAsset, useMotion, useLive } from "./core";
+import { desk, useAsset, useMotion, useMay } from "./core";
 import { degrees, distance, meters, place } from "./format";
 import { bearing, lngLat, metres, type Point } from "./geo";
 import { legsOf } from "./legs";
@@ -31,7 +31,7 @@ function useAnchor(view: MapView, point: Point) {
 
 export function SendTask({ view, draft }: { view: MapView; draft: Draft }) {
   const asset = useAsset(draft.assetId)!;
-  const live = useLive();
+  const may = useMay("operator");
   const fix = useMotion(m => m[draft.assetId]?.last);
   const aircraft = asset.description.type === "quadcopter" || asset.description.type === "fixed-wing";
   const hasFlightHeight = aircraft && fix?.altitude !== undefined;
@@ -53,7 +53,7 @@ export function SendTask({ view, draft }: { view: MapView; draft: Draft }) {
   const fromStop = legs.some(leg => leg.to);
   const altitude = hasFlightHeight && typeof ground === "number" ? ground + Number(height) : undefined;
   const { maxAltitude } = asset.description.limits;
-  const ready = live && sending !== draft && (!aircraft || typeof ground === "number") && (!hasFlightHeight || Number.isFinite(altitude) && height.trim() !== "");
+  const ready = may && sending !== draft && (!aircraft || typeof ground === "number") && (!hasFlightHeight || Number.isFinite(altitude) && height.trim() !== "");
   const close = () => useUi.setState({ draft: undefined });
 
   async function move(doItNow: boolean) {

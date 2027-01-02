@@ -1,7 +1,7 @@
 import { Crosshair, LocateFixed, Maximize2 } from "lucide-react";
 import { actionsFor, useQueue } from "../commands";
 import { useEffect, useMemo, useReducer, useState, type ReactNode } from "react";
-import { assetOf, desk, report, useAsset, useAssetEvents, useCurrentFix, useActivity, useNow, useLive, usePicture, useTrails, type Asset, type Task } from "../core";
+import { assetOf, desk, report, useAsset, useAssetEvents, useCurrentFix, useActivity, useNow, useMay, usePicture, useTrails, type Asset, type Task } from "../core";
 import { clock, coordinates, degrees, meters, reportAge, speed, taskName } from "../format";
 import type { Point } from "../geo";
 import { fixAt, type MapView } from "../map";
@@ -70,7 +70,7 @@ function useGround(point?: Point) {
 
 /** Land asks first, because the Asset comes down wherever it is. */
 function Land({ asset }: { asset: Asset }) {
-  const live = useLive();
+  const may = useMay("operator");
   const { count, replace, note } = useQueue(asset);
   const last = asset.wantedQueue.at(-1);
   const before = count > 0 && last && desk.task(last);
@@ -82,15 +82,15 @@ function Land({ asset }: { asset: Asset }) {
   return (
     <Confirm label="Land" cancel={close}
       question={<>Land {asset.name} {before ? `after ${taskName(before)}` : "right where it is"}?</>}>
-      <button className="primary" disabled={!live} onClick={() => land(false)}>{before ? "Add to queue" : "Land"}</button>
-      {before && <button disabled={!live} onClick={() => land(true)}>{replace}</button>}
+      <button className="primary" disabled={!may} onClick={() => land(false)}>{before ? "Add to queue" : "Land"}</button>
+      {before && <button disabled={!may} onClick={() => land(true)}>{replace}</button>}
       {note && <p className="note">{note}</p>}
     </Confirm>
   );
 }
 
 export function Commands({ asset }: { asset: Asset }) {
-  const live = useLive();
+  const may = useMay("operator");
   useUi(u => u.picking);
   const landing = useUi(u => u.landing === asset.id);
   const actions = actionsFor(asset);
@@ -99,7 +99,7 @@ export function Commands({ asset }: { asset: Asset }) {
   return (
     <div className="commands">
       {actions.map(({ text, pressed, waiting, off, run }, i) => (
-        <button key={i} {...shared("asset", asset.id, "command", text)} disabled={!live} data-off={off} data-waiting={waiting} aria-pressed={pressed}
+        <button key={i} {...shared("asset", asset.id, "command", text)} disabled={!may} data-off={off} data-waiting={waiting} aria-pressed={pressed}
           title={off ? `${asset.name} says it cannot do this right now. You can still send it.` : undefined} onClick={e => { if (e.detail <= 1) run(); }}>{text}</button>
       ))}
     </div>

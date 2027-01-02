@@ -1,6 +1,6 @@
 // The live picture. Everything here comes from Core through the shared client.
 import { shallow } from "zustand/shallow";
-import type { Status } from "@atlas-field-systems/client";
+import { logout, type Status } from "@atlas-field-systems/client";
 import type { Api } from "@atlas-field-systems/api";
 import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
@@ -16,6 +16,10 @@ export type Feature = Extract<Api["FeatureRecord"], { attribution: unknown; geom
 export type Event = Api["ActivityEvent"];
 
 export const desk = await join();
+const { session } = desk;
+if (session.kind !== "interface") throw new Error("Core opened a session for a " + session.kind);
+/** Who is signed in here. Core ends the session when their role changes. */
+export const me = session;
 
 type Picture = Pick<typeof desk.current, "assets" | "tasks" | "gateways" | "plugins" | "pluginControls" | "area"> & {
   run: string; sightings: Sighting[]; features: Feature[]; work: ReadonlyMap<string, readonly Task[]>;
@@ -56,6 +60,16 @@ export const usePicture = create<Picture>()(subscribeWithSelector(() => read()))
 const noTasks: readonly Task[] = [];
 export const useTasks = (id: string) => usePicture(p => p.work.get(id) ?? noTasks);
 export const useLive = () => usePicture(p => p.status === "live");
+const roles = ["observer", "operator", "admin"] as const;
+/** Whether the person signed in has this role or a higher one. */
+export const hasRole = (role: typeof roles[number]) => roles.indexOf(me.role) >= roles.indexOf(role);
+/** Whether Core would take a request that needs this role right now. */
+export const useMay = (role: "operator" | "admin") => useLive() && hasRole(role);
+/** Ends this browser's session. The reload asks who signs in next. */
+export async function signOut() {
+  await logout(location.origin);
+  location.reload();
+}
 export const useAsset = (id?: string) => usePicture(() => id === undefined ? undefined : desk.asset(id));
 export const sourceName = (id: string) => desk.asset(id)?.name ?? desk.plugin(id)?.name ?? id;
 
