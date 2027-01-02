@@ -27,7 +27,7 @@ import { sampler, useHeights } from "./tiles";
 import tzlookup from "@photostructure/tz-lookup";
 
 setWorkerUrl(workerUrl);
-type Properties = { name: string; icon: string; color?: string; rotation?: number; label?: string };
+type Properties = { name: string; icon: string; rotation?: number; label?: string };
 type Line = { type: "Feature"; properties: Record<string, unknown>; geometry: { type: "Point"; coordinates: number[] } | { type: "LineString" | "MultiPoint"; coordinates: [number, number][] } | { type: "Polygon"; coordinates: number[][][] } };
 type Marker = MapFeature<Properties>;
 function marker(id: string, point: Point, properties: Properties, altitude?: number): Marker {
@@ -83,7 +83,7 @@ export async function openMap(container: HTMLElement) {
     entityVisibility: { footprints: layers.cameras, zones: false, groundLines: layers.groundLines },
     camera: saved ?? { center: [-98, 39], zoom: 3 },
     featureDoubleClickZoom: false,
-    style: ({ properties }) => ({ icon: properties.icon, circleVisible: false, color: properties.color, selected: quiet, hover: quiet }),
+    style: ({ properties }) => ({ icon: properties.icon, circleVisible: false, selected: quiet, hover: quiet }),
     onError: error => console.warn(error.code, error.context, error.cause),
   });
   const { map } = viewport;
@@ -111,7 +111,7 @@ export async function openMap(container: HTMLElement) {
 
   const styled = (extra: { iconRotationAlignment?: "viewport"; labelStyle?: typeof quietLabel } = {}) => ({ properties }: MapFeature<Properties>) => ({
     icon: properties.icon, circleVisible: false, pickRadius: 18, selected: quiet, hover: quiet,
-    color: properties.color, iconRotation: properties.rotation ?? 0, iconRotationAlignment: "map" as const,
+    iconRotation: properties.rotation ?? 0, iconRotationAlignment: "map" as const,
     ...(properties.label && { label: properties.label, labelStyle: label }), ...extra,
   });
   const headings = viewport.addGroup("headings", { interactive: false, style: styled() });
