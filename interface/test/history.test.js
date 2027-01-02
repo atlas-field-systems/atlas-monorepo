@@ -22,7 +22,7 @@ test("Pinned battery and ground readings belong to the selected Asset and instan
   await openPage(`
     import { createRoot } from "react-dom/client";
     import { openTrail, useAsset } from "./core";
-    import { Readings } from "./panels/details";
+    import { Readings } from "./panels/asset-details";
     import { useUi } from "./ui";
     function Panel() {
       const asset = useAsset(useUi(u => u.selected?.id));

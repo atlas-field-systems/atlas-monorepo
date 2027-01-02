@@ -7,7 +7,7 @@ import { inLanes, Lanes } from "./lanes";
 import { fixAt, type MapView } from "./map";
 import { assetSymbol } from "./map/symbols";
 import { shared } from "./moves";
-import { Commands, History, Readings } from "./panels/details";
+import { Commands, History, Readings } from "./panels/asset-details";
 import { Facts, Mark, partOf } from "./panels/list";
 import { Queue } from "./panels/queue";
 import { doing, typeName } from "./state";
