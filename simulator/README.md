@@ -41,8 +41,21 @@ A fixed plan selects the same test by name. Random and endurance plans save each
 
 [PR checks](../.github/workflows/checks.yml) keep the five fixed job names. Randomized testing and outstanding plan replay run in parallel with them. Make **Simulator revision** required in the repository rules. It reads all job attempts for the revision independently of artifact uploads. A retry cannot clear a failure. New commits collect distinct failed plans from previous revisions of the PR. If a plan index is missing, the collector also looks for failures in the evidence archive. The gate requires a recorded pass for each outstanding plan. A renamed or missing test cannot count as a successful replay.
 
-[Overnight](../.github/workflows/overnight.yml) schedules two one-hour jobs at 5 a.m. Eastern on `main`. At 8 a.m. Eastern, a [scheduled T3 Code task](docs/architecture.md#overnight-and-morning-handoff) checks the result and pins a thread if the run failed or could not be verified.
+At 5 a.m. Eastern, a [timer](ci/atlas-overnight.timer) on the T3 machine starts [Overnight](../.github/workflows/overnight.yml) on `main`. GitHub runs two one-hour jobs. At 8 a.m. Eastern, a [scheduled T3 Code task](docs/architecture.md#overnight-and-morning-handoff) checks the result and pins a thread if the run failed or could not be verified.
 
 For the latest completed night's report, run `node simulator/ci/handoff.js --request` with `unzip` and read access to Actions through the GitHub CLI.
+
+### Install the overnight timer
+
+Use one always-on machine with a lingering systemd user session and `gh` authenticated with Actions write access to Atlas. Run from the repository root.
+
+```sh
+install -Dm644 -t ~/.config/systemd/user simulator/ci/atlas-overnight.{service,timer}
+systemctl --user daemon-reload
+systemctl --user enable --now atlas-overnight.timer
+systemctl --user list-timers atlas-overnight.timer
+```
+
+Check the last dispatch with `journalctl --user -u atlas-overnight.service`.
 
 [Requirements](docs/simulator.md) · [Architecture](docs/architecture.md)

@@ -1,0 +1,6 @@
+[Unit]
+Description=Start the Atlas overnight simulator on GitHub
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/gh workflow run overnight.yml --repo atlas-field-systems/atlas-monorepo --ref main
